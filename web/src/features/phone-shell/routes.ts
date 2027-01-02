@@ -35,7 +35,7 @@ export function normalizeStockSection(value: string | null | undefined): PhoneSt
   return DEFAULT_STOCK_SECTION;
 }
 
-export const PHONE_WATCH_TABS = ["list", "table", "map", "edit"] as const;
+export const PHONE_WATCH_TABS = ["list", "edit"] as const;
 
 export type PhoneWatchTabId = (typeof PHONE_WATCH_TABS)[number];
 
@@ -104,11 +104,11 @@ export function normalizeMarketTab(value: string | null | undefined): PhoneMarke
   return isPhoneMarketTabId(value) ? value : DEFAULT_MARKET_TAB;
 }
 
-export const PHONE_HEATMAP_TABS = ["board", "list", "leading"] as const;
+export const PHONE_HEATMAP_TABS = ["list", "board", "leading"] as const;
 
 export type PhoneHeatmapTabId = (typeof PHONE_HEATMAP_TABS)[number];
 
-export const DEFAULT_HEATMAP_TAB: PhoneHeatmapTabId = "board";
+export const DEFAULT_HEATMAP_TAB: PhoneHeatmapTabId = "list";
 
 export function isPhoneHeatmapTabId(
   value: string | null | undefined,
@@ -144,7 +144,7 @@ export function normalizeFlowTab(value: string | null | undefined): PhoneFlowTab
   return isPhoneFlowTabId(value) ? value : DEFAULT_FLOW_TAB;
 }
 
-export const PHONE_ETF_TABS = ["list", "flows", "accumulation"] as const;
+export const PHONE_ETF_TABS = ["list", "accumulation"] as const;
 
 export type PhoneEtfTabId = (typeof PHONE_ETF_TABS)[number];
 

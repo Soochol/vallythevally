@@ -1,3 +1,4 @@
+import { RequestsFixture } from "./fixtures/requests";
 import { indexCardWithoutBreadth } from "./fixtures/market-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { cell, chartOf, expect, test } from "./harness";
@@ -118,6 +119,7 @@ test("로그아웃 시장에는 사이트 머리와 하단 다섯 칸이 없다"
 
 test("공개 모드에서도 계정 · 설정에 계정 카드와 설정이 있고 종목 차트의 더 보기에 차트 이미지 내려받기가 있다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
+  new RequestsFixture(scenario);
   await page.goto("/market");
   await expect(page.getByRole("main", { name: "시장", exact: true })).toBeVisible();
   await openPhoneSettings(page);

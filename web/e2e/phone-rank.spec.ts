@@ -71,7 +71,7 @@ function programRows(direction: "netBuy" | "netSell"): RankingRow[] {
   ];
 }
 
-test("하단 순위 칸으로 열면 첫 종목 줄이 이름 줄 바로 아래에서 시작하며 safe-area와 터치 대상을 지킨다", async ({
+test("하단 순위 칸으로 열면 표 머리가 이름 줄 바로 아래에서 시작하며 safe-area와 터치 대상을 지킨다", async ({
   page,
   scenario,
 }) => {
@@ -85,13 +85,13 @@ test("하단 순위 칸으로 열면 첫 종목 줄이 이름 줄 바로 아래�
   await expect(pane).toBeVisible();
   await expect(page.getByTestId("phone-header-title")).toHaveText("순위");
 
-  const firstRow = pane.locator(".phone-rank-row").first();
+  const firstRow = pane.locator("[data-rank-symbol]").first();
   await expect(firstRow).toBeVisible();
   const views = page.getByTestId("phone-view-row");
   const viewsBox = (await views.boundingBox())!;
-  const firstRowBox = (await firstRow.boundingBox())!;
+  const headBox = (await pane.locator("thead").first().boundingBox())!;
   expect(viewsBox.y + viewsBox.height).toBeLessThanOrEqual(104);
-  expect(firstRowBox.y - (viewsBox.y + viewsBox.height)).toBeLessThanOrEqual(12);
+  expect(headBox.y - (viewsBox.y + viewsBox.height)).toBeLessThanOrEqual(12);
 
   await expect(views.getByRole("tab")).toHaveText(["거래대금", "상승", "하락", "고래", "프로그램"]);
 
@@ -114,7 +114,7 @@ test("탐색 화면은 존재하지 않고 ?screen=explore와 ?tab=explore가 �
     await expect(page.locator("[data-phone-pane='rank']")).toBeVisible();
     await expect(page.locator("[data-phone-pane='explore']")).toHaveCount(0);
     await expect(page.getByTestId("phone-header-title")).toHaveText("순위");
-    await expect(page.locator("[data-phone-pane='rank'] .phone-rank-row").first()).toBeVisible();
+    await expect(page.locator("[data-phone-pane='rank'] [data-rank-symbol]").first()).toBeVisible();
   }
 });
 
@@ -181,9 +181,9 @@ test("순위 이름 줄 다섯 보기를 바꿀 때마다 보조 줄 지표가 �
 
   await page.goto("/?screen=rank");
   const pane = page.locator("[data-phone-pane='rank']");
-  const firstRow = pane.locator(".phone-rank-row").first();
+  const firstRow = pane.locator("[data-rank-symbol]").first();
   await expect(firstRow).toBeVisible();
-  await expect(firstRow.locator(".phone-rank-row-figure")).toContainText("9,800억");
+  await expect(firstRow.locator("td[data-col='figure']")).toContainText("9,800억");
   await expectNoHorizontalScroll(page);
 
   const filterTrigger = page.getByTestId("rank-filter-trigger");
@@ -195,16 +195,16 @@ test("순위 이름 줄 다섯 보기를 바꿀 때마다 보조 줄 지표가 �
   const viewRow = page.getByTestId("phone-view-row");
 
   await viewRow.getByRole("tab", { name: "상승", exact: true }).click();
-  await expect(pane.locator(".phone-rank-row").first().locator(".phone-rank-row-figure")).toContainText("%");
+  await expect(pane.locator("[data-rank-symbol]").first().locator("td[data-col='changeRate']")).toContainText("%");
   await expectNoHorizontalScroll(page);
 
   await viewRow.getByRole("tab", { name: "프로그램", exact: true }).click();
   await expect(filterTrigger).toContainText("코스피 · 순매수");
-  await expect(pane.locator(".phone-rank-row").first().locator(".phone-rank-row-figure")).toContainText("+");
+  await expect(pane.locator("[data-rank-symbol]").first().locator("td[data-col='figure']")).toContainText("+");
   await filterTrigger.click();
   await page.getByRole("menu", { name: "순위 조건" }).getByRole("menuitemradio", { name: "순매도", exact: true }).click();
   await expect(filterTrigger).toContainText("코스피 · 순매도");
-  await expect(pane.locator(".phone-rank-row").first().locator(".phone-rank-row-figure")).toContainText("−");
+  await expect(pane.locator("[data-rank-symbol]").first().locator("td[data-col='figure']")).toContainText("−");
   await expectNoHorizontalScroll(page);
 
   await viewRow.getByRole("tab", { name: "하락", exact: true }).click();
@@ -244,8 +244,8 @@ test("순위 이름 줄 다섯 보기를 바꿀 때마다 보조 줄 지표가 �
     ],
     watchedCount: 1,
   });
-  await expect(pane.locator(".phone-rank-row").first()).toContainText("삼성전자");
-  await expect(pane.locator(".phone-rank-row").first().locator(".phone-rank-row-figure")).toContainText("+");
+  await expect(pane.locator("[data-rank-symbol]").first()).toContainText("삼성전자");
+  await expect(pane.locator("[data-rank-symbol]").first().locator("td[data-col='figure']")).toContainText("+");
 
   const text = await pane.innerText();
   expect(text).not.toMatch(/키움|한투|한국투자|점검|장애/);
@@ -266,7 +266,7 @@ test("순위 시세 구독 수가 24 이하로 제한되고 화면을 떠나면 
 
   await page.goto("/?screen=rank");
   const screen = page.locator("[data-phone-screen='rank']");
-  await expect(screen.locator(".phone-rank-row")).toHaveCount(24);
+  await expect(screen.locator("[data-rank-symbol]")).toHaveCount(24);
 
   const renderedCount = Number(await screen.getAttribute("data-rank-rendered-rows"));
   const leaseCount = Number(await screen.getAttribute("data-rank-quote-leases"));
@@ -318,7 +318,7 @@ test("순위 줄을 누르면 종목 화면이 열리고 상장 밖 종목은 �
 
   await page.goto("/?screen=rank");
   const pane = page.locator("[data-phone-pane='rank']");
-  await expect(pane.locator(".phone-rank-row")).toHaveCount(2);
+  await expect(pane.locator("[data-rank-symbol]")).toHaveCount(2);
 
   await pane.locator(`[data-rank-symbol='${UNLISTED_CODE}']`).click();
   await expect(page.getByText("차트로 열 수 없는 종목입니다")).toBeVisible();
@@ -335,7 +335,7 @@ test("순위 화면은 360·390 폭과 다크·화이트 4조합에서 가로 �
 }) => {
   serveRankings(scenario);
   await page.goto("/?screen=rank");
-  await expect(page.locator("[data-phone-pane='rank'] .phone-rank-row").first()).toBeVisible();
+  await expect(page.locator("[data-phone-pane='rank'] [data-rank-symbol]").first()).toBeVisible();
 
   for (const { width, theme } of AC10_COMBOS) {
     await page.setViewportSize({ width, height: 844 });
@@ -355,7 +355,7 @@ test.describe("가로 844x390", () => {
     await page.goto("/?screen=rank");
     const pane = page.locator("[data-phone-pane='rank']");
     await expect(pane).toBeVisible();
-    await expect(pane.locator(".phone-rank-row").first()).toBeVisible();
+    await expect(pane.locator("[data-rank-symbol]").first()).toBeVisible();
     await expectNoHorizontalScroll(page);
   });
 });

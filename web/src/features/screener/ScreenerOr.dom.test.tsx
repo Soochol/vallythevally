@@ -307,7 +307,8 @@ test("휴대폰 결과의 기준일도 맞은 봉의 주기로 적는다", () =>
     <PhoneResultTable screen={either(high("W", 1), high("D", 4))} asOf="2026-12-03" rows={[only]} selected={null} fittedExtra={["matchedDate"]} sort={DEFAULT_SORT} onSort={() => {}} onSelect={() => {}} />,
   );
 
-  expect(container.textContent).toContain("기준일 12-01");
+  expect(container.querySelector("th[data-col='matchedDate']")?.textContent).toBe("기준일");
+  expect(container.querySelector("td[data-col='matchedDate']")?.textContent).toBe("12-01");
 });
 
 const chartPeriod = () => {

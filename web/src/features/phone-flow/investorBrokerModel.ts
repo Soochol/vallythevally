@@ -4,141 +4,106 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketInstitutionDetailEok } from "../../api/generated/MarketInstitutionDetailEok";
 import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewFlowCard";
 import { LINE_LABEL, SUBJECT_LABEL } from "../market-page/cumulativeLines";
-import type { PhoneDirection } from "../phone-ui/types";
 
 export type MarketActorSubjectKey =
-  | "foreign"
-  | "program"
-  | "institution"
   | "individual"
+  | "foreign"
+  | "institution"
+  | "program"
   | keyof MarketInstitutionDetailEok;
 
-export interface MarketTodayActorBar {
+export interface MarketActorRow {
   readonly subject: MarketActorSubjectKey;
   readonly label: string;
-  readonly eok: number;
-  readonly direction: PhoneDirection;
+  readonly kospiEok: number | null;
+  readonly kosdaqEok: number | null;
+  readonly sumEok: number | null;
+  readonly partOfInstitution: boolean;
 }
 
-export interface MarketTodayModel {
-  readonly date: KstDate | null;
-  readonly bars: readonly MarketTodayActorBar[];
-}
-
-const CORE_DETAIL_KEYS: readonly (keyof MarketInstitutionDetailEok)[] = [
-  "pensionFund",
-  "privateFund",
-  "investmentTrust",
+const INSTITUTION_DETAIL_KEYS: readonly (keyof MarketInstitutionDetailEok)[] = [
   "financialInvestment",
+  "investmentTrust",
+  "privateFund",
+  "pensionFund",
+  "insurance",
+  "bank",
+  "otherFinancial",
+  "state",
 ];
 
-const EXTRA_DETAIL_KEYS: readonly (keyof MarketInstitutionDetailEok)[] = [
+const OPTIONAL_KEYS: ReadonlySet<MarketActorSubjectKey> = new Set([
   "insurance",
   "bank",
   "otherFinancial",
   "state",
   "otherCorporation",
-];
+]);
 
-function directionOf(value: number): PhoneDirection {
-  return value > 0 ? "up" : value < 0 ? "down" : "flat";
-}
-
-export function buildMarketTodayActorBars(
-  flowCard: MarketOverviewFlowCard | undefined,
-): MarketTodayModel {
-  if (flowCard === undefined) return { date: null, bars: [] };
+function todayValuesOf(flowCard: MarketOverviewFlowCard | undefined): ReadonlyMap<MarketActorSubjectKey, number> {
+  const values = new Map<MarketActorSubjectKey, number>();
+  if (flowCard === undefined) return values;
   const investors =
-    flowCard.investors.status === "ok"
-      ? [...flowCard.investors.value].sort((a, b) => a.date.localeCompare(b.date))
-      : [];
+    flowCard.investors.status === "ok" ? [...flowCard.investors.value].sort((a, b) => a.date.localeCompare(b.date)) : [];
   const programs =
-    flowCard.program.status === "ok"
-      ? [...flowCard.program.value].sort((a, b) => a.date.localeCompare(b.date))
-      : [];
-
+    flowCard.program.status === "ok" ? [...flowCard.program.value].sort((a, b) => a.date.localeCompare(b.date)) : [];
   const latestInvestor = investors.at(-1);
   const matchingProgram =
     latestInvestor !== undefined
       ? (programs.find((day) => day.date === latestInvestor.date) ?? programs.at(-1))
       : programs.at(-1);
 
-  if (latestInvestor === undefined) {
-    if (matchingProgram === undefined) return { date: null, bars: [] };
-    return {
-      date: matchingProgram.date,
-      bars: [
-        {
-          subject: "program",
-          label: SUBJECT_LABEL.program,
-          eok: matchingProgram.totalEok,
-          direction: directionOf(matchingProgram.totalEok),
-        },
-      ],
-    };
-  }
-
-  const bars: MarketTodayActorBar[] = [];
-  const foreignEok = Number(latestInvestor.foreignEok);
-  bars.push({
-    subject: "foreign",
-    label: LINE_LABEL.foreign,
-    eok: foreignEok,
-    direction: directionOf(foreignEok),
-  });
-
-  if (matchingProgram !== undefined) {
-    bars.push({
-      subject: "program",
-      label: SUBJECT_LABEL.program,
-      eok: matchingProgram.totalEok,
-      direction: directionOf(matchingProgram.totalEok),
-    });
-  }
-
-  const detail = latestInvestor.institutionDetailEok;
-  if (detail !== undefined) {
-    for (const key of CORE_DETAIL_KEYS) {
-      const value = detail[key];
-      bars.push({
-        subject: key,
-        label: LINE_LABEL[key],
-        eok: value,
-        direction: directionOf(value),
-      });
+  if (latestInvestor !== undefined) {
+    values.set("individual", Number(latestInvestor.individualEok));
+    values.set("foreign", Number(latestInvestor.foreignEok));
+    values.set("institution", Number(latestInvestor.institutionEok));
+    const detail = latestInvestor.institutionDetailEok;
+    if (detail !== undefined) {
+      for (const key of INSTITUTION_DETAIL_KEYS) values.set(key, detail[key]);
+      values.set("otherCorporation", detail.otherCorporation);
     }
-    for (const key of EXTRA_DETAIL_KEYS) {
-      const value = detail[key];
-      if (value === 0) continue;
-      bars.push({
-        subject: key,
-        label: LINE_LABEL[key],
-        eok: value,
-        direction: directionOf(value),
-      });
-    }
-  } else {
-    const institutionEok = Number(latestInvestor.institutionEok);
-    bars.push({
-      subject: "institution",
-      label: LINE_LABEL.institution,
-      eok: institutionEok,
-      direction: directionOf(institutionEok),
-    });
   }
+  if (matchingProgram !== undefined) values.set("program", matchingProgram.totalEok);
+  return values;
+}
 
-  const individualEok = Number(latestInvestor.individualEok);
-  bars.push({
-    subject: "individual",
-    label: LINE_LABEL.individual,
-    eok: individualEok,
-    direction: directionOf(individualEok),
+const ACTOR_ORDER: readonly MarketActorSubjectKey[] = [
+  "individual",
+  "foreign",
+  "institution",
+  ...INSTITUTION_DETAIL_KEYS,
+  "otherCorporation",
+  "program",
+];
+
+function actorLabel(subject: MarketActorSubjectKey): string {
+  return subject === "individual" || subject === "foreign" || subject === "institution" || subject === "program"
+    ? SUBJECT_LABEL[subject]
+    : LINE_LABEL[subject];
+}
+
+export function buildMarketActorRows(
+  kospi: MarketOverviewFlowCard | undefined,
+  kosdaq: MarketOverviewFlowCard | undefined,
+): readonly MarketActorRow[] {
+  const first = todayValuesOf(kospi);
+  const second = todayValuesOf(kosdaq);
+  return ACTOR_ORDER.flatMap((subject) => {
+    const kospiEok = first.get(subject) ?? null;
+    const kosdaqEok = second.get(subject) ?? null;
+    if (kospiEok === null && kosdaqEok === null) return [];
+    if (OPTIONAL_KEYS.has(subject) && (kospiEok ?? 0) === 0 && (kosdaqEok ?? 0) === 0) return [];
+    return [
+      {
+        subject,
+        label: actorLabel(subject),
+        kospiEok,
+        kosdaqEok,
+        sumEok: kospiEok === null || kosdaqEok === null ? null : kospiEok + kosdaqEok,
+        partOfInstitution: INSTITUTION_DETAIL_KEYS.some((key) => key === subject),
+      },
+    ];
   });
-
-  return {
-    date: latestInvestor.date,
-    bars,
-  };
 }
 
 export interface MarketRecentInvestorRow {

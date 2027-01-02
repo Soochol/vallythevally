@@ -156,16 +156,16 @@ describe("폰 주소 파싱과 직렬화", () => {
   });
 
   it("관심종목과 순위 탭 식별자를 검증하고 편집 탭은 영속화 시 목록으로 되돌린다", () => {
-    expect(PHONE_WATCH_TABS).toEqual(["list", "table", "map", "edit"]);
+    expect(PHONE_WATCH_TABS).toEqual(["list", "edit"]);
     expect(DEFAULT_WATCH_TAB).toBe("list");
-    expect(isPhoneWatchTabId("table")).toBe(true);
+    expect(isPhoneWatchTabId("table")).toBe(false);
     expect(isPhoneWatchTabId("edit")).toBe(true);
     expect(isPhoneWatchTabId("grid")).toBe(false);
-    expect(normalizeWatchTab("map")).toBe("map");
+    expect(normalizeWatchTab("map")).toBe("list");
     expect(normalizeWatchTab("edit")).toBe("edit");
     expect(normalizeWatchTab("unknown")).toBe("list");
-    expect(normalizePersistedWatchTab("table")).toBe("table");
-    expect(normalizePersistedWatchTab("map")).toBe("map");
+    expect(normalizePersistedWatchTab("table")).toBe("list");
+    expect(normalizePersistedWatchTab("map")).toBe("list");
     expect(normalizePersistedWatchTab("edit")).toBe("list");
     expect(normalizePersistedWatchTab(null)).toBe("list");
 
@@ -186,13 +186,13 @@ describe("폰 주소 파싱과 직렬화", () => {
     expect(normalizeMarketTab("unknown")).toBe("flow");
     expect(normalizeMarketTab(null)).toBe("flow");
 
-    expect(PHONE_HEATMAP_TABS).toEqual(["board", "list", "leading"]);
-    expect(DEFAULT_HEATMAP_TAB).toBe("board");
+    expect(PHONE_HEATMAP_TABS).toEqual(["list", "board", "leading"]);
+    expect(DEFAULT_HEATMAP_TAB).toBe("list");
     expect(isPhoneHeatmapTabId("list")).toBe(true);
     expect(isPhoneHeatmapTabId("grid")).toBe(false);
     expect(normalizeHeatmapTab("list")).toBe("list");
-    expect(normalizeHeatmapTab("unknown")).toBe("board");
-    expect(normalizeHeatmapTab(undefined)).toBe("board");
+    expect(normalizeHeatmapTab("unknown")).toBe("list");
+    expect(normalizeHeatmapTab(undefined)).toBe("list");
 
     expect(PHONE_FLOW_TABS).toEqual(["whale", "program", "investors"]);
     expect(DEFAULT_FLOW_TAB).toBe("whale");
@@ -202,11 +202,11 @@ describe("폰 주소 파싱과 직렬화", () => {
     expect(normalizeFlowTab("unknown")).toBe("whale");
     expect(normalizeFlowTab(null)).toBe("whale");
 
-    expect(PHONE_ETF_TABS).toEqual(["list", "flows", "accumulation"]);
+    expect(PHONE_ETF_TABS).toEqual(["list", "accumulation"]);
     expect(DEFAULT_ETF_TAB).toBe("list");
     expect(isPhoneEtfTabId("accumulation")).toBe(true);
     expect(isPhoneEtfTabId("unknown")).toBe(false);
-    expect(normalizeEtfTab("flows")).toBe("flows");
+    expect(normalizeEtfTab("flows")).toBe("list");
     expect(normalizeEtfTab("unknown")).toBe("list");
     expect(normalizeEtfTab(null)).toBe("list");
 
@@ -358,20 +358,20 @@ describe("폰 고유 상태 분리(Q5)", () => {
       usePhoneShellStore.getState().hydrateFromStorage();
       expect(usePhoneShellStore.getState().watchListId).toBeNull();
 
-      usePhoneShellStore.getState().setWatchTab("table");
       usePhoneShellStore.getState().setRankTab("whale");
-      expect(usePhoneShellStore.getState().watchTab).toBe("table");
       expect(usePhoneShellStore.getState().rankTab).toBe("whale");
 
-      usePhoneShellStore.setState({ watchTab: "list", rankTab: "tradeAmount" });
+      usePhoneShellStore.setState({ rankTab: "tradeAmount" });
       usePhoneShellStore.getState().hydrateFromStorage();
-      expect(usePhoneShellStore.getState().watchTab).toBe("table");
       expect(usePhoneShellStore.getState().rankTab).toBe("whale");
 
-      usePhoneShellStore.getState().setWatchTab("map");
-      usePhoneShellStore.setState({ watchTab: "list" });
+      data.set("vally.phone.state", JSON.stringify({ watchTab: "table", rankTab: "whale" }));
       usePhoneShellStore.getState().hydrateFromStorage();
-      expect(usePhoneShellStore.getState().watchTab).toBe("map");
+      expect(usePhoneShellStore.getState().watchTab).toBe("list");
+
+      data.set("vally.phone.state", JSON.stringify({ watchTab: "map", rankTab: "whale" }));
+      usePhoneShellStore.getState().hydrateFromStorage();
+      expect(usePhoneShellStore.getState().watchTab).toBe("list");
 
       usePhoneShellStore.getState().setWatchTab("edit");
       expect(usePhoneShellStore.getState().watchTab).toBe("edit");
@@ -432,7 +432,7 @@ describe("폰 고유 상태 분리(Q5)", () => {
       usePhoneShellStore.getState().hydrateFromStorage();
       expect(usePhoneShellStore.getState()).toMatchObject({
         marketTab: "flow",
-        heatmapTab: "board",
+        heatmapTab: "list",
         flowTab: "whale",
         etfTab: "list",
         etfFundTab: "holdings",

@@ -287,9 +287,9 @@ test("휴대폰 관심종목도 메모를 보이고 편집에서 종목을 메�
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await expect(sheet.getByRole("button", { name: "메모 반도체", exact: true })).toBeVisible();
   await expect(sheet.getByRole("button", { name: "메모 기타", exact: true })).toBeVisible();
-  for (const code of ["005935", "000660"]) await expect(sheet.locator(`li[data-code="${code}"]`).getByText(code)).toHaveCount(0);
+  for (const code of ["005935", "000660"]) await expect(sheet.locator(`tr[data-code="${code}"]`).getByText(code)).toHaveCount(0);
   await openPhoneWatchView(page, "목록 편집");
-  await sheet.locator('li[data-code="005930"]').getByRole("button", { name: /행 동작$/ }).click();
+  await sheet.locator('tr[data-code="005930"]').getByRole("button", { name: /행 동작$/ }).click();
   await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: "위로 옮기기", exact: true }).click();
   await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005935", "005930"]], ["기타", ["086520", "000660"]]]);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
@@ -352,13 +352,13 @@ test("휴대폰에서 두 자리에 있는 종목은 고른 자리에서만 빼�
   await openPhonePlace(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await openPhoneWatchView(page, "목록 편집");
-  await sheet.getByRole("list", { name: "둘째", exact: true }).getByRole("button", { name: "에코프로 행 동작", exact: true }).click();
+  await sheet.locator('tr[data-group-id="B"]').getByRole("button", { name: "에코프로 행 동작", exact: true }).click();
   await page.getByRole("menu", { name: "에코프로 행 동작", exact: true }).getByRole("menuitem", { name: /^여기서만 빼기/ }).click();
   await pollSaved(() => servedGroups(scenario)).toEqual([["첫째", ["086520", "005935"]], ["둘째", []]]);
-  await sheet.getByRole("list", { name: "첫째", exact: true }).getByRole("button", { name: "에코프로 행 동작", exact: true }).click();
+  await sheet.locator('tr[data-group-id="A"]').getByRole("button", { name: "에코프로 행 동작", exact: true }).click();
   await page.getByRole("menu", { name: "에코프로 행 동작", exact: true }).getByRole("menuitem", { name: /^관심종목에서 빼기/ }).click();
   await pollSaved(() => served(scenario).symbols).not.toContain("086520");
-  await expect(sheet.locator('li[data-code="086520"]')).toHaveCount(0);
+  await expect(sheet.locator('tr[data-code="086520"]')).toHaveCount(0);
   await expect(toast(page)).toContainText("관심종목에서 뺐습니다: 에코프로");
 });
 

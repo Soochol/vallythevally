@@ -2,7 +2,7 @@ import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewF
 import type { MarketOverviewIntradayFlow } from "../../api/generated/MarketOverviewIntradayFlow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WhaleEvent } from "../../api/generated/WhaleEvent";
-import { MINUS } from "../../lib/format";
+import { formatKstClock } from "../../lib/time";
 import { isIndexCode } from "../../lib/symbol";
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS, type PhoneDirection } from "../phone-ui/types";
 import { eokFromMillionWon } from "../program/program";
@@ -71,7 +71,6 @@ export interface WhaleProgramGroup {
 
 export interface WhaleProgramGroupsModel {
   readonly groups: readonly WhaleProgramGroup[];
-  readonly maxAbsMillionWon: number;
   readonly totalCount: number;
 }
 
@@ -93,10 +92,9 @@ export function buildWhaleProgramGroups(
   inputs: readonly WhaleProgramPairInput[],
 ): WhaleProgramGroupsModel {
   if (inputs.length === 0) {
-    return { groups: [], maxAbsMillionWon: 1, totalCount: 0 };
+    return { groups: [], totalCount: 0 };
   }
 
-  let maxAbsMillionWon = 1;
   const buckets = new Map<ScatterQuadrant, WhaleProgramPairItem[]>([
     ["both_buy", []],
     ["diverged", []],
@@ -104,11 +102,6 @@ export function buildWhaleProgramGroups(
   ]);
 
   for (const input of inputs) {
-    const absWhale = Math.abs(input.whaleNetMillionWon);
-    const absProgram = Math.abs(input.programNetMillionWon);
-    if (absWhale > maxAbsMillionWon) maxAbsMillionWon = absWhale;
-    if (absProgram > maxAbsMillionWon) maxAbsMillionWon = absProgram;
-
     const { quadrant, tone } = classifyScatterQuadrant(
       input.whaleNetMillionWon,
       input.programNetMillionWon,
@@ -149,25 +142,10 @@ export function buildWhaleProgramGroups(
 
   return {
     groups,
-    maxAbsMillionWon,
     totalCount: inputs.length,
   };
 }
 
-const wholeFormat = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
-const oneDecimalFormat = new Intl.NumberFormat("ko-KR", {
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
-});
-
-export function formatSignedPairEok(eok: number): string {
-  if (!Number.isFinite(eok) || eok === 0) return "0.0억";
-  const sign = eok > 0 ? "+" : MINUS;
-  const abs = Math.abs(eok);
-  if (abs >= 10_000) return `${sign}${oneDecimalFormat.format(abs / 10_000)}조`;
-  if (abs >= 1_000) return `${sign}${wholeFormat.format(Math.round(abs))}억`;
-  return `${sign}${oneDecimalFormat.format(abs)}억`;
-}
 
 export type WhaleScope = "mine" | "all";
 
@@ -198,89 +176,111 @@ export function filterWhaleEvents(
   });
 }
 
-export interface ProgramKpiValues {
-  readonly totalEok: number | null;
+export type ProgramKind = "total" | "nonArbitrage" | "arbitrage";
+
+export interface ProgramKindRow {
+  readonly kind: ProgramKind;
+  readonly label: string;
+  readonly kospiEok: number | null;
+  readonly kosdaqEok: number | null;
+  readonly sumEok: number | null;
+}
+
+export interface MarketProgramInput {
+  readonly flowCard: MarketOverviewFlowCard | undefined;
+  readonly intraday: MarketOverviewIntradayFlow | undefined;
+}
+
+export function sumPresent(first: number | null, second: number | null): number | null {
+  return first === null || second === null ? null : first + second;
+}
+
+function programValuesOf({ flowCard, intraday }: MarketProgramInput): Readonly<Record<ProgramKind, number | null>> {
+  const latestDay = flowCard?.program.status === "ok" ? flowCard.program.value.at(-1) : undefined;
+  if (latestDay !== undefined) {
+    return { total: latestDay.totalEok, nonArbitrage: latestDay.nonArbitrageEok, arbitrage: latestDay.arbitrageEok };
+  }
+  const latest = buildProgramTimeRows(intraday, []).at(0);
+  return {
+    total: latest?.totalEok ?? null,
+    nonArbitrage: latest?.nonArbitrageEok ?? null,
+    arbitrage: latest?.arbitrageEok ?? null,
+  };
+}
+
+const PROGRAM_KINDS: readonly { readonly kind: ProgramKind; readonly label: string }[] = [
+  { kind: "total", label: "전체" },
+  { kind: "nonArbitrage", label: "비차익" },
+  { kind: "arbitrage", label: "차익" },
+];
+
+export function buildProgramKindRows(kospi: MarketProgramInput, kosdaq: MarketProgramInput): readonly ProgramKindRow[] {
+  const first = programValuesOf(kospi);
+  const second = programValuesOf(kosdaq);
+  return PROGRAM_KINDS.map(({ kind, label }) => ({
+    kind,
+    label,
+    kospiEok: first[kind],
+    kosdaqEok: second[kind],
+    sumEok: sumPresent(first[kind], second[kind]),
+  }));
+}
+
+export interface ProgramTimeRow {
+  readonly at: number;
+  readonly totalEok: number;
   readonly nonArbitrageEok: number | null;
   readonly arbitrageEok: number | null;
 }
 
-export interface ProgramOverviewModel {
-  readonly kpis: ProgramKpiValues;
-  readonly lineValues: readonly number[];
-  readonly direction: PhoneDirection;
+export const PROGRAM_TIME_MARKS = ["10:00", "09:30", "09:00"] as const;
+
+export function buildProgramTimeRows(
+  intraday: MarketOverviewIntradayFlow | undefined,
+  marks: readonly string[] = PROGRAM_TIME_MARKS,
+): readonly ProgramTimeRow[] {
+  const ordered = (intraday?.points ?? [])
+    .flatMap((point) =>
+      point.programEok === null
+        ? []
+        : [
+            {
+              at: point.at,
+              totalEok: point.programEok,
+              nonArbitrageEok: point.programNonArbitrageEok ?? null,
+              arbitrageEok: point.programArbitrageEok ?? null,
+            },
+          ],
+    )
+    .sort((a, b) => a.at - b.at);
+  const latest = ordered.at(-1);
+  if (latest === undefined) return [];
+  const rows = [latest];
+  for (const mark of marks) {
+    const found = ordered.findLast((row) => formatKstClock(row.at) <= mark);
+    if (found !== undefined && !rows.some((row) => row.at === found.at)) rows.push(found);
+  }
+  return rows.sort((a, b) => b.at - a.at);
 }
 
-export function buildProgramOverview(
-  flowCard: MarketOverviewFlowCard | undefined,
-  intradayFlow: MarketOverviewIntradayFlow | undefined,
-): ProgramOverviewModel {
-  const programDays = flowCard?.program.status === "ok" ? flowCard.program.value : null;
-  const latestDay = programDays?.at(-1);
-
-  const intradaySeries: number[] = [];
-  if (intradayFlow) {
-    const ordered = [...intradayFlow.points].sort((a, b) => a.at - b.at);
-    for (const point of ordered) {
-      if (point.programEok !== null) {
-        intradaySeries.push(point.programEok);
-      }
-    }
-  }
-
-  let lineValues: readonly number[] = intradaySeries;
-  if (lineValues.length < 2 && programDays && programDays.length >= 2) {
-    let running = 0;
-    lineValues = programDays.map((day) => {
-      running += day.totalEok;
-      return running;
-    });
-  }
-
-  const latestIntraday = intradaySeries.at(-1) ?? null;
-  const totalEok = latestDay !== undefined ? latestDay.totalEok : latestIntraday;
-  const nonArbitrageEok = latestDay !== undefined ? latestDay.nonArbitrageEok : null;
-  const arbitrageEok = latestDay !== undefined ? latestDay.arbitrageEok : null;
-
-  const metricForDirection = totalEok ?? lineValues.at(-1) ?? 0;
-  const direction: PhoneDirection = directionOf(metricForDirection);
-
-  return {
-    kpis: { totalEok, nonArbitrageEok, arbitrageEok },
-    lineValues,
-    direction,
-  };
-}
-
-export interface ProgramSymbolBar {
+export interface ProgramSymbolRow {
   readonly symbol: SymbolCode;
   readonly name: string;
   readonly netEok: number;
-  readonly direction: PhoneDirection;
 }
 
-export function buildProgramSymbolBars(
+export function buildProgramSymbolRows(
   symbols: readonly SymbolCode[],
   microNetMillionWonBySymbol: ReadonlyMap<SymbolCode, number>,
   nameOf: (code: SymbolCode) => string,
-): readonly ProgramSymbolBar[] {
-  const bars: ProgramSymbolBar[] = [];
-  const seen = new Set<SymbolCode>();
-  for (const symbol of symbols) {
-    if (seen.has(symbol)) continue;
-    seen.add(symbol);
+): readonly ProgramSymbolRow[] {
+  const rows: ProgramSymbolRow[] = [];
+  for (const symbol of new Set(symbols)) {
     const netMillionWon = microNetMillionWonBySymbol.get(symbol);
     if (netMillionWon === undefined) continue;
-    const netEok = eokFromMillionWon(netMillionWon);
-    bars.push({
-      symbol,
-      name: nameOf(symbol),
-      netEok,
-      direction: directionOf(netEok),
-    });
+    rows.push({ symbol, name: nameOf(symbol), netEok: eokFromMillionWon(netMillionWon) });
   }
-
-  bars.sort((a, b) => Math.abs(b.netEok) - Math.abs(a.netEok) || a.symbol.localeCompare(b.symbol));
-  return bars;
+  return rows;
 }
 
 export interface StreamPauseState {

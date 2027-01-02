@@ -99,14 +99,34 @@ export function sceneProfit(quarters: readonly QuarterSpan[], profits: readonly 
 
 const MILLION = 1e6;
 
+const oldestDay = (investors: InvestorYear): KstDate => investors.days.reduce((found, { day }) => (day < found ? day : found), "9999-12-31");
+
+const foreignSum = (from: KstDate, to: KstDate, investors: InvestorYear): number =>
+  investors.days.reduce((sum, { day, foreign }) => (day > from && day <= to ? sum + (foreign ?? 0) : sum), 0);
+
+const foreignSize = (net: number, unit: InvestorYear["unit"]): string => (unit === "amount" ? formatSignedWon(net * MILLION) : `${formatSignedVolume(net)}주`);
+
 function foreignNet(from: KstDate, to: KstDate, investors: InvestorYear | undefined): string | null {
-  const oldest = investors?.days.reduce((found, { day }) => (day < found ? day : found), "9999-12-31");
-  if (investors === undefined || oldest === undefined || oldest > to) return null;
-  const net = investors.days.reduce((sum, { day, foreign }) => (day > from && day <= to ? sum + (foreign ?? 0) : sum), 0);
-  const size = investors.unit === "amount" ? formatSignedWon(net * MILLION) : `${formatSignedVolume(net)}주`;
+  if (investors === undefined || oldestDay(investors) > to) return null;
+  const oldest = oldestDay(investors);
+  const net = foreignSum(from, to, investors);
   const since = oldest > from ? `${dayName(oldest)}부터 ` : "";
-  return net === 0 ? null : `외국인 ${since}${size.replace(MINUS, "")} ${net > 0 ? "순매수" : "순매도"}`;
+  return net === 0 ? null : `외국인 ${since}${foreignSize(net, investors.unit).replace(MINUS, "")} ${net > 0 ? "순매수" : "순매도"}`;
 }
+
+export function foreignNetOf({ days }: SceneWindow, scene: Scene, investors: InvestorYear | undefined): { readonly value: number; readonly text: string } | null {
+  const [from, to] = [days[scene.base]!.date, days[scene.to]!.date];
+  if (investors === undefined || oldestDay(investors) > from) return null;
+  const net = foreignSum(from, to, investors);
+  const size = foreignSize(net, investors.unit);
+  return { value: net, text: net > 0 ? `+${size.replace("+", "")}` : size };
+}
+
+const shortDate = (date: KstDate, span: SceneSpan): string =>
+  span === "year" ? `${Number(date.slice(5, 7))}.${Number(date.slice(8, 10))}` : `${date.slice(2, 4)}.${Number(date.slice(5, 7))}`;
+
+export const scenePeriodShort = ({ days }: SceneWindow, scene: Scene, span: SceneSpan): string =>
+  `${shortDate(days[scene.from]!.date, span)}–${shortDate(days[scene.to]!.date, span)}`;
 
 export function scenePriceNote({ days }: SceneWindow, scene: Scene, market: Market, index: readonly DayClose[] | undefined, investors: InvestorYear | undefined): string {
   const [from, to] = [days[scene.base]!.date, days[scene.to]!.date];

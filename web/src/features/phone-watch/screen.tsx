@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import { allWatchlistSymbols, dropRow, type DropTarget, rowExists, rowKey, type RowStep, type WatchRowRef, type WatchSection, watchSections, WATCHLIST_TITLE } from "../../lib/watchlist";
+import type { WatchGroup } from "../../api/generated/WatchGroup";
+import { allWatchlistSymbols, dropRow, type DropTarget, rowExists, rowKey, type RowStep, type WatchRowRef, type WatchSection, watchSections } from "../../lib/watchlist";
 import { WATCH_PACKS } from "../../lib/watchPacks";
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { quoteBook } from "../../stores/realtime";
@@ -25,23 +26,20 @@ import { useWatchlistUnread, WatchlistUnread } from "../watch/WatchlistUnread";
 import { useWatchWindowLease } from "../watch/watchLease";
 import { applyWatchPackToList, dropVacantMemo, dropWatchRow, eraseMemo, reorderWatchRow, stepMemo, stepWatchRow } from "../watch/watchlistEdits";
 import { WatchSpotMenu, type WatchSpotMenuState } from "../watch/WatchSpotMenu";
-import { memoHeadsOf, sameSymbols, WATCH_FIRST_PAINT_HEIGHT, WATCH_PHONE_MEMO_HEIGHT } from "../watch/watchVirtual";
+import { memoHeadsOf, sameSymbols, WATCH_FIRST_PAINT_HEIGHT } from "../watch/watchVirtual";
 import {
   type PhoneWatchSortState,
-  planPhoneWatchList,
   planPhoneWatchTable,
   sortSectionSymbols,
   type WatchSortSnapshot,
 } from "./model";
+import { PhoneWatchCount } from "./PhoneWatchCount";
 import { PhoneWatchHeaderActions, putGroupForPhoneList } from "./PhoneWatchHeader";
-import { PhoneWatchMapView } from "./PhoneWatchMapView";
 import { PhoneWatchMemoRow } from "./PhoneWatchMemoRow";
-import { PhoneWatchPulse } from "./PhoneWatchPulse";
-import { PhoneWatchRow } from "./PhoneWatchRow";
 import { PhoneWatchRowMenu, type PhoneWatchRowMenuState } from "./PhoneWatchRowMenu";
-import { PhoneWatchSettingsSheet } from "./PhoneWatchSettingsSheet";
-import { PhoneWatchTableView } from "./PhoneWatchTableView";
+import { type PhoneWatchItem, PhoneWatchTable, phoneWatchNameWidth } from "./PhoneWatchTable";
 import { LONG_PRESS_MOVE_PX, useLongPress } from "./useLongPress";
+import { type PressedRow, useRowPress } from "./useRowPress";
 import "./phoneWatch.css";
 
 const MANUAL_SORT: PhoneWatchSortState = { key: "manual", direction: "asc" };
@@ -55,8 +53,8 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const list = resolveList(lists, watchListId);
   const totalSymbolCount = useMemo(() => allWatchlistSymbols(lists).size, [lists]);
   const queryClient = useQueryClient();
-  const density = usePhoneShellStore((s) => s.density);
-  const rowHeight = PHONE_DENSITY_HEIGHT[density];
+  const rowHeight = PHONE_DENSITY_HEIGHT.compact;
+  const idBase = useId();
   const offline = useBeforeConnect() !== null;
   const unread = useWatchlistUnread();
   const cap = useWatchlistSymbolCap();
@@ -68,10 +66,8 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   });
 
   const [sort, setSort] = useState<PhoneWatchSortState>(MANUAL_SORT);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [editingMemo, setEditingMemo] = useState<string | null>(null);
   const [spotMenu, setSpotMenu] = useState<WatchSpotMenuState | null>(null);
-  const [swipedRow, setSwipedRow] = useState<string | null>(null);
   const [rowMenu, setRowMenu] = useState<PhoneWatchRowMenuState | null>(null);
   const [focusRow, setFocusRow] = useState<WatchRowRef | null>(null);
   const [dragged, setDragged] = useState<WatchRowRef | null>(null);
@@ -81,22 +77,15 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     top: 0,
     height: WATCH_FIRST_PAINT_HEIGHT,
   });
-  const [tableViewport, setTableViewport] = useState<{ top: number; height: number }>({
-    top: 0,
-    height: WATCH_FIRST_PAINT_HEIGHT,
-  });
+  const [boxWidth, setBoxWidth] = useState(0);
 
   const listScrollerRef = useRef<HTMLDivElement>(null);
-  const pulseRef = useRef<HTMLElement>(null);
-  const swipedRowRef = useRef<string | null>(null);
-  swipedRowRef.current = swipedRow;
+  const countRef = useRef<HTMLDivElement>(null);
   const menuFocusRef = useRef<HTMLElement | null>(null);
-  const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
   const listRef = useRef(list);
   listRef.current = list;
 
   const editing = activeTab === "edit";
-  const isListTab = activeTab === "list" || editing;
   const effectiveSort = editing ? MANUAL_SORT : sort;
 
   const appliedSectionRef = useRef<string | null>(null);
@@ -121,10 +110,8 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
       if (usePhoneShellStore.getState().watchTab === "edit") {
         usePhoneShellStore.getState().setWatchTab("list");
       }
-      setSettingsOpen(false);
       setEditingMemo(null);
       setSpotMenu(null);
-      setSwipedRow(null);
       setRowMenu(null);
       setDragged(null);
       setDropBeforeKey(null);
@@ -142,18 +129,10 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     }
     setEditingMemo(null);
     setSpotMenu(null);
-    setSwipedRow(null);
     setRowMenu(null);
     setDragged(null);
     setDropBeforeKey(null);
   }, [list.id]);
-
-  useEffect(() => {
-    if (editing) {
-      setSwipedRow(null);
-      setSettingsOpen(false);
-    }
-  }, [editing]);
 
   useEffect(() => {
     if (rowMenu && !rowExists(list, rowMenu.row)) {
@@ -165,10 +144,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     (next: PhoneWatchTabId) => {
       if (next === "edit") {
         setSort(MANUAL_SORT);
-        setSettingsOpen(false);
-      }
-      if (next !== "list") {
-        setSwipedRow(null);
       }
       setWatchTab(next);
       if (next !== "edit") {
@@ -178,13 +153,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     },
     [setWatchTab, onSetSection],
   );
-
-  const closeSettings = useCallback((restoreFocus: boolean) => {
-    setSettingsOpen(false);
-    if (restoreFocus) {
-      requestAnimationFrame(() => settingsButtonRef.current?.focus());
-    }
-  }, []);
 
   const baseSections = useMemo(() => watchSections(list), [list]);
   const heads = useMemo(() => memoHeadsOf(baseSections, editingMemo), [baseSections, editingMemo]);
@@ -263,16 +231,17 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   const measureListViewport = useCallback(() => {
     const box = listScrollerRef.current;
     if (!box) return;
-    const rawTop = Math.max(0, box.scrollTop - (pulseRef.current?.offsetHeight ?? 0));
+    const rawTop = Math.max(0, box.scrollTop - (countRef.current?.offsetHeight ?? 0));
     const snappedTop = Math.floor(rawTop / rowHeight) * rowHeight;
     const height = box.clientHeight > 0 ? box.clientHeight : WATCH_FIRST_PAINT_HEIGHT;
     setListViewport((prev) => (prev.top === snappedTop && prev.height === height ? prev : { top: snappedTop, height }));
+    setBoxWidth(box.clientWidth);
   }, [rowHeight]);
 
   const hasSymbols = list.symbols.length > 0;
 
   useLayoutEffect(() => {
-    if (!isListTab || !hasSymbols) return;
+    if (!hasSymbols) return;
     const box = listScrollerRef.current;
     if (!box) return;
     scrollRef.current = box;
@@ -281,48 +250,32 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     const observer = new ResizeObserver(measureListViewport);
     observer.observe(box);
     return () => observer.disconnect();
-  }, [isListTab, hasSymbols, measureListViewport, scrollRef]);
+  }, [hasSymbols, measureListViewport, scrollRef]);
 
-  const handleTableScrollMetrics = useCallback(
-    (scrollTop: number, viewportHeight: number) => {
-      const snappedTop = Math.floor(Math.max(0, scrollTop) / rowHeight) * rowHeight;
-      setTableViewport((prev) =>
-        prev.top === snappedTop && prev.height === viewportHeight ? prev : { top: snappedTop, height: viewportHeight },
-      );
-    },
-    [rowHeight],
-  );
+  const items = useMemo<readonly PhoneWatchItem[]>(() => {
+    let position = 0;
+    return sortedSections.flatMap(({ group, symbols }, at) => [
+      ...(heads[at] === "none" ? [] : [{ kind: "memo", group } as const]),
+      ...symbols.map((code) => ({ kind: "symbol", code, groupId: group.id, index: position++ }) as const),
+    ]);
+  }, [sortedSections, heads]);
 
-  const listPlan = useMemo(
+  const plan = useMemo(
     () =>
-      planPhoneWatchList({
-        sections: sortedSections,
-        heads,
+      planPhoneWatchTable({
+        totalCount: items.length,
         rowHeight,
-        memoHeight: WATCH_PHONE_MEMO_HEIGHT,
         scrollTop: listViewport.top,
         viewportHeight: listViewport.height,
       }),
-    [sortedSections, heads, rowHeight, listViewport.top, listViewport.height],
+    [items.length, rowHeight, listViewport.top, listViewport.height],
   );
-
-  const tablePlan = useMemo(
-    () =>
-      planPhoneWatchTable({
-        totalCount: flatSymbols.length,
-        rowHeight,
-        scrollTop: tableViewport.top,
-        viewportHeight: tableViewport.height,
-      }),
-    [flatSymbols.length, rowHeight, tableViewport.top, tableViewport.height],
-  );
+  const renderedItems = useMemo(() => items.slice(plan.start, plan.end), [items, plan.start, plan.end]);
 
   const rawLeased = useMemo<readonly SymbolCode[]>(() => {
-    if (list.symbols.length === 0) return [];
-    if (isListTab) return listPlan.leasedSymbols;
-    if (activeTab === "table") return flatSymbols.slice(tablePlan.visibleStart, tablePlan.visibleEnd);
-    return flatSymbols.slice(0, PHONE_MAX_QUOTE_SUBSCRIPTIONS);
-  }, [list.symbols.length, isListTab, activeTab, listPlan.leasedSymbols, flatSymbols, tablePlan.visibleStart, tablePlan.visibleEnd]);
+    const visible = items.slice(plan.visibleStart, plan.visibleEnd).flatMap((item) => (item.kind === "symbol" ? [item.code] : []));
+    return [...new Set(visible)].slice(0, PHONE_MAX_QUOTE_SUBSCRIPTIONS);
+  }, [items, plan.visibleStart, plan.visibleEnd]);
 
   const stableLeasedRef = useRef<readonly SymbolCode[]>(rawLeased);
   if (!sameSymbols(stableLeasedRef.current, rawLeased)) {
@@ -330,18 +283,9 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
   }
   const leasedSymbols = stableLeasedRef.current;
 
-  const renderedRowCount =
-    list.symbols.length === 0
-      ? 0
-      : isListTab
-        ? listPlan.renderedRowCount
-        : activeTab === "table"
-          ? tablePlan.renderedRowCount
-          : Math.min(flatSymbols.length, PHONE_MAX_QUOTE_SUBSCRIPTIONS);
+  const renderedRowCount = renderedItems.filter((item) => item.kind === "symbol").length;
 
-  const needsMicro = activeTab === "list" || activeTab === "table";
-
-  useWatchWindowLease(liveActive, leasedSymbols, needsMicro);
+  useWatchWindowLease(liveActive, leasedSymbols, !editing);
 
   useEffect(() => {
     if (focusRow === null) return;
@@ -389,7 +333,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
 
   const startPointerDrag = useCallback((pointerId: number, initialY: number, row: WatchRowRef, name: string, onHoldRelease?: () => void) => {
     dragCleanupRef.current?.();
-    setSwipedRow(null);
     setDragged(row);
     setDropBeforeKey(null);
     let raf: number | null = null;
@@ -401,7 +344,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
       raf = null;
       const box = listScrollerRef.current;
       if (!box) return;
-      const items = box.querySelectorAll<HTMLLIElement>("li[data-row]");
+      const items = box.querySelectorAll<HTMLTableRowElement>("tr[data-code]");
       let hit: DropTarget | null = null;
       for (const item of items) {
         const rect = item.getBoundingClientRect();
@@ -482,43 +425,39 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
 
   const canReorder = effectiveSort.key === "manual";
 
-  const renderSectionRows = (sec: WatchSection, start: number, end: number) => {
-    const visibleCodes = sec.symbols.slice(start, end);
-    return visibleCodes.map((code, offset) => {
-      const index = start + offset;
-      const key = rowKey({ code, groupId: sec.group.id });
-      return (
-        <PhoneWatchRow
-          key={key}
-          list={list}
-          listSymbols={flatSymbols}
-          code={code}
-          groupId={sec.group.id}
-          index={index}
-          rowHeight={rowHeight}
-          activeSymbol={symbol}
-          editing={editing}
-          canReorder={canReorder}
-          menuOpen={rowMenu !== null && rowMenu.row.code === code && rowMenu.row.groupId === sec.group.id}
-          swipeOpen={swipedRow === key}
-          onSwipeOpen={setSwipedRow}
-          dropBefore={dropBeforeKey === key}
-          dragging={dragged !== null && dragged.code === code && dragged.groupId === sec.group.id}
-          onOpenStock={onOpenStock}
-          onMoveRow={moveRow}
-          onOpenMenu={openRowMenu}
-          onPointerDragStart={startPointerDrag}
+  const press = useRowPress({
+    enabled: !editing,
+    onHold: ({ row, name, main }: PressedRow, pointerId, x, y) => {
+      const openMenu = () => {
+        main.focus();
+        openRowMenu(row, name, x, y, main);
+      };
+      if (canReorder) startPointerDrag(pointerId, y, row, name, openMenu);
+      else openMenu();
+    },
+    onMenu: ({ row, name, main }: PressedRow, x, y) => {
+      main.focus();
+      openRowMenu(row, name, x, y, main);
+    },
+  });
+
+  const renderMemo = useCallback(
+    (group: WatchGroup) => (
+      <div data-watch-group={group.id} className="phone-watch-memo-cell">
+        <PhoneWatchMemoRow
+          group={group}
+          editing={editingMemo === group.id}
+          onEdit={() => setEditingMemo(group.id)}
+          onMenu={(x, y, trigger) => {
+            menuFocusRef.current = trigger;
+            setSpotMenu({ memoId: group.id, cell: 0, x, y });
+          }}
+          onRemove={() => eraseMemo(listRef.current, group)}
+          onStep={(step) => stepMemo(listRef.current, group, step)}
         />
-      );
-    });
-  };
-
-  const slicePadding = (paddingTop: number, paddingBottom: number) =>
-    paddingTop > 0 || paddingBottom > 0 ? { paddingTop, paddingBottom } : undefined;
-
-  const tableRows = useMemo(
-    () => flatSymbols.slice(tablePlan.start, tablePlan.end),
-    [flatSymbols, tablePlan.start, tablePlan.end],
+      </div>
+    ),
+    [editingMemo],
   );
 
   return (
@@ -526,7 +465,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
       aria-label={active ? "관심종목" : undefined}
       data-phone-screen="watch"
       data-watch-view={activeTab}
-      data-density={density}
+      data-density="compact"
       data-rendered-rows={renderedRowCount}
       data-leased-count={liveActive ? leasedSymbols.length : 0}
       className="phone-shell-screen phone-watch-screen"
@@ -537,16 +476,12 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
         actions={
           <PhoneWatchHeaderActions
             editing={editing}
-            view={activeTab === "table" || activeTab === "map" ? activeTab : "list"}
-            onSelectView={handleSelectTab}
             onEdit={() => handleSelectTab("edit")}
             onEndEdit={() => handleSelectTab("list")}
             sort={effectiveSort}
             onSortChange={setSort}
             onOpenPutSearch={openPutSearch}
-            settingsOpen={settingsOpen}
-            settingsButtonRef={settingsButtonRef}
-            onOpenSettings={() => setSettingsOpen(true)}
+            totalSymbolCount={totalSymbolCount}
           />
         }
       />
@@ -585,68 +520,37 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
             </EmptyState>
           )}
         </div>
-      ) : activeTab === "table" ? (
-        <PhoneWatchTableView
-          rows={tableRows}
-          allSymbols={flatSymbols}
-          density={density}
-          activeSymbol={symbol}
-          sort={effectiveSort}
-          paddingTop={tablePlan.paddingTop}
-          paddingBottom={tablePlan.paddingBottom}
-          scrollRef={scrollRef}
-          onScrollMetrics={handleTableScrollMetrics}
-          onSortChange={setSort}
-          onOpenStock={onOpenStock}
-        />
-      ) : activeTab === "map" ? (
-        <PhoneWatchMapView
-          codes={flatSymbols}
-          totalUniqueCount={flatSymbols.length}
-          allSymbols={flatSymbols}
-          scrollRef={scrollRef}
-          onOpenStock={onOpenStock}
-        />
       ) : (
         <div
           ref={listScrollerRef}
           tabIndex={-1}
-          role={sortedSections.length > 1 ? "group" : undefined}
-          aria-label={sortedSections.length > 1 ? WATCHLIST_TITLE : undefined}
           className="phone-watch-scroll"
-          onScroll={() => {
-            if (swipedRowRef.current !== null) setSwipedRow(null);
-            measureListViewport();
-          }}
+          style={{ "--pw-box": boxWidth > 0 ? `${boxWidth}px` : "100%" } as CSSProperties}
+          onScroll={measureListViewport}
+          {...press}
         >
-          {!editing && list.symbols.length > 1 && <PhoneWatchPulse codes={list.symbols} liveActive={liveActive} boxRef={pulseRef} />}
-          {sortedSections.map((sec, index) => {
-            const { group } = sec;
-            const slice = listPlan.slices[index]!;
-            const head = heads[index]!;
-            return (
-              <div key={group.id} data-watch-group={group.id} className="phone-watch-group">
-                {head !== "none" && (
-                  <PhoneWatchMemoRow
-                    group={group}
-                    editing={editingMemo === group.id}
-                    onEdit={() => setEditingMemo(group.id)}
-                    onMenu={(x, y, trigger) => openSpotMenu(group.id, x, y, trigger)}
-                    onRemove={() => eraseMemo(list, group)}
-                    onStep={(step) => stepMemo(list, group, step)}
-                  />
-                )}
-                {sec.symbols.length > 0 && (
-                  <ul
-                    aria-label={group.name || WATCHLIST_TITLE}
-                    style={slicePadding(slice.paddingTop, slice.paddingBottom)}
-                  >
-                    {renderSectionRows(sec, slice.start, slice.end)}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
+          {!editing && <PhoneWatchCount codes={list.symbols} liveActive={liveActive} boxRef={countRef} />}
+          <PhoneWatchTable
+            items={renderedItems}
+            idBase={idBase}
+            list={list}
+            listSymbols={flatSymbols}
+            activeSymbol={symbol}
+            editing={editing}
+            menuRowKey={rowMenu === null ? null : rowKey(rowMenu.row)}
+            dropBeforeKey={dropBeforeKey}
+            draggedKey={dragged === null ? null : rowKey(dragged)}
+            nameWidth={phoneWatchNameWidth(boxWidth)}
+            sort={effectiveSort}
+            paddingTop={plan.paddingTop}
+            paddingBottom={plan.paddingBottom}
+            onSortChange={setSort}
+            renderMemo={renderMemo}
+            onOpenStock={onOpenStock}
+            onMoveRow={moveRow}
+            onOpenMenu={openRowMenu}
+            onPointerDragStart={startPointerDrag}
+          />
           <div
             data-watch-floor=""
             className="phone-watch-floor"
@@ -658,12 +562,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
           />
         </div>
       )}
-
-      <PhoneWatchSettingsSheet
-        open={settingsOpen}
-        totalSymbolCount={totalSymbolCount}
-        onClose={closeSettings}
-      />
 
       {rowMenu && (
         <PhoneWatchRowMenu

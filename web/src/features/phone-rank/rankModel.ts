@@ -146,9 +146,8 @@ export function rankFigureOf(
   slice: Exclude<RankSliceId, "whale">,
   row: RankingRow,
   liveQuote?: Quote | null,
-): RankFigure | "changeRate" | null {
-  if (slice === "gainers" || slice === "losers") return "changeRate";
-  if (slice === "tradeAmount") {
+): RankFigure | null {
+  if (slice !== "program") {
     const liveAmount = formatStockRowTradeAmount(liveQuote?.tradedMillionWon);
     if (liveAmount !== null) return { text: liveAmount, direction: null };
     if (row.figures.kind === "tradeAmount" && row.figures.tradeAmount > 0) {
@@ -163,6 +162,19 @@ export function rankFigureOf(
     return { text: withSign(row.figures.net, formatShares(Math.abs(row.figures.net))), direction: direction(row.figures.net) };
   }
   return null;
+}
+
+export function rankAmountOf(
+  slice: Exclude<RankSliceId, "whale">,
+  row: RankingRow,
+  liveQuote?: Quote | null,
+): number | null {
+  if (slice === "program") {
+    return row.figures.kind === "netAmounts" || row.figures.kind === "netQuantities" ? row.figures.net : null;
+  }
+  const liveMillionWon = liveQuote?.tradedMillionWon;
+  if (liveMillionWon !== undefined && liveMillionWon > 0) return liveMillionWon * 1_000_000;
+  return row.figures.kind === "tradeAmount" ? row.figures.tradeAmount : null;
 }
 
 export function whaleFigureOf(row: RankWhaleRow): RankFigure {

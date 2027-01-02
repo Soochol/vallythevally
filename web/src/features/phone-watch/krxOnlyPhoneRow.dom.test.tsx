@@ -1,16 +1,13 @@
 // @vitest-environment happy-dom
 import { act, waitFor } from "@testing-library/react";
-import { createRef } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { symbolInfoQuery } from "../../api/queries";
 import { useServerClock } from "../../api/serverClock";
 import { useServerModeStore } from "../../api/serverMode";
-import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { quoteBook } from "../../stores/realtime";
-import { useUiStore } from "../../stores/ui";
 import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { PhoneWatchTableView } from "./PhoneWatchTableView";
+import { PhoneWatchTable } from "./PhoneWatchTable";
 
 const CODE = "005935";
 
@@ -20,7 +17,6 @@ afterEach(() => {
   quoteBook.clear();
   vi.useRealTimers();
   useServerModeStore.setState({ marketClosedToday: null });
-  useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
 });
 
 async function openTable(clock: string, nxtEnabled: boolean) {
@@ -28,7 +24,6 @@ async function openTable(clock: string, nxtEnabled: boolean) {
   vi.setSystemTime(Date.parse(`2026-11-27T${clock}+09:00`));
   useServerClock.setState({ serverTimeOrigin: null });
   useServerModeStore.setState({ kind: "local", marketClosedToday: false });
-  useUiStore.setState({ prefs: { ...DEFAULT_UI_PREFS, watchColumns: ["price", "changeRate", "tradedValue"] } });
   stubFetch(({ pathname }) =>
     pathname === "/api/quotes"
       ? { body: [{ symbol: CODE, price: 35_400, change: 400, changeRate: 1.14, volume: 0, tradedMillionWon: 0, t: Date.parse("2026-11-26T15:30:00+09:00") / 1000, source: "polled", venue: "combined" }] }
@@ -38,18 +33,26 @@ async function openTable(clock: string, nxtEnabled: boolean) {
   client.setQueryData(symbolInfoQuery(CODE).queryKey, { code: CODE, name: "시험 종목", kind: "common", market: "kospi", nxtEnabled });
   quoteBook.lease([CODE]);
   renderWithProviders(
-    <PhoneWatchTableView
-      rows={[CODE]}
-      allSymbols={[CODE]}
-      density="compact"
+    <PhoneWatchTable
+      items={[{ kind: "symbol", code: CODE, groupId: "g", index: 0 }]}
+      idBase="row"
+      list={{ id: "l", name: "기본", symbols: [CODE], groups: [{ id: "g", name: "", symbols: [CODE] }] }}
+      listSymbols={[CODE]}
       activeSymbol=""
+      editing={false}
+      menuRowKey={null}
+      dropBeforeKey={null}
+      draggedKey={null}
+      nameWidth={144}
       sort={{ key: "manual", direction: "asc" }}
       paddingTop={0}
       paddingBottom={0}
-      scrollRef={createRef<HTMLDivElement>()}
-      onScrollMetrics={() => {}}
       onSortChange={() => {}}
+      renderMemo={() => null}
       onOpenStock={() => {}}
+      onMoveRow={() => {}}
+      onOpenMenu={() => {}}
+      onPointerDragStart={() => {}}
     />,
     { client },
   );

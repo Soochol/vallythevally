@@ -152,10 +152,10 @@ export function RrgPlotSvg({
         <line className="mk-rrg-axis" x1={center.x} y1={RRG_PAD_T} x2={center.x} y2={RRG_SVG_H - RRG_PAD_B} />
         <line className="mk-rrg-axis" x1={RRG_PAD_L} y1={center.y} x2={RRG_SVG_W - RRG_PAD_R} y2={center.y} />
 
-        <text className="mk-rrg-quad-text" data-quadrant="improving" x={RRG_PAD_L + 10} y={RRG_PAD_T + 18} textAnchor="start">
+        <text className="mk-rrg-quad-text" data-quadrant="improving" x={RRG_PAD_L + 10} y={RRG_PAD_T + 24} textAnchor="start">
           {rrgQuadrantLabel("improving")}
         </text>
-        <text className="mk-rrg-quad-text" data-quadrant="leading" x={RRG_SVG_W - RRG_PAD_R - 10} y={RRG_PAD_T + 18} textAnchor="end">
+        <text className="mk-rrg-quad-text" data-quadrant="leading" x={RRG_SVG_W - RRG_PAD_R - 10} y={RRG_PAD_T + 24} textAnchor="end">
           {rrgQuadrantLabel("leading")}
         </text>
         <text className="mk-rrg-quad-text" data-quadrant="lagging" x={RRG_PAD_L + 10} y={RRG_SVG_H - RRG_PAD_B - 10} textAnchor="start">
@@ -166,16 +166,16 @@ export function RrgPlotSvg({
         </text>
 
         <text className="mk-rrg-axis-caption" x={(RRG_PAD_L + RRG_SVG_W - RRG_PAD_R) / 2} y={RRG_SVG_H - 8} textAnchor="middle">
-          RS-Ratio (상대강도 · 100 기준)
+          상대 강도 (100 기준)
         </text>
         <text
           className="mk-rrg-axis-caption"
-          x={14}
+          x={18}
           y={(RRG_PAD_T + RRG_SVG_H - RRG_PAD_B) / 2}
           textAnchor="middle"
-          transform={`rotate(-90 14 ${(RRG_PAD_T + RRG_SVG_H - RRG_PAD_B) / 2})`}
+          transform={`rotate(-90 18 ${(RRG_PAD_T + RRG_SVG_H - RRG_PAD_B) / 2})`}
         >
-          RS-Momentum
+          강도 변화
         </text>
 
         <RrgRestDots dots={restDots} hoveredCode={hoveredCode} />

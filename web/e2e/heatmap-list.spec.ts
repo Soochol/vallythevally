@@ -255,11 +255,15 @@ test.describe("휴대폰 리스트 보기", () => {
     await expect(status).toBeVisible();
     expect((await status.boundingBox())!.height).toBeLessThanOrEqual(32);
 
-    const firstRow = main(page).locator('.hm-list-phone-row[data-code="005930"] .phone-stock-row');
+    const theme = listGroup(page, "반도체").locator(".hm-phone-group-toggle");
+    await expect(theme.locator(".hm-phone-group-traded")).toHaveText("5,000");
+    await expect(theme).toHaveAttribute("aria-expanded", "false");
+    await theme.click();
+
+    const firstRow = main(page).locator('.hm-list-phone-row[data-code="005930"] .hm-list-phone-stock');
     await expect(firstRow).toBeVisible();
-    expect((await firstRow.boundingBox())!.height).toBeGreaterThanOrEqual(52);
-    await expect(firstRow.locator(".phone-stock-row-sub")).toContainText("3,000억");
-    await expect(listGroup(page, "반도체").locator(".hm-phone-group-summary")).toContainText("5,000억");
+    expect((await firstRow.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(firstRow.locator(".hm-list-phone-traded")).toContainText("3,000");
 
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);

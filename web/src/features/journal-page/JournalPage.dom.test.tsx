@@ -650,38 +650,31 @@ describe("받은 만큼 보이는 매매 복기", () => {
   });
 
   describe("체결 행 강조", () => {
-    async function openSamsung(phone: boolean) {
+    async function openSamsung() {
       await saveEmptyWeekdaysExcept([]);
-      const page = open(phone);
+      const page = open(false);
       await page.answerAll({ [TODAY]: SAMSUNG });
-      const findTrade = async (name: string, code: string) =>
-        phone
-          ? within(await screen.findByTestId("phone-journal-trade-list")).findByText(name)
-          : screen.findByTestId(`journal-trade-row-${code}`);
-      fireEvent.click(await findTrade("삼성전자", "005930"));
-      const fillRows = () => Array.from(document.querySelectorAll(phone ? ".phone-jrn-fills-table tbody tr" : ".jrn-fills tbody tr"));
+      const findTrade = async (code: string) => screen.findByTestId(`journal-trade-row-${code}`);
+      fireEvent.click(await findTrade("005930"));
+      const fillRows = () => Array.from(document.querySelectorAll(".jrn-fills tbody tr"));
       await waitFor(() => expect(fillRows()).toHaveLength(2));
-      const highlighted = () => fillRows().map((row) => row.getAttribute(phone ? "aria-selected" : "data-fill-highlighted") === "true");
+      const highlighted = () => fillRows().map((row) => row.getAttribute("data-fill-highlighted") === "true");
       const charted = () => chartHighlight.orderNo;
-      const point = (index: number) => (phone ? fireEvent.click(fillRows()[index]!) : fireEvent.mouseEnter(fillRows()[index]!));
+      const point = (index: number) => fireEvent.mouseEnter(fillRows()[index]!);
       const receiveAgain = async (executions: readonly TradingExecution[]) => {
         act(() => void page.view.client.invalidateQueries({ queryKey: TRADING_EXECUTION_HISTORY_QUERY_KEY }));
         await (await page.next(TODAY)).answer(executions);
-        await findTrade("NAVER", "035420");
+        await findTrade("035420");
       };
       return { ...page, fillRows, highlighted, charted, point, receiveAgain };
     }
 
     const MORE = [...SAMSUNG, fill("B2", "035420", "NAVER", "buy", 200_000, "10:00:00"), fill("S2", "035420", "NAVER", "sell", 210_000, "11:00:00")];
 
-    test.each([
-      ["데스크톱", false],
-      ["휴대폰", true],
-    ] as const)("자료가 새 객체로 다시 만들어져도 표와 차트의 강조가 남는다(%s)", async (_layout, phone) => {
-      const { highlighted, charted, point, receiveAgain } = await openSamsung(phone);
-      const sold = phone ? 1 : 0;
-      const onlySold = phone ? [false, true] : [true, false];
-      point(sold);
+    test("자료가 새 객체로 다시 만들어져도 표와 차트의 강조가 남는다", async () => {
+      const { highlighted, charted, point, receiveAgain } = await openSamsung();
+      const onlySold = [true, false];
+      point(0);
       expect(highlighted()).toEqual(onlySold);
       expect(charted()).toBe("S1");
 
@@ -692,7 +685,7 @@ describe("받은 만큼 보이는 매매 복기", () => {
     });
 
     test("마우스가 표를 벗어나면 강조가 풀린다", async () => {
-      const { highlighted, charted, point } = await openSamsung(false);
+      const { highlighted, charted, point } = await openSamsung();
       point(0);
       expect(highlighted()).toEqual([true, false]);
 
@@ -703,7 +696,7 @@ describe("받은 만큼 보이는 매매 복기", () => {
     });
 
     test("다른 거래를 고르면 강조가 풀리고 돌아와도 남지 않는다", async () => {
-      const { highlighted, charted, point, receiveAgain } = await openSamsung(false);
+      const { highlighted, charted, point, receiveAgain } = await openSamsung();
       await receiveAgain(MORE);
       point(0);
       expect(highlighted()).toEqual([true, false]);

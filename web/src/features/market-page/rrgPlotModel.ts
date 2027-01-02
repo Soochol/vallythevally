@@ -42,16 +42,16 @@ export interface LabelBox {
 
 export const RRG_SVG_W = 500;
 export const RRG_SVG_H = 420;
-export const RRG_PAD_L = 44;
+export const RRG_PAD_L = 68;
 export const RRG_PAD_R = 16;
 export const RRG_PAD_T = 18;
-export const RRG_PAD_B = 38;
+export const RRG_PAD_B = 48;
 
 export const QUADRANT_CORNER_BOXES: readonly LabelBox[] = [
-  { x1: RRG_PAD_L + 4, x2: RRG_PAD_L + 92, y1: RRG_PAD_T + 4, y2: RRG_PAD_T + 26 },
-  { x1: RRG_SVG_W - RRG_PAD_R - 54, x2: RRG_SVG_W - RRG_PAD_R - 4, y1: RRG_PAD_T + 4, y2: RRG_PAD_T + 26 },
-  { x1: RRG_PAD_L + 4, x2: RRG_PAD_L + 54, y1: RRG_SVG_H - RRG_PAD_B - 26, y2: RRG_SVG_H - RRG_PAD_B - 4 },
-  { x1: RRG_SVG_W - RRG_PAD_R - 94, x2: RRG_SVG_W - RRG_PAD_R - 4, y1: RRG_SVG_H - RRG_PAD_B - 26, y2: RRG_SVG_H - RRG_PAD_B - 4 },
+  { x1: RRG_PAD_L + 4, x2: RRG_PAD_L + 118, y1: RRG_PAD_T + 4, y2: RRG_PAD_T + 32 },
+  { x1: RRG_SVG_W - RRG_PAD_R - 54, x2: RRG_SVG_W - RRG_PAD_R - 4, y1: RRG_PAD_T + 4, y2: RRG_PAD_T + 32 },
+  { x1: RRG_PAD_L + 4, x2: RRG_PAD_L + 54, y1: RRG_SVG_H - RRG_PAD_B - 32, y2: RRG_SVG_H - RRG_PAD_B - 4 },
+  { x1: RRG_SVG_W - RRG_PAD_R - 128, x2: RRG_SVG_W - RRG_PAD_R - 4, y1: RRG_SVG_H - RRG_PAD_B - 32, y2: RRG_SVG_H - RRG_PAD_B - 4 },
 ];
 
 export function defaultTrailCodes(list: readonly Pick<MarketOverviewRrgSeries, "code" | "changeRate">[]): string[] {
@@ -146,7 +146,7 @@ export function boxesOverlap(a: LabelBox, b: LabelBox): boolean {
 }
 
 export function labelBoxOf(label: PlacedLabel, name: string): LabelBox {
-  const width = Math.max(44, name.length * 12 + 12);
+  const width = Math.max(44, name.length * 17 + 12);
   const x1 =
     label.anchor === "start"
       ? label.x - 2
@@ -154,7 +154,7 @@ export function labelBoxOf(label: PlacedLabel, name: string): LabelBox {
         ? label.x - width + 2
         : label.x - width / 2;
   const x2 = x1 + width;
-  return { x1, x2, y1: label.y - 13, y2: label.y + 5 };
+  return { x1, x2, y1: label.y - 18, y2: label.y + 6 };
 }
 
 function isBoxInPlot(box: LabelBox): boolean {
@@ -187,8 +187,8 @@ function cornerClearCandidates(head: Point2D): PlacedLabel[] {
   const minX = RRG_PAD_L + 6;
   const maxX = RRG_SVG_W - RRG_PAD_R - 6;
   const clampedY = Math.min(RRG_SVG_H - RRG_PAD_B - 12, Math.max(RRG_PAD_T + 20, head.y + 4));
-  const belowTopCornerY = RRG_PAD_T + 42;
-  const aboveBottomCornerY = RRG_SVG_H - RRG_PAD_B - 34;
+  const belowTopCornerY = RRG_PAD_T + 56;
+  const aboveBottomCornerY = RRG_SVG_H - RRG_PAD_B - 42;
   return [
     { x: Math.min(head.x + 6, maxX), y: belowTopCornerY, anchor: "end" },
     { x: Math.max(head.x - 6, minX), y: belowTopCornerY, anchor: "start" },
@@ -221,7 +221,7 @@ export function resolveActiveLabel(
       }
     }
   }
-  return { x: (RRG_PAD_L + RRG_SVG_W - RRG_PAD_R) / 2, y: RRG_PAD_T + 42, anchor: "middle" };
+  return { x: (RRG_PAD_L + RRG_SVG_W - RRG_PAD_R) / 2, y: RRG_PAD_T + 56, anchor: "middle" };
 }
 
 export function placeNodeLabels(

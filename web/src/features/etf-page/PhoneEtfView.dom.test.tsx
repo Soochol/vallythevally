@@ -271,7 +271,7 @@ function renderPhoneEtf(route = "/etf", overrides: { accumulation?: EtfAccumulat
   return { ...view, client };
 }
 
-test("폰 ETF 시장 모드는 본문 위 고르기 3개(목록·자금 흐름·함께 산 종목)만 보이고 ScopeBar가 없다", async () => {
+test("폰 ETF 시장 모드는 본문 위 고르기 2개(상품·함께 산 종목)만 보이고 ScopeBar가 없다", async () => {
   const { client } = renderPhoneEtf("/etf", {
     accumulation: { ...ACCUMULATION, collectedDays: 1, fromDate: null, toDate: null, rows: [] },
   });
@@ -283,17 +283,12 @@ test("폰 ETF 시장 모드는 본문 위 고르기 3개(목록·자금 흐름·
   expect(screen.queryByRole("tablist", { name: "ETF 상세" })).toBeNull();
   const chooser = screen.getByRole("radiogroup", { name: "ETF 보기" });
   const tabs = within(chooser).getAllByRole("radio");
-  expect(tabs.map((tab) => tab.textContent)).toEqual(["목록", "자금 흐름", "함께 산 종목"]);
+  expect(tabs.map((tab) => tab.textContent)).toEqual(["상품", "함께 산 종목"]);
   expect(tabs[0]!.getAttribute("aria-checked")).toBe("true");
 
   expect(await screen.findByText("SOL 코리아메가테크액티브")).toBeTruthy();
   expect(document.body.textContent).not.toContain("행 클릭");
   expect(document.body.textContent).not.toContain("올리면");
-
-  fireEvent.click(within(chooser).getByRole("radio", { name: "자금 흐름" }));
-  expect(await screen.findByText("돈이 들어온 ETF")).toBeTruthy();
-  expect(usePhoneShellStore.getState().etfTab).toBe("flows");
-  expect(document.body.textContent).not.toContain("행 클릭");
 
   fireEvent.click(within(chooser).getByRole("radio", { name: "함께 산 종목" }));
   expect(usePhoneShellStore.getState().etfTab).toBe("accumulation");
@@ -318,7 +313,8 @@ test("목록에서 ETF를 고르면 상품 모드로 바뀌고 본문 위 고르
   expect(tabs.map((tab) => tab.textContent)).toEqual(["구성", "바뀐 종목", "좌수 · 자금"]);
   expect(tabs[0]!.getAttribute("aria-checked")).toBe("true");
 
-  expect(await screen.findByText(/상위 3종목이/)).toBeTruthy();
+  expect(await screen.findByText("상위 5종목")).toBeTruthy();
+  expect(screen.queryByTestId("phone-view-row")).toBeNull();
   expect(screen.queryByRole("button", { name: /역추적/ })).toBeNull();
   expect(document.body.textContent).not.toContain("행 클릭");
   expect(document.body.textContent).not.toContain("올리면");
@@ -386,6 +382,7 @@ test("목록에서 필터·검색·정렬 시트와 상품 더 보기(비교 담
   const sortSheet = await screen.findByTestId("phone-etf-sort-sheet");
   fireEvent.click(within(sortSheet).getByRole("button", { name: "5일 유입순" }));
   expect(screen.getByTestId("phone-etf-sort-trigger").textContent).toContain("5일 자금 순");
+  expect(screen.getByRole("columnheader", { name: /5일 유입 억/ }).getAttribute("aria-sort")).toBe("descending");
 
   fireEvent.click(screen.getByRole("button", { name: /SOL 코리아메가테크액티브/ }));
   await screen.findByTestId("phone-etf-fund-name");
@@ -401,5 +398,28 @@ test("목록에서 필터·검색·정렬 시트와 상품 더 보기(비교 담
   const root = await screen.findByTestId("phone-etf-screen");
   expect(root.getAttribute("data-etf-mode")).toBe("market");
   expect(root.getAttribute("data-etf-tab")).toBe("list");
+  client.clear();
+});
+
+test("예전 자금 흐름 주소는 상품 목록을 5일 유입이 큰 순서로 연다", async () => {
+  const { client } = renderPhoneEtf("/etf?tab=flows");
+
+  const root = await screen.findByTestId("phone-etf-screen");
+  expect(root.getAttribute("data-etf-mode")).toBe("market");
+  expect(root.getAttribute("data-etf-tab")).toBe("list");
+  const table = await screen.findByRole("table", { name: "ETF 목록" });
+  const names = within(table)
+    .getAllByRole("button", { name: /SOL|KODEX/ })
+    .map((button) => button.textContent);
+  expect(names).toEqual(["KODEX 반도체", "SOL 코리아메가테크액티브"]);
+  client.clear();
+});
+
+test("상품 안의 뒤로 단추는 상품 목록으로 돌아간다", async () => {
+  const { client } = renderPhoneEtf("/etf?code=444200&tab=holdings");
+
+  fireEvent.click(await screen.findByRole("button", { name: "뒤로" }));
+
+  expect((await screen.findByTestId("phone-etf-screen")).getAttribute("data-etf-mode")).toBe("market");
   client.clear();
 });

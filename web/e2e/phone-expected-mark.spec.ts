@@ -67,11 +67,11 @@ test.describe("휴대폰", () => {
     await page.goto("/?screen=watch");
     lastTradeYesterday(hub);
     announceExpected(hub);
-    await expect(groupRate(page)).toHaveText("▲ 3.00%* 예상체결");
+    await expect(groupRate(page)).toHaveText("+3.00%* 예상체결");
     await shot(page, "phone-group-expected");
 
     announceFirstTrade(hub);
-    await expect(groupRate(page)).toHaveText("▲ 3.00%");
+    await expect(groupRate(page)).toHaveText("+3.00%");
     await shot(page, "phone-group-traded");
   });
 

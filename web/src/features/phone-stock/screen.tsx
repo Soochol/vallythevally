@@ -16,6 +16,7 @@ import { useExpectedQuote } from "../../stores/liveExpected";
 import { useQuotePreviousClose } from "../../stores/quotePreviousClose";
 import { useUiStore, useVenue } from "../../stores/ui";
 import { BookIcon, ChartIcon, InfoIcon, ProgramIcon } from "../../ui/icons";
+import { clearRequestedDate, useRequestedDateStore } from "../jump/requestedDate";
 import { useChartDateJump } from "../jump/useChartDateJump";
 import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
@@ -133,6 +134,13 @@ export default function PhoneStockScreen({
     if (!showChartPane) onSetSection("chart");
     jumpChartToDate(date);
   };
+
+  const requested = useRequestedDateStore((s) => s.request);
+  useEffect(() => {
+    if (requested === null || requested.symbol !== symbol) return;
+    clearRequestedDate();
+    showReasonDate(requested.date);
+  });
 
   useEffect(
     () =>
@@ -255,32 +263,14 @@ export default function PhoneStockScreen({
         };
 
   const dayRange = useMemo<DayRange | null>(() => {
-    if (
-      daySummary &&
-      daySummary.open !== null &&
-      daySummary.high !== null &&
-      daySummary.low !== null &&
-      (currentPrice ?? daySummary.price) !== null
-    ) {
-      return {
-        open: daySummary.open,
-        high: daySummary.high,
-        low: daySummary.low,
-        price: (currentPrice ?? daySummary.price)!,
-        prevClose: dailyPreviousClose,
-      };
+    if (daySummary && daySummary.high !== null && daySummary.low !== null) {
+      return { high: daySummary.high, low: daySummary.low };
     }
     if (ready && period === "D") {
-      return {
-        open: ready.latest.o,
-        high: ready.latest.h,
-        low: ready.latest.l,
-        price: ready.latest.c,
-        prevClose: dailyPreviousClose,
-      };
+      return { high: ready.latest.h, low: ready.latest.l };
     }
     return null;
-  }, [daySummary, currentPrice, dailyPreviousClose, ready, period]);
+  }, [daySummary, ready, period]);
 
   const displayName = info?.name ?? stockContext?.previewName ?? symbol;
 

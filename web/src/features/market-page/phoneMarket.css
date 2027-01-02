@@ -104,10 +104,11 @@ button.phone-mk-index-row[aria-pressed="true"] .phone-mk-index-name { font-weigh
 .phone-mk-rrg-wrap .mk-card-head { margin-bottom: 0; }
 .phone-mk-rrg-wrap .mk-card-head h3 { margin: 0; color: var(--text); font-size: var(--fs-m); font-weight: 500; }
 .phone-mk-rrg-wrap .mk-rrg-layout { grid-template-columns: minmax(0, 1fr); }
-.phone-mk-rrg-wrap .mk-rrg-svg { height: var(--mk-skeleton-rrg); }
+.phone-mk-rrg-wrap .mk-rrg-svg { width: 100%; height: auto; }
+.phone-mk-rrg-wrap .mk-rrg-svg :is(.mk-rrg-tick, .mk-rrg-tick[data-base="true"], .mk-rrg-quad-text, .mk-rrg-axis-caption, .mk-rrg-node-label, .mk-rrg-node-label[data-hot="true"], .mk-rrg-date-tag) { font-size: var(--fs-h); }
 .phone-mk-rrg-wrap .mk-rrg-filter-btn { height: auto; min-height: var(--touch-min); padding: 0 var(--s3); }
-.phone-mk-rrg-wrap .mk-rrg-row { height: auto; min-height: var(--touch-min); grid-template-columns: 12px minmax(0, 1fr) 44px 44px 52px; }
-.phone-mk-rrg-wrap .mk-rrg-list-head { --colhead-h: var(--touch-min); grid-template-columns: 12px minmax(0, 1fr) 44px 44px 52px; align-items: stretch; }
+.phone-mk-rrg-wrap .mk-rrg-row { height: auto; min-height: var(--touch-min); grid-template-columns: 12px minmax(0, 1fr) 56px 60px 52px; }
+.phone-mk-rrg-wrap .mk-rrg-list-head { --colhead-h: var(--touch-min); grid-template-columns: 12px minmax(0, 1fr) 56px 60px 52px; align-items: stretch; }
 .phone-mk-rrg-wrap .mk-rrg-list-head > span { display: flex; align-items: center; }
 .phone-mk-breadth-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s1); font-variant-numeric: tabular-nums; }
 .phone-mk-breadth-side { display: inline-flex; align-items: baseline; gap: var(--s1); white-space: nowrap; }
@@ -148,3 +149,9 @@ button.phone-mk-index-row[aria-pressed="true"] .phone-mk-index-name { font-weigh
 .phone-mk-sheet-opt[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 .phone-mk-sheet-opt:disabled { color: var(--text-off); cursor: default; }
 .phone-mk-root .btn-sm { min-height: var(--touch-min); padding: 0 var(--s3); }
+.phone-mk-content :is(.phone-mk-plot-box, .phone-mk-map-box, .phone-mk-sector-card, .phone-mk-leaders-card, .phone-mk-disc-card) { border-radius: 24px; }
+.phone-mk-content .phone-mk-leader-cell { border-radius: 20px; }
+
+.phone-mk-rrg-wrap .mk-rrg-svg .mk-rrg-date-tag {
+  translate: 0 8px;
+}

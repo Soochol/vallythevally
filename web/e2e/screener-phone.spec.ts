@@ -18,7 +18,7 @@ const screenOf = (id: string, name: string): Screen => ({ id, name, markets: [],
 const stored = async (scenario: Scenario): Promise<Screens> => scenario.documents.screens();
 const headerTitle = (page: Page) => page.getByTestId("phone-header-title");
 const bottomTabs = (page: Page) => phoneChoice(page, "조건검색 보기");
-const phoneRows = (page: Page) => results(page).locator("button.phone-stock-row[data-row]");
+const phoneRows = (page: Page) => results(page).locator("[data-phone-screener-table] tr[data-row]");
 const unavailable = JSON.stringify({ error: { code: "unavailable", message: "시험용 저장 실패" } });
 
 async function store(scenario: Scenario, screens: Screen[]) {
@@ -239,18 +239,18 @@ test("휴대폰에서 삭제가 서버 오류로 실패하면 시트에 문구�
   expect((await stored(scenario)).screens.map((screen) => screen.id)).toEqual(["b"]);
 });
 
-test("휴대폰 결과 줄은 공용 종목 줄(52px 이상)이고 누르면 종목 화면으로 열리며 키보드 초점을 지원한다", async ({ scenario, screener, page }) => {
+test("휴대폰 결과 줄은 44px 한 줄 표이고 누르면 종목 화면으로 열리며 키보드 초점을 지원한다", async ({ scenario, screener, page }) => {
   screener.showStatus(readyStatus());
   screener.showResult(allResult());
   await startPhone(scenario, page, [{ id: "r", name: "결과", markets: [], exclude: [], conditions: [] }]);
   await expect(phoneRows(page).first()).toBeVisible();
-  expect((await phoneRows(page).first().boundingBox())!.height).toBeGreaterThanOrEqual(52);
+  expect(Math.round((await phoneRows(page).first().boundingBox())!.height)).toBe(44);
   await expectNoHorizontalScroll(page);
   await expectTouchTargets(page);
 
-  await phoneRows(page).nth(0).focus();
+  await phoneRows(page).nth(0).getByRole("button").focus();
   await page.keyboard.press("Tab");
-  await expect(phoneRows(page).nth(1)).toBeFocused();
+  await expect(phoneRows(page).nth(1).getByRole("button")).toBeFocused();
 
   const firstCode = await phoneRows(page).first().getAttribute("data-row");
   expect(firstCode).toBeTruthy();
@@ -279,6 +279,17 @@ test("긴 조건검색 결과는 폰에서 30줄 안쪽으로만 그리고 PC �
   const renderedRows = await phoneRows(page).count();
   expect(renderedRows).toBeGreaterThan(0);
   expect(renderedRows).toBeLessThanOrEqual(30);
+
+  await expect
+    .poll(() =>
+      listHost.evaluate((root) => {
+        const scroller = root.querySelector<HTMLElement>(".phone-scr-rows")!;
+        scroller.scrollTop = scroller.scrollHeight;
+        const last = [...scroller.querySelectorAll("tr[data-row]")].at(-1)!.getBoundingClientRect().bottom;
+        return last - document.querySelector(".phone-tab-bar")!.getBoundingClientRect().top;
+      }),
+    )
+    .toBeLessThanOrEqual(0.5);
 
   await page.setViewportSize(DESKTOP);
   await page.getByRole("navigation", { name: "상단 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
@@ -317,28 +328,28 @@ test("60행 스크롤 뒤 양매수만 보기로 2행으로 줄였다가 해제�
   await expect(phoneRows(page).first()).toBeVisible();
 
   await listHost.evaluate((root) => {
-    const scroller = root.querySelector<HTMLElement>(".phone-vlist");
-    if (!scroller) throw new Error("phone vlist missing");
+    const scroller = root.querySelector<HTMLElement>(".phone-scr-rows");
+    if (!scroller) throw new Error("phone table scroller missing");
     scroller.scrollTop = 2400;
   });
-  await expect(listHost.locator('button[data-row="200045"]')).toBeVisible();
+  await expect(listHost.locator('tr[data-row="200045"]')).toBeVisible();
 
   await toggleBothBuy();
   await expect(resultSummary(page)).toHaveText("2 / 60종목");
   await expect(phoneRows(page)).toHaveCount(2);
-  await expect(listHost.locator('button[data-row="200000"]')).toBeVisible();
-  await expect(listHost.locator('button[data-row="200001"]')).toBeVisible();
+  await expect(listHost.locator('tr[data-row="200000"]')).toBeVisible();
+  await expect(listHost.locator('tr[data-row="200001"]')).toBeVisible();
 
   await toggleBothBuy();
   await expect(resultSummary(page)).toHaveText("60종목");
-  await expect(listHost.locator('button[data-row="200000"]')).toBeVisible();
+  await expect(listHost.locator('tr[data-row="200000"]')).toBeVisible();
 
   await listHost.evaluate((root) => {
-    const scroller = root.querySelector<HTMLElement>(".phone-vlist");
-    if (!scroller) throw new Error("phone vlist missing after filter reset");
+    const scroller = root.querySelector<HTMLElement>(".phone-scr-rows");
+    if (!scroller) throw new Error("phone table scroller missing after filter reset");
     scroller.scrollTop = 2400;
   });
-  await expect(listHost.locator('button[data-row="200045"]')).toBeVisible();
+  await expect(listHost.locator('tr[data-row="200045"]')).toBeVisible();
 });
 
 test("휴대폰에서 조건 하나만 골라 고치는 동안 맞는 종목 수가 단추에 나오고 저장하면 결과 줄에 순위가 보인다", async ({ scenario, screener, page }) => {

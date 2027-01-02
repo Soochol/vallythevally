@@ -45,8 +45,8 @@ function sampleProgram(): ProgramSeriesPage {
     symbol: CODE,
     period: "1m",
     state: "ready",
-    points: Array.from({ length: 30 }, (_, i) => ({
-      t: BASE_SEC + i * 60,
+    points: Array.from({ length: 31 }, (_, i) => ({
+      t: BASE_SEC + (i - 1) * 60,
       netBuyAmountMillionWon: 60 + i * 2,
       netBuyQty: 800,
       buyAmountMillionWon: 120,
@@ -211,7 +211,7 @@ function seedCommon(scenario: Scenario) {
 
 test.use({ ...PHONE, clockStart: "20261109103000" });
 
-test("수급 구획은 5주체 방향과 일별 투자자를 그리고 누락 축을 뺀 남은 주체로 요약 문장을 만든다", async ({ page, scenario }) => {
+test("수급 구획은 5주체의 최근 10분·30분 값과 일별 투자자를 표로 그리고 누락 축은 빈 칸으로 둔다", async ({ page, scenario }) => {
   seedCommon(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/tick-cvd`, { body: sampleTickCvd() });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-series`, { body: sampleProgram() });
@@ -228,7 +228,13 @@ test("수급 구획은 5주체 방향과 일별 투자자를 그리고 누락 �
 
   const flow = page.getByTestId("phone-stock-flow");
   await expect(flow).toBeVisible();
-  await expect(flow.getByTestId("phone-stock-flow-summary")).toHaveText("자료가 있는 셋 가운데 둘이 사고 있습니다");
+  const axes = flow.getByRole("table", { name: "주체별 수급" });
+  await expect(axes.locator("thead th")).toHaveText(["수급", "최근 10분", "최근 30분"]);
+  await expect(axes.locator("[data-flow-axis='whale'] td")).toHaveText(["+0.5억", /^\+2\.[67]억$/]);
+  await expect(axes.locator("[data-flow-axis='program'] td")).toHaveText(["+0.2억", "+0.6억"]);
+  await expect(axes.locator("[data-flow-axis='pressure'] td")).toHaveText(["38%", "38%"]);
+  await expect(axes.locator("tbody tr")).toHaveCount(4);
+  await expect(flow.locator("dl[data-flow-axis='etf']")).toContainText("담은 ETF (5일)");
 
   await expect(flow.locator("[data-flow-axis='whale']")).toHaveAttribute("data-axis-state", "available");
   await expect(flow.locator("[data-flow-axis='program']")).toHaveAttribute("data-axis-state", "available");
@@ -267,7 +273,7 @@ test("수급 구획이 보이지 않으면 수급 API를 요청하지 않고, �
 
   const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
   await tabs.getByRole("tab", { name: "수급", exact: true }).click();
-  await expect(page.getByTestId("phone-stock-flow-summary")).toHaveText("다섯 가운데 넷이 사고 있습니다");
+  await expect(page.locator("[data-flow-axis='etf'] dd")).toHaveText("1 / 1 유입");
   await pollSaved(() => flowRequestCount).toBeGreaterThanOrEqual(1);
 
   await tabs.getByRole("tab", { name: "호가", exact: true }).click();
@@ -278,15 +284,17 @@ test("수급 구획이 보이지 않으면 수급 API를 요청하지 않고, �
   expect(flowRequestCount).toBe(countAfterLeave);
 });
 
-test("정보 구획은 52주 범위 막대·핵심 재무 두 열 표·뉴스 구획을 그린다", async ({ page, scenario }) => {
+test("정보 구획은 52주 최고·최저 표·핵심 재무 두 열 표·뉴스 구획을 그린다", async ({ page, scenario }) => {
   seedCommon(scenario);
 
   await page.goto(`/?screen=stock&code=${CODE}&section=info`);
 
   const info = page.getByTestId("phone-stock-info");
   await expect(info).toBeVisible();
-  await expect(info.getByTestId("phone-stock-52w-bar")).toContainText("56,000");
-  await expect(info.getByTestId("phone-stock-52w-bar")).toContainText("88,000");
+  const year = info.getByRole("table", { name: "52주 최고와 최저" });
+  await expect(year.locator("thead th")).toHaveText(["52주", "가격", "날짜", "지금과 차이"]);
+  await expect(year.locator("tbody tr").nth(0)).toContainText("88,000");
+  await expect(year.locator("tbody tr").nth(1)).toContainText("56,000");
 
   const funda = info.getByTestId("phone-stock-fundamentals");
   await expect(funda).toContainText("426.0조");

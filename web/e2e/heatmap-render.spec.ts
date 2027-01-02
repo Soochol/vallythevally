@@ -370,7 +370,7 @@ for (const view of PINNED_VIEWS) {
 }
 
 const PHONE_PINNED_VIEWS = [
-  { name: "목록", path: "/heatmap?view=list", ready: ".phone-stock-row", phone: { width: 390, height: 844 } },
+  { name: "목록", path: "/heatmap?view=list", ready: ".hm-phone-group-toggle", phone: { width: 390, height: 844 } },
   { name: "통합 지도", path: "/heatmap?view=board", ready: ".hm-atlas", phone: { width: 844, height: 390 } },
   { name: "테마별 지도", path: "/heatmap?view=board&map=themes", ready: ".hm-map", phone: { width: 390, height: 844 } },
   { name: "테마 확대", path: "/heatmap?view=board&zoom=theme-0", ready: ".hm-zoom", phone: { width: 390, height: 844 } },
@@ -385,6 +385,7 @@ test.describe("휴대폰 히트맵 보기", () => {
       seedWideBoard(scenario, wideTable());
       await page.goto(view.path);
       await expect(main(page).locator(view.ready).first()).toBeVisible();
+      for (const toggle of await main(page).locator(".hm-phone-group-toggle").all()) await toggle.click();
       const header = page.getByTestId("phone-site-header");
       const bottomBar = page.getByTestId("phone-tab-bar");
       const beforeHeaderTop = (await header.boundingBox())!.y;

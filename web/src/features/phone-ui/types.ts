@@ -32,16 +32,6 @@ export interface ConsensusAxisPoint {
   readonly strength: number;
 }
 
-export interface MiniMapTile {
-  readonly id: string;
-  readonly label: string;
-  readonly sublabel?: string;
-  readonly weight: number;
-  readonly changeRate: number;
-  readonly direction?: PhoneDirection;
-}
-
 export const PHONE_MAX_QUOTE_SUBSCRIPTIONS = 24;
 export const PHONE_VIRTUAL_OVERSCAN = 6;
 export const PHONE_VIRTUAL_MAX_ROWS = 30;
-export const PHONE_SPARKLINE_REFRESH_MS = 60_000;

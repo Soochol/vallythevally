@@ -322,7 +322,7 @@ export function ThemeRows({
   const openMenu = useCallback((code: SymbolCode, x: number, y: number) => {
     const target =
       root.current?.querySelector<HTMLElement>(`.hm-list-row[data-code="${code}"]`) ??
-      root.current?.querySelector<HTMLElement>(`.hm-list-phone-row[data-code="${code}"] .phone-stock-row`);
+      root.current?.querySelector<HTMLElement>(`.hm-list-phone-row[data-code="${code}"] .hm-list-phone-stock`);
     target?.focus();
     setMenu({ code, x, y });
   }, []);

@@ -8,11 +8,13 @@ import {
 } from "react";
 import type { Market } from "../../api/generated/Market";
 import type { NetDirection } from "../../api/generated/NetDirection";
+import type { Quote } from "../../api/generated/Quote";
 import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingMarket } from "../../api/generated/RankingMarket";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfos } from "../../api/queries";
+import { type SavedPrice, shownPriceOf } from "../../lib/expectedQuote";
 import { useFeedLink, useMarketSource } from "../../stores/kiwoomLink";
 import { liveQuoteOf, liveTradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook, whaleBook } from "../../stores/realtime";
@@ -26,7 +28,18 @@ import {
   usePhoneLive,
   usePhoneShellStore,
 } from "../phone-shell";
-import { EmptyState, ErrorState, PhoneRankRow, Skeleton } from "../phone-ui";
+import {
+  EmptyState,
+  ErrorState,
+  PHONE_COLUMN_WIDTH,
+  PhoneTable,
+  type PhoneTableSort,
+  type RankFigure,
+  Skeleton,
+  StockPriceCell,
+  StockRateCell,
+  TableValue,
+} from "../phone-ui";
 import { useRankingFeed } from "../ranking/useRankingFeed";
 import { rankingKindOn } from "../status/marketFeed";
 import { useServerTime } from "../status/useServerTime";
@@ -39,6 +52,7 @@ import {
   RANK_LIST_LIMIT,
   RANK_NOT_PREPARED_TEXT,
   RANK_UNLISTED_TEXT,
+  rankAmountOf,
   rankFigureOf,
   type RankSliceId,
   type RankWhaleRow,
@@ -86,50 +100,93 @@ function useLiveQuote(code: SymbolCode) {
   return liveQuoteOf(entry);
 }
 
-function RankStandardRow({
-  slice,
-  row,
-  onSelect,
-}: {
-  readonly slice: Exclude<RankSliceId, "whale">;
-  readonly row: RankingRow;
-  readonly onSelect: (row: RankingRow) => void;
-}) {
-  const liveQuote = useLiveQuote(row.code);
+type RankColumnKey = "name" | "price" | "changeRate" | "figure";
 
-  return (
-    <PhoneRankRow
-      rank={row.rank}
-      code={row.code}
-      name={row.name}
-      figure={rankFigureOf(slice, row, liveQuote)}
-      quote={liveQuote}
-      saved={row}
-      data-rank-symbol={row.code}
-      onClick={() => onSelect(row)}
-    />
-  );
+interface RankTableRow {
+  readonly rank: number;
+  readonly code: SymbolCode;
+  readonly name: string;
+  readonly saved: SavedPrice;
+  readonly figureOf: (quote: Quote | null | undefined) => RankFigure | null;
+  readonly amountOf: (quote: Quote | null | undefined) => number | null;
+  readonly open: () => void;
 }
 
-function RankWhaleStockRow({
-  row,
-  onSelect,
-}: {
-  readonly row: RankWhaleRow;
-  readonly onSelect: (row: RankWhaleRow) => void;
-}) {
-  const liveQuote = useLiveQuote(row.code);
+const FIGURE_LABEL: Readonly<Record<RankSliceId, string>> = {
+  tradeAmount: "거래대금",
+  gainers: "거래대금",
+  losers: "거래대금",
+  whale: "고래",
+  program: "프로그램",
+};
 
+function RankPrice({ row }: { readonly row: RankTableRow }) {
+  return <StockPriceCell code={row.code} quote={useLiveQuote(row.code)} saved={row.saved} />;
+}
+
+function RankRate({ row }: { readonly row: RankTableRow }) {
+  return <StockRateCell quote={useLiveQuote(row.code)} saved={row.saved} />;
+}
+
+function RankFigureValue({ row }: { readonly row: RankTableRow }) {
+  const figure = row.figureOf(useLiveQuote(row.code));
+  return <TableValue text={figure?.text ?? null} direction={figure?.direction} />;
+}
+
+function rankSortValue(row: RankTableRow, key: Exclude<RankColumnKey, "name">): number | null {
+  const quote = liveQuoteOf(quoteBook.get(row.code));
+  if (key === "figure") return row.amountOf(quote);
+  const shown = shownPriceOf(quote, row.saved);
+  return key === "price" ? shown.price : shown.changeRate;
+}
+
+function sortRankRows(rows: readonly RankTableRow[], sort: PhoneTableSort<RankColumnKey> | null): readonly RankTableRow[] {
+  if (sort === null) return rows;
+  const factor = sort.direction === "asc" ? 1 : -1;
+  const { key } = sort;
+  if (key === "name") return [...rows].sort((a, b) => a.name.localeCompare(b.name, "ko-KR") * factor);
+  return rows
+    .map((row) => ({ row, value: rankSortValue(row, key) }))
+    .sort((a, b) => {
+      if (a.value === null || b.value === null) return (a.value === null ? 1 : 0) - (b.value === null ? 1 : 0);
+      return (a.value - b.value) * factor;
+    })
+    .map((entry) => entry.row);
+}
+
+function RankTable({ slice, rows }: { readonly slice: RankSliceId; readonly rows: readonly RankTableRow[] }) {
+  const [sort, setSort] = useState<PhoneTableSort<RankColumnKey> | null>(null);
+  const shown = useMemo(() => sortRankRows(rows, sort), [rows, sort]);
   return (
-    <PhoneRankRow
-      rank={row.rank}
-      code={row.code}
-      name={row.name}
-      figure={whaleFigureOf(row)}
-      quote={liveQuote}
-      saved={{ price: row.price }}
-      data-rank-symbol={row.code}
-      onClick={() => onSelect(row)}
+    <PhoneTable<RankTableRow, RankColumnKey>
+      flow
+      density="compact"
+      ariaLabel="순위 표"
+      rows={shown}
+      getRowKey={(row) => row.code}
+      rowData={(row) => ({ "data-rank-symbol": row.code })}
+      sort={sort}
+      onSortChange={setSort}
+      onRowClick={(row) => row.open()}
+      columns={[
+        {
+          key: "name",
+          label: "종목",
+          sortable: true,
+          defaultSort: "asc",
+          render: (row) => (
+            <>
+              <span className="phone-rank-no num">{row.rank}</span>
+              <span className="phone-rank-name" data-symbol-name="">
+                {row.name}
+              </span>
+            </>
+          ),
+        },
+        { key: "price", label: "현재가", numeric: true, sortable: true, width: PHONE_COLUMN_WIDTH.price, render: (row) => <RankPrice row={row} /> },
+        { key: "changeRate", label: "등락률", numeric: true, sortable: true, width: PHONE_COLUMN_WIDTH.rate, render: (row) => <RankRate row={row} /> },
+        { key: "figure", label: FIGURE_LABEL[slice], numeric: true, sortable: true, width: PHONE_COLUMN_WIDTH.amount, render: (row) => <RankFigureValue row={row} /> },
+      ]}
     />
   );
 }
@@ -362,6 +419,30 @@ export default function PhoneRankScreen({
     [shownWhaleRows, onOpenStock],
   );
 
+  const tableRows = useMemo<readonly RankTableRow[]>(
+    () =>
+      activeSlice === "whale"
+        ? shownWhaleRows.map((row) => ({
+            rank: row.rank,
+            code: row.code,
+            name: row.name,
+            saved: { price: row.price },
+            figureOf: () => whaleFigureOf(row),
+            amountOf: () => row.netWon,
+            open: () => handleWhaleRowClick(row),
+          }))
+        : shownRankingRows.map((row) => ({
+            rank: row.rank,
+            code: row.code,
+            name: row.name,
+            saved: row,
+            figureOf: (quote) => rankFigureOf(activeSlice, row, quote),
+            amountOf: (quote) => rankAmountOf(activeSlice, row, quote),
+            open: () => handleRankingRowClick(row),
+          })),
+    [activeSlice, shownWhaleRows, shownRankingRows, handleWhaleRowClick, handleRankingRowClick],
+  );
+
   const renderedRowCount = isWhale ? shownWhaleRows.length : shownRankingRows.length;
   const hasRows = renderedRowCount > 0;
   const freshnessText = !hasRows
@@ -392,13 +473,7 @@ export default function PhoneRankScreen({
       if (shownWhaleRows.length === 0) {
         return <EmptyState kind="none" title="고래 체결이 없습니다" />;
       }
-      return shownWhaleRows.map((row) => (
-        <RankWhaleStockRow
-          key={row.code}
-          row={row}
-          onSelect={handleWhaleRowClick}
-        />
-      ));
+      return <RankTable key={activeSlice} slice={activeSlice} rows={tableRows} />;
     }
 
     if (!kindOn) {
@@ -421,14 +496,7 @@ export default function PhoneRankScreen({
       return <EmptyState kind="none" title="순위가 비어 있습니다" />;
     }
 
-    return shownRankingRows.map((row) => (
-      <RankStandardRow
-        key={`${row.rank}-${row.code}`}
-        slice={activeSlice}
-        row={row}
-        onSelect={handleRankingRowClick}
-      />
-    ));
+    return <RankTable key={activeSlice} slice={activeSlice} rows={tableRows} />;
   };
 
   return (

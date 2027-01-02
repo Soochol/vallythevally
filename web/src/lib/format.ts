@@ -137,3 +137,12 @@ const wholeNumber = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 })
 export const formatShares = (shares: number): string => `${wholeNumber.format(shares)}주`;
 
 export const formatWon = (won: number): string => `${wholeNumber.format(won)}원`;
+
+const oneDecimalNumber = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+export function formatSignedNumber(value: number, digits: 0 | 1): string {
+  const format = digits === 0 ? wholeNumber : oneDecimalNumber;
+  const magnitude = format.format(Math.abs(value));
+  if (!Number.isFinite(value) || Number(magnitude.replaceAll(",", "")) === 0) return magnitude;
+  return `${value > 0 ? "+" : MINUS}${magnitude}`;
+}

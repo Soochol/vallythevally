@@ -45,7 +45,7 @@ async function openScreen(page: Page, screen: ScreenId) {
       return;
     case "rank":
       await page.goto("/?screen=rank");
-      await expect(page.locator("[data-phone-pane='rank'] .phone-rank-row").first()).toBeVisible();
+      await expect(page.locator("[data-phone-pane='rank'] [data-rank-symbol]").first()).toBeVisible();
       return;
     case "flow":
       await page.goto("/?screen=flow");

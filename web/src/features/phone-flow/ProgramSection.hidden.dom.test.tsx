@@ -135,9 +135,9 @@ describe("휴대폰 시장 수급 보기의 고르기·시장 전용·가린 탭
     expect(fetchedUrls.some((url) => url.includes("/program-trades"))).toBe(false);
 
     const kpis = screen.getByTestId("flow-program-kpis");
-    expect(kpis.textContent).toContain("+1,930억");
-    expect(kpis.textContent).toContain("+2,140억");
-    expect(kpis.textContent).toContain("−210억");
+    expect(kpis.textContent).toContain("+1,930");
+    expect(kpis.textContent).toContain("+2,140");
+    expect(kpis.textContent).toContain("−210");
 
     const chooser = screen.getByRole("radiogroup", { name: "수급 보기" });
     const choices = chooser.querySelectorAll('[role="radio"]');
@@ -152,7 +152,7 @@ describe("휴대폰 시장 수급 보기의 고르기·시장 전용·가린 탭
       await vi.advanceTimersByTimeAsync(100);
     });
 
-    expect(screen.getByTestId("flow-program-kpis").textContent).toContain("+1,930억");
+    expect(screen.getByTestId("flow-program-kpis").textContent).toContain("+1,930");
     expect(screen.queryByTestId("flow-program-active-symbol")).toBeNull();
     expect(document.body.textContent ?? "").not.toContain("끊김");
   });
@@ -194,6 +194,6 @@ describe("휴대폰 시장 수급 보기의 고르기·시장 전용·가린 탭
     const recentCard = screen.getByTestId("flow-investors-recent");
     expect(recentCard.textContent).toContain("12/15");
     expect(recentCard.textContent).toContain("12/14");
-    expect(recentCard.textContent).toContain("+2,840억");
+    expect(recentCard.textContent).toContain("+2,840");
   });
 });

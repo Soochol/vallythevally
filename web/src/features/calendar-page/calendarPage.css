@@ -85,6 +85,7 @@
 .cal-span[data-kind="offering"] { --kind: var(--ind-5); }
 
 .cal-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--s2); }
+.cal-filters { display: contents; }
 .cal-bar .ui-seg-item .cal-dot { display: inline-block; margin-right: var(--s1); vertical-align: 1px; }
 .cal-step { display: flex; align-items: center; gap: var(--s1); font-size: var(--fs-b); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cal-step span { min-width: 44px; text-align: center; }
@@ -97,6 +98,8 @@
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .cal-page, .cal-page[data-view="week"] { display: flex; flex-direction: column; min-height: 0; }
   .cal-bar { flex: none; justify-content: flex-start; }
+  .cal-filters { display: flex; flex: 1 0 100%; align-items: center; gap: var(--s2); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .cal-filters > * { flex: none; }
   .cal-head { flex-direction: column; gap: 0; }
   .cal-next { max-width: 100%; padding-inline: 0; white-space: normal; }
   .cal-weekdays span { padding-inline: var(--s2); }

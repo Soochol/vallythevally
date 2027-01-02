@@ -119,10 +119,10 @@ describe("phone-rank domain model", () => {
       changeRate: 3.12,
       figures: { kind: "movers", priceChange: 6_500, volume: 4_000_000 },
     };
-    expect(rankFigureOf("gainers", moverRow)).toBe("changeRate");
+    expect(rankFigureOf("gainers", moverRow)).toBeNull();
     expect(
       rankFigureOf("gainers", moverRow, makeLiveQuote("000660", 864_000)),
-    ).toBe("changeRate");
+    ).toEqual({ text: "8,640억", direction: null });
 
     const progAmountRow: RankingRow = {
       rank: 1,

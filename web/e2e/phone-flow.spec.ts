@@ -169,8 +169,8 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await expect(groups).toContainText("엇갈림");
     await expect(groups).toContainText("둘 다 매도");
     await expect(groups.locator('[data-symbol="000660"]')).toHaveAttribute("data-group", "both_buy");
-    await expect(groups.locator('[data-symbol="000660"]')).toContainText("+31.0억");
-    await expect(groups.locator('[data-symbol="000660"]')).toContainText("+25.0억");
+    await expect(groups.locator('[data-symbol="000660"]')).toContainText("+31.0");
+    await expect(groups.locator('[data-symbol="000660"]')).toContainText("+25.0");
     await expect(groups.locator('[data-symbol="068270"]')).toHaveAttribute("data-group", "diverged");
     await expect(groups.locator('[data-symbol="035420"]')).toHaveAttribute("data-group", "both_sell");
 
@@ -293,7 +293,7 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await expect(list.locator('[data-row="502"]')).toBeVisible();
   });
 
-  test("프로그램 구획은 누적 선과 전체·비차익·차익 3값 및 종목별 방향 막대를 보인다", async ({ page, scenario }) => {
+  test("프로그램 구획은 시각별 누적 표와 전체·비차익·차익 3값, 큰 순매수 순 종목 표를 보인다", async ({ page, scenario }) => {
     seedWatchlist(scenario, ["000660", "005930", "035420"]);
     scenario.reply((url) => url.pathname === "/api/market-overview/flow", { body: makeProgramOverviewCard() });
     scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", { body: makeProgramIntradayFlow() });
@@ -322,20 +322,22 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     const section = page.getByTestId("flow-program-section");
     await expect(section).toBeVisible();
 
-    await expect(page.getByTestId("flow-program-line").locator("polyline")).toBeVisible();
+    const times = page.getByRole("table", { name: "시각별 프로그램 누적" });
+    await expect(times.locator("tbody tr")).toHaveCount(3);
+    await expect(times).toContainText("+1,930");
+    await expect(section.locator("polyline")).toHaveCount(0);
 
     const kpis = page.getByTestId("flow-program-kpis");
-    await expect(kpis.locator('[data-kpi="total"]')).toContainText("+1,930억");
-    await expect(kpis.locator('[data-kpi="nonArbitrage"]')).toContainText("+2,140억");
-    await expect(kpis.locator('[data-kpi="arbitrage"]')).toContainText("−210억");
+    await expect(kpis.locator('[data-kpi="total"]')).toContainText("+1,930");
+    await expect(kpis.locator('[data-kpi="nonArbitrage"]')).toContainText("+2,140");
+    await expect(kpis.locator('[data-kpi="arbitrage"]')).toContainText("−210");
 
     const symbolsList = page.getByTestId("flow-program-symbols");
-    await expect(symbolsList.locator('[data-row]')).toHaveCount(3);
-    const orderedSymbols = await symbolsList.locator("[data-row]").evaluateAll((nodes) =>
+    await expect(symbolsList.locator("tr[data-symbol]")).toHaveCount(3);
+    const orderedSymbols = await symbolsList.locator("tr[data-symbol]").evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute("data-symbol")),
     );
-    expect(orderedSymbols).toEqual(["000660", "035420", "005930"]);
-    await expect(symbolsList.locator(".phone-dirbar")).toHaveCount(3);
+    expect(orderedSymbols).toEqual(["000660", "005930", "035420"]);
     await expect(page.getByTestId("flow-program-active-symbol")).toHaveCount(0);
     expect(activeFeedSubs(scenario, "program").length).toBe(0);
   });
@@ -348,9 +350,9 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await expect(section).toBeVisible();
 
     const marketCard = page.getByTestId("flow-investors-market");
-    await expect(marketCard.locator('[data-subject="foreign"]')).toContainText("+2,840억");
-    await expect(marketCard.locator('[data-subject="individual"]')).toContainText("−1,690억");
-    await expect(marketCard.locator('[data-subject="program"]')).toContainText("+1,930억");
+    await expect(marketCard.locator('[data-subject="foreign"]')).toContainText("+2,840");
+    await expect(marketCard.locator('[data-subject="individual"]')).toContainText("−1,690");
+    await expect(marketCard.locator('[data-subject="program"]')).toContainText("+1,930");
 
     const recentTable = page.getByTestId("flow-investors-recent");
     await expect(recentTable).toBeVisible();

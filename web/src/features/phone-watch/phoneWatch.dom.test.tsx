@@ -82,8 +82,8 @@ function WatchHarness({
   );
 }
 
-function chooseView(name: string) {
-  fireEvent.click(screen.getByTestId("phone-watch-view-btn"));
+function chooseMenu(name: string) {
+  fireEvent.click(screen.getByTestId("phone-watch-more-btn"));
   const items = [...screen.queryAllByRole("menuitemradio"), ...screen.queryAllByRole("menuitem")];
   fireEvent.click(items.find((item) => item.textContent === name)!);
 }
@@ -179,15 +179,14 @@ describe("PhoneWatchMemoRow DOM", () => {
       </QueryClientProvider>,
     );
     const average = () => container.querySelector(".phone-watch-memo-rate")?.textContent;
-    expect(average()).toBe("▲ 2.00%* 예상체결");
+    expect(average()).toBe("+2.00%* 예상체결");
     act(() => book.set("000660", "realtime", 3));
-    expect(average()).toBe("▲ 2.00%");
+    expect(average()).toBe("+2.00%");
   });
 });
 
 describe("PhoneWatchScreen DOM", () => {
-  it("공용 PhoneStockRow와 누운 봉을 그리고 머리의 보기 단추로 목록·표·지도·편집을 전환한다", () => {
-    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  it("표 하나로 종목·시세·수급을 보이고 ⋯ 메뉴의 편집으로 전환한다", () => {
     const quoteMap = new Map([
       [
         "005930",
@@ -197,29 +196,8 @@ describe("PhoneWatchScreen DOM", () => {
             price: 72_000,
             change: 1_500,
             changeRate: 2.13,
-            open: 70_800,
-            high: 72_500,
-            low: 70_400,
             volume: 1_200_000,
             tradedMillionWon: 85_000,
-            t: 1_794_186_000,
-            venue: "combined" as const,
-            source: "realtime" as const,
-          },
-          limited: false,
-          stale: false,
-        },
-      ],
-      [
-        "069500",
-        {
-          quote: {
-            symbol: "069500",
-            price: 36_400,
-            change: -200,
-            changeRate: -0.55,
-            volume: 420_000,
-            tradedMillionWon: 15_000,
             t: 1_794_186_000,
             venue: "combined" as const,
             source: "realtime" as const,
@@ -231,34 +209,26 @@ describe("PhoneWatchScreen DOM", () => {
     ]);
     const emptyQuote = { quote: undefined, limited: false, stale: false };
     vi.spyOn(quoteBook, "get").mockImplementation((code) => quoteMap.get(code) ?? emptyQuote);
-    const readyMicro = { whaleNetMillionWon: 400, programNetMillionWon: 350 };
+    const readyMicro = { whaleNetMillionWon: 400, programNetMillionWon: -350 };
     const emptyMicro = { whaleNetMillionWon: undefined, programNetMillionWon: undefined };
-    vi.spyOn(watchMicroBook, "get").mockImplementation((code) =>
-      code === "005930" ? readyMicro : emptyMicro,
-    );
+    vi.spyOn(watchMicroBook, "get").mockImplementation((code) => (code === "005930" ? readyMicro : emptyMicro));
 
     const onOpenStock = vi.fn();
     const { container } = renderWatch(["005930", "069500"], { onOpenStock }, { "069500": "etf" });
 
-    expect(container.querySelector("section[aria-label='관심종목']")).toBeTruthy();
-    expect(container.querySelectorAll("svg.phone-spark")).toHaveLength(0);
-    expect(container.querySelectorAll(".phone-consensus")).toHaveLength(0);
-    expect(container.querySelectorAll(".phone-stock-row")).toHaveLength(2);
-    expect(container.querySelectorAll("[data-horizontal-candle]")).toHaveLength(1);
+    const table = screen.getByRole("table", { name: "관심종목 시세 표" });
+    expect(within(table).getAllByRole("columnheader").map((head) => head.textContent)).toEqual([
+      "종목", "현재가", "등락률", "거래대금", "고래", "프로그램", "거래량",
+    ]);
+    expect(container.querySelectorAll("svg.phone-spark, [data-horizontal-candle], .symbol-mark")).toHaveLength(0);
 
-    const firstRow = container.querySelector("li[data-code='005930']")!;
+    const firstRow = container.querySelector("tr[data-code='005930']")!;
     expect(firstRow.textContent).toContain("삼성전자");
-    expect(firstRow.textContent).toContain("3축 매수");
-    expect(firstRow.textContent).not.toContain("005930");
-    expect(firstRow.textContent).not.toContain("코스피");
-    expect(firstRow.querySelector("[data-horizontal-candle]")).not.toBeNull();
+    expect(firstRow.textContent).toContain("72,000");
+    expect(firstRow.textContent).toContain("+2.13%");
+    expect(firstRow.textContent).toContain("−");
 
-    const etfRow = container.querySelector("li[data-code='069500']")!;
-    expect(etfRow.querySelector("[data-horizontal-candle]")).toBeNull();
-    expect(etfRow.querySelector(".symbol-mark")).not.toBeNull();
-    expect(etfRow.querySelector(".symbol-mark img")).toBeNull();
-
-    fireEvent.click(firstRow.querySelector("[data-main]")!);
+    fireEvent.click(firstRow.querySelector("td[data-col='price']")!);
     expect(onOpenStock).toHaveBeenCalledWith(
       "005930",
       expect.objectContaining({
@@ -269,50 +239,24 @@ describe("PhoneWatchScreen DOM", () => {
       }),
     );
 
-    expect(screen.queryByTestId("phone-bottom-bar")).toBeNull();
-    fireEvent.click(screen.getByTestId("phone-watch-view-btn"));
-    expect(screen.getAllByRole("menuitemradio").map((el) => el.textContent)).toEqual(["목록", "표", "지도"]);
-    expect(screen.getByRole("menuitem", { name: "목록 편집" })).toBeTruthy();
-    fireEvent.click(screen.getByTestId("phone-watch-view-btn"));
-
-    chooseView("표");
-    expect(screen.getByRole("table", { name: "관심종목 시세 표" })).toBeTruthy();
-    expect(usePhoneShellStore.getState().watchTab).toBe("table");
-
-    chooseView("지도");
-    expect(screen.getByRole("img", { name: "관심종목 지도" })).toBeTruthy();
-    expect(usePhoneShellStore.getState().watchTab).toBe("map");
-
-    chooseView("목록 편집");
+    chooseMenu("목록 편집");
     expect(usePhoneShellStore.getState().watchTab).toBe("edit");
     expect(container.querySelector("section[data-watch-view='edit']")).not.toBeNull();
     expect(container.querySelectorAll("[data-watch-edit-remove]")).toHaveLength(2);
-    expect(screen.queryByRole("button", { name: "보기 설정" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "관심종목 더 보기" })).toBeNull();
     expect(screen.getByRole("button", { name: "관심종목에 넣기" })).toBeTruthy();
-    getContext.mockRestore();
   });
 
-  it("편집 탭에서 화면을 벗어나면 목록으로 돌아가고 표·지도 탭은 유지한다", () => {
+  it("편집 탭에서 화면을 벗어나면 목록으로 돌아간다", () => {
     const { rerender, props, client } = renderWatch(["005930", "000660"]);
 
-    chooseView("목록 편집");
+    chooseMenu("목록 편집");
     expect(usePhoneShellStore.getState().watchTab).toBe("edit");
 
     act(() => {
       rerender(<WatchHarness client={client} screenProps={{ ...props, active: false, liveActive: false }} />);
     });
     expect(usePhoneShellStore.getState().watchTab).toBe("list");
-
-    act(() => {
-      rerender(<WatchHarness client={client} screenProps={{ ...props, active: true, liveActive: true }} />);
-    });
-    chooseView("표");
-    expect(usePhoneShellStore.getState().watchTab).toBe("table");
-
-    act(() => {
-      rerender(<WatchHarness client={client} screenProps={{ ...props, active: false, liveActive: false }} />);
-    });
-    expect(usePhoneShellStore.getState().watchTab).toBe("table");
   });
 
   it("section=edit로 진입했다가 비활성 후 돌아와도 편집으로 되돌리지 않고 탭 전환 시 onSetSection을 갱신한다", () => {
@@ -346,48 +290,32 @@ describe("PhoneWatchScreen DOM", () => {
     expect(usePhoneShellStore.getState().watchTab).toBe("list");
   });
 
-  it("머리글 보기 설정 시트에서 줄 높이와 표 열을 바꾸면 즉시 반영된다", () => {
+  it("⋯ 메뉴에서 정렬 기준을 고르고 저장 순으로 되돌린다", () => {
     const { container } = renderWatch(["005930", "000660"]);
-    const header = screen.getByTestId("phone-site-header");
+    const codes = () => [...container.querySelectorAll("tr[data-code]")].map((row) => row.getAttribute("data-code"));
 
-    expect(within(header).getByRole("button", { name: /^정렬:/ })).toBeTruthy();
-    expect(within(header).getByRole("button", { name: "관심종목에 넣기" })).toBeTruthy();
+    chooseMenu("이름");
+    expect(codes()).toEqual(["005930", "000660"]);
+    expect(screen.getByRole("columnheader", { name: /종목/ }).getAttribute("aria-sort")).toBe("ascending");
 
-    fireEvent.click(within(header).getByRole("button", { name: "보기 설정" }));
-    const sheet = screen.getByRole("dialog", { name: "보기 설정" });
-
-    fireEvent.click(within(sheet).getByRole("radio", { name: "촘촘" }));
-    expect(usePhoneShellStore.getState().density).toBe("compact");
-    expect((container.querySelector("li[data-code='005930']") as HTMLElement).style.height).toBe("44px");
-
-    const tradedSwitch = within(sheet).getByRole("switch", { name: "거래대금" });
-    expect(tradedSwitch.getAttribute("aria-checked")).toBe("false");
-    fireEvent.click(tradedSwitch);
-    expect(useUiStore.getState().prefs.watchColumns).toContain("tradedValue");
-
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "보기 설정" })).toBeNull();
-
-    chooseView("표");
-    const table = screen.getByRole("table", { name: "관심종목 시세 표" });
-    expect(within(table).getByRole("columnheader", { name: "종목" })).toBeTruthy();
-    expect(within(table).getByRole("columnheader", { name: "거래대금" })).toBeTruthy();
-    expect(within(table).queryByRole("columnheader", { name: "거래량" })).toBeNull();
+    chooseMenu("저장 순");
+    expect(screen.getByRole("columnheader", { name: /종목/ }).getAttribute("aria-sort")).not.toBe("ascending");
+    expect(codes()).toEqual(["005930", "000660"]);
   });
 
   it("편집 모드의 왼쪽 빼기 단추로 종목을 목록에서 뺀다", () => {
     const { container } = renderWatch(["005930", "000660"]);
-    chooseView("목록 편집");
+    chooseMenu("목록 편집");
     fireEvent.click(screen.getByRole("button", { name: "삼성전자 빼기" }));
-    expect(container.querySelector("li[data-code='005930']")).toBeNull();
-    expect(container.querySelector("li[data-code='000660']")).not.toBeNull();
+    expect(container.querySelector("tr[data-code='005930']")).toBeNull();
+    expect(container.querySelector("tr[data-code='000660']")).not.toBeNull();
   });
 
   it("200종목에서 DOM 행 30 이하와 임대 종목 24 이하를 지키고 liveActive=false에서 임대를 0으로 끊는다", () => {
     const symbols200 = Array.from({ length: 200 }, (_, i) => String(100000 + i));
     const { container, rerender, props, client } = renderWatch(symbols200);
 
-    const domRows = container.querySelectorAll("li[data-code]");
+    const domRows = container.querySelectorAll("tr[data-code]");
     expect(domRows.length).toBeGreaterThan(0);
     expect(domRows.length).toBeLessThanOrEqual(PHONE_VIRTUAL_MAX_ROWS);
 
@@ -403,31 +331,15 @@ describe("PhoneWatchScreen DOM", () => {
     expect(watchLeaseCoordinator.leased()).toEqual([]);
   });
 
-  it("왼쪽 밀기로 빼기를 열고 누르면 목록에서 뺀다", () => {
-    const { container } = renderWatch(["005930", "000660"]);
-    const row = container.querySelector("li[data-code='005930']")!;
-    const surface = row.querySelector("[data-swipe-surface]") as HTMLDivElement;
-
-    expect(surface.className).toContain("touch-pan-y");
-
-    fireEvent.pointerDown(surface, { pointerId: 1, button: 0, clientX: 200, clientY: 20 });
-    fireEvent.pointerMove(surface, { pointerId: 1, button: 0, clientX: 120, clientY: 22 });
-    fireEvent.pointerUp(surface, { pointerId: 1, button: 0, clientX: 120, clientY: 22 });
-
-    fireEvent.click(screen.getByRole("button", { name: "삼성전자 빼기" }));
-    expect(container.querySelector("li[data-code='005930']")).toBeNull();
-    expect(container.querySelector("li[data-code='000660']")).not.toBeNull();
-  });
-
   it("빈 관심종목에 첫 종목이 추가되면 scrollRef가 실제 목록 스크롤러에 연결된다", () => {
     const { container, props } = renderWatch([]);
-    expect(container.querySelector("li[data-code]")).toBeNull();
+    expect(container.querySelector("tr[data-code]")).toBeNull();
 
     act(() => {
       useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, ["005930"]);
     });
 
-    const row = container.querySelector("li[data-code='005930']");
+    const row = container.querySelector("tr[data-code='005930']");
     expect(row).not.toBeNull();
     expect(props.scrollRef.current).not.toBeNull();
     expect(props.scrollRef.current?.contains(row!)).toBe(true);
@@ -448,8 +360,8 @@ describe("PhoneWatchScreen DOM", () => {
   it("순서 끌기 도중 언마운트되면 window 포인터 리스너를 정리해 스토어 순서를 변조하지 않는다", () => {
     const { container, unmount } = renderWatch(["005930", "000660"]);
 
-    chooseView("목록 편집");
-    const handle = container.querySelector("li[data-code='005930'] [data-watch-drag-handle]")!;
+    chooseMenu("목록 편집");
+    const handle = container.querySelector("tr[data-code='005930'] [data-watch-drag-handle]")!;
     fireEvent.pointerDown(handle, { pointerId: 7, button: 0, clientY: 10 });
 
     unmount();
@@ -484,16 +396,16 @@ describe("PhoneWatchScreen DOM", () => {
       });
     });
 
-    expect(container.querySelector("li[data-code='005930']")).not.toBeNull();
-    expect(container.querySelector("li[data-code='000660']")).toBeNull();
+    expect(container.querySelector("tr[data-code='005930']")).not.toBeNull();
+    expect(container.querySelector("tr[data-code='000660']")).toBeNull();
 
     const viewRow = screen.getByTestId("phone-view-row");
     expect(within(viewRow).getByRole("tab", { name: "기본" }).getAttribute("aria-selected")).toBe("true");
 
     fireEvent.click(within(viewRow).getByRole("tab", { name: "스윙" }));
     expect(usePhoneShellStore.getState().watchListId).toBe("list-swing");
-    expect(container.querySelector("li[data-code='005930']")).toBeNull();
-    expect(container.querySelector("li[data-code='000660']")).not.toBeNull();
+    expect(container.querySelector("tr[data-code='005930']")).toBeNull();
+    expect(container.querySelector("tr[data-code='000660']")).not.toBeNull();
     expect(within(viewRow).getByRole("tab", { name: "스윙" }).getAttribute("aria-selected")).toBe("true");
   });
 

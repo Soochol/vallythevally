@@ -1,22 +1,24 @@
-import { memo, type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { COPY_KEY_NAME, copyKeyHeld } from "../../lib/copyKey";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolSearch } from "../../api/queries";
-import { formatPercent } from "../../lib/format";
-import { rateSide } from "../../lib/heat/colors";
+import { sortByValue } from "../../lib/sortByValue";
 import { MAX_THEME_SYMBOLS } from "../../lib/heatmapThemes";
 import { isIndexCode } from "../../lib/symbol";
 import { CloseIcon } from "../../ui/icons";
 import type { MenuItem } from "../menu/Menu";
 import { EmptyState } from "../overlay/State";
+import { nextTableSort } from "../phone-ui/PhoneTable";
+import type { PhoneTableSort } from "../phone-ui/types";
+import { SortHead, TableHead } from "../ui/ColHead";
 import type { SnapshotRow } from "./arrange";
 import type { HeatmapSection } from "./HeatmapPage";
-import { PhoneHeatmapGroupBar } from "./PhoneHeatmapListParts";
+import { PhoneHeatmapThemeActions, PhoneHeatmapThemeRow } from "./PhoneHeatmapListParts";
 import { normalizeSearchQuery } from "./search";
 import type { HeatmapSettings } from "./settings";
 import type { ThemeChoice } from "./themeQuickEdit";
-import { type ListDrag, ThemeRows, useVisibleThemes } from "./ThemeRows";
+import { type ListDrag, ThemeRows, useVisibleThemes, type VisibleTheme } from "./ThemeRows";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
 
 const SEARCH_RESULT_LIMIT = 8;
@@ -168,7 +170,7 @@ interface GroupProps {
   themes: readonly ThemeChoice[];
   dndEnabled: boolean;
   customSort: boolean;
-  collapsed: boolean;
+  expanded: boolean;
   adding: boolean;
   renaming: boolean;
   deleting: boolean;
@@ -193,7 +195,7 @@ const ListGroup = memo(function ListGroup({
   themes,
   dndEnabled,
   customSort,
-  collapsed,
+  expanded,
   adding,
   renaming,
   deleting,
@@ -215,9 +217,6 @@ const ListGroup = memo(function ListGroup({
   const [stockDrop, setStockDrop] = useState<"move" | "copy" | null>(null);
   const clearStockDrop = useCallback(() => setStockDrop(null), []);
   const summary = section.theme.summary;
-  const weighted = summary?.weightedRate ?? null;
-  const weightedText = weighted === null ? "–" : formatPercent(weighted);
-  const weightedSide = weighted === null ? "none" : rateSide(weighted);
 
   const groupMenuItems: MenuItem[] = [
     { kind: "action", label: "확대", onSelect: () => onZoom(section.key) },
@@ -260,16 +259,12 @@ const ListGroup = memo(function ListGroup({
         dragRef.current = null;
       }}
     >
-      <PhoneHeatmapGroupBar
+      <PhoneHeatmapThemeRow
         sectionKey={section.key}
         title={section.title}
         summary={summary}
         rowCount={rows.length}
-        weightedSide={weightedSide}
-        weightedText={weightedText}
-        collapsed={collapsed}
-        adding={adding}
-        deleting={deleting}
+        expanded={expanded}
         renaming={renaming}
         renameSlot={
           <RenameField
@@ -278,17 +273,10 @@ const ListGroup = memo(function ListGroup({
             onCancel={onCancelRename}
           />
         }
-        groupMenuBtn={groupMenuBtn}
-        groupMenuOpen={groupMenuOpen}
-        groupMenuItems={groupMenuItems}
         onToggle={onToggle}
-        onConfirmDelete={onConfirmDelete}
-        onCancelDelete={onCancelDelete}
-        onToggleGroupMenu={() => setGroupMenuOpen((open) => !open)}
-        onCloseGroupMenu={() => setGroupMenuOpen(false)}
       />
 
-      {!collapsed && (
+      {expanded && (
         <>
           {rows.length === 0 ? (
             <div className="hm-list-empty">
@@ -320,14 +308,88 @@ const ListGroup = memo(function ListGroup({
               onClose={() => onToggleAdd(section.key)}
             />
           )}
+          <PhoneHeatmapThemeActions
+            sectionKey={section.key}
+            title={section.title}
+            deleting={deleting}
+            groupMenuBtn={groupMenuBtn}
+            groupMenuOpen={groupMenuOpen}
+            groupMenuItems={groupMenuItems}
+            onAdd={() => onToggleAdd(section.key)}
+            onConfirmDelete={onConfirmDelete}
+            onCancelDelete={onCancelDelete}
+            onToggleGroupMenu={() => setGroupMenuOpen((open) => !open)}
+            onCloseGroupMenu={() => setGroupMenuOpen(false)}
+          />
         </>
       )}
     </section>
   );
 });
 
+type ColumnKey = "name" | "rate" | "rising" | "traded";
+
+const COLUMNS: readonly { readonly key: ColumnKey; readonly label: string; readonly width?: number }[] = [
+  { key: "name", label: "테마" },
+  { key: "rate", label: "등락률", width: 76 },
+  { key: "rising", label: "오른 종목", width: 68 },
+  { key: "traded", label: "거래대금 억", width: 92 },
+];
+
+const THEME_SORT_VALUE: Readonly<Record<ColumnKey, (theme: VisibleTheme) => number | string | null>> = {
+  name: ({ section }) => section.title,
+  rate: ({ section }) => section.theme.summary?.weightedRate ?? null,
+  rising: ({ section }) => section.theme.summary?.rising ?? null,
+  traded: ({ section }) => section.theme.summary?.tradedMillionWon ?? null,
+};
+
+const STOCK_SORT_VALUE: Readonly<Record<ColumnKey, ((row: SnapshotRow) => number | string | null) | null>> = {
+  name: (row) => row.name,
+  rate: (row) => row.changeRate,
+  rising: null,
+  traded: (row) => row.tradedMillionWon,
+};
+
+function sortThemes(themes: readonly VisibleTheme[], sort: PhoneTableSort<ColumnKey> | null): readonly VisibleTheme[] {
+  if (sort === null) return themes;
+  const stockValue = STOCK_SORT_VALUE[sort.key];
+  return sortByValue(themes, sort.direction, THEME_SORT_VALUE[sort.key]).map(({ section, rows }) => ({
+    section,
+    rows: stockValue === null ? rows : sortByValue(rows, sort.direction, stockValue),
+  }));
+}
+
+function ThemeColumnHead({ sort, onSort }: { sort: PhoneTableSort<ColumnKey> | null; onSort(next: PhoneTableSort<ColumnKey>): void }) {
+  return (
+    <table className="phone-table phone-hm-head" data-density="compact" data-sized="true">
+      <colgroup>
+        {COLUMNS.map((column) => (
+          <col key={column.key} style={column.width === undefined ? undefined : { width: column.width }} />
+        ))}
+      </colgroup>
+      <TableHead data-surface="phone">
+        <tr>
+          {COLUMNS.map((column) => (
+            <SortHead
+              key={column.key}
+              data-col={column.key}
+              align={column.key === "name" ? "start" : "end"}
+              direction={sort?.key !== column.key ? null : sort.direction === "asc" ? "ascending" : "descending"}
+              onSort={() => onSort(nextTableSort(sort, column.key, column.key === "name" ? "asc" : "desc"))}
+              buttonProps={{ className: "phone-table-sort" }}
+            >
+              <span>{column.label}</span>
+            </SortHead>
+          ))}
+        </tr>
+      </TableHead>
+    </table>
+  );
+}
+
 export function HeatmapList({ sections, settings, names, themes, query, edit, onZoom }: ListProps) {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [columnSort, setColumnSort] = useState<PhoneTableSort<ColumnKey> | null>(null);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -335,19 +397,22 @@ export function HeatmapList({ sections, settings, names, themes, query, edit, on
   const dragRef = useRef<ListDrag | null>(null);
 
   useEffect(() => {
+    setColumnSort(null);
+  }, [settings.sort, settings.order]);
+
+  const open = useCallback((key: string) => {
+    setOpened((current) => (current.has(key) ? current : new Set(current).add(key)));
+  }, []);
+
+  useEffect(() => {
     if (edit.justCreatedId === null) return;
     setAddingId(edit.justCreatedId);
-    setCollapsed((current) => {
-      if (!current.has(edit.justCreatedId!)) return current;
-      const next = new Set(current);
-      next.delete(edit.justCreatedId!);
-      return next;
-    });
+    open(edit.justCreatedId);
     edit.clearJustCreated();
-  }, [edit]);
+  }, [edit, open]);
 
   const toggle = useCallback((key: string) => {
-    setCollapsed((current) => {
+    setOpened((current) => {
       const next = new Set(current);
       if (!next.delete(key)) next.add(key);
       return next;
@@ -356,13 +421,8 @@ export function HeatmapList({ sections, settings, names, themes, query, edit, on
 
   const toggleAdd = useCallback((key: string) => {
     setAddingId((current) => (current === key ? null : key));
-    setCollapsed((current) => {
-      if (!current.has(key)) return current;
-      const next = new Set(current);
-      next.delete(key);
-      return next;
-    });
-  }, []);
+    open(key);
+  }, [open]);
 
   const startRename = useCallback((key: string) => {
     setRenamingId(key);
@@ -387,13 +447,15 @@ export function HeatmapList({ sections, settings, names, themes, query, edit, on
   }, [edit]);
 
   const needle = normalizeSearchQuery(query);
-  const visible = useVisibleThemes(sections, names, settings.sort, query);
+  const found = useVisibleThemes(sections, names, settings.sort, query);
+  const visible = useMemo(() => sortThemes(found, columnSort), [found, columnSort]);
   const noMatch = needle !== "" && visible.length === 0;
 
   return (
     <>
       {noMatch && <EmptyState title="조건에 맞는 종목이 없습니다" />}
       <div className="hm-list-groups" hidden={noMatch}>
+        <ThemeColumnHead sort={columnSort} onSort={setColumnSort} />
         <div className="hm-list-col">
           {visible.map(({ section, rows }) => (
             <ListGroup
@@ -402,9 +464,9 @@ export function HeatmapList({ sections, settings, names, themes, query, edit, on
               rows={rows}
               names={names}
               themes={themes}
-              dndEnabled={!needle}
-              customSort={settings.sort === "custom"}
-              collapsed={collapsed.has(section.key)}
+              dndEnabled={!needle && columnSort === null}
+              customSort={settings.sort === "custom" && columnSort === null}
+              expanded={needle !== "" || opened.has(section.key)}
               adding={addingId === section.key}
               renaming={renamingId === section.key}
               deleting={deletingId === section.key}

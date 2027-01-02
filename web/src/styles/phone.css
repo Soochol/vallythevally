@@ -19,6 +19,8 @@
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { :root { --island-h: var(--touch-min); } }
 
 .phone-table-wrap {
+  --strip-cover: var(--bg);
+
   max-width: 100%;
   max-height: min(65dvh, 520px);
   overflow: auto;
@@ -89,12 +91,82 @@
   text-overflow: ellipsis;
   text-align: left;
   background: var(--strip-cover);
-  box-shadow: 1px 0 0 var(--line-subtle);
 }
 
 .phone-table thead th:first-child {
   z-index: calc(var(--z-sticky) + 2);
-  box-shadow: 1px 0 0 var(--line-subtle), inset 0 -1px 0 var(--colhead-line);
+}
+
+.phone-table .ui-colhead[data-surface="phone"] > tr > * {
+  box-shadow: none;
+}
+
+.phone-table :is(th, td):first-child {
+  padding-left: var(--s4);
+}
+
+.phone-table :is(th, td):last-child {
+  padding-right: var(--s4);
+}
+
+.phone-table[data-sized="true"] {
+  table-layout: fixed;
+}
+
+.phone-table[data-sized="true"] :is(th, td) {
+  padding-inline: var(--s1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone-table[data-sized="true"] :is(th, td):first-child {
+  max-width: none;
+  padding-left: var(--s4);
+}
+
+.phone-table[data-sized="true"] :is(th, td):last-child {
+  padding-right: var(--s4);
+}
+
+.phone-table-wrap[data-flow="true"] {
+  max-height: none;
+  overflow: visible;
+}
+
+.phone-table-wrap[data-flow="true"] .phone-table tbody :is(th, td):first-child {
+  position: static;
+  background: transparent;
+}
+
+.phone-table-wrap[data-flow="true"] .phone-table tbody tr[data-active="true"] > :first-child {
+  border-radius: var(--r-round) 0 0 var(--r-round);
+  background: var(--accent-soft);
+}
+
+.phone-table-wrap[data-flow="true"] .phone-table tbody tr[data-active="true"] > :last-child {
+  border-radius: 0 var(--r-round) var(--r-round) 0;
+}
+
+.phone-table-wrap[data-flow="true"] .phone-table tbody tr[data-interactive="true"]:active > :first-child {
+  background: var(--raised);
+}
+
+.phone-table tbody tr[data-kind="group"] th {
+  height: var(--ctl-l);
+  padding-top: var(--s2);
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  font-weight: 400;
+}
+
+.phone-table tbody tr[data-kind="child"] > th:first-child {
+  padding-left: var(--s6);
+  color: var(--text-2);
+  font-weight: 400;
+}
+
+.phone-table tbody tr[data-kind="total"] > :is(th, td) {
+  font-weight: 600;
 }
 
 .phone-table tbody th,
@@ -117,7 +189,7 @@
 
 .phone-table tbody th {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .phone-table tbody tr[data-interactive="true"] {
@@ -136,8 +208,7 @@
 
 .phone-table tbody tr[data-active="true"] th:first-child,
 .phone-table tbody tr[data-active="true"] td:first-child {
-  background: color-mix(in srgb, var(--accent) 10%, var(--strip-cover));
-  box-shadow: 1px 0 0 var(--line-subtle);
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--strip-cover);
 }
 
 .phone-table tbody tr.phone-table-spacer td,
@@ -178,82 +249,6 @@
   cursor: pointer;
 }
 
-.phone-spark {
-  display: inline-block;
-  flex: none;
-  vertical-align: middle;
-}
-
-.phone-spark[data-direction="up"] {
-  color: var(--up);
-}
-
-.phone-spark[data-direction="down"] {
-  color: var(--down);
-}
-
-.phone-spark[data-direction="flat"] {
-  color: var(--text-2);
-}
-
-.phone-spark-fill {
-  fill: currentColor;
-  opacity: 0.12;
-}
-
-.phone-spark-base {
-  stroke: var(--line-strong);
-  stroke-dasharray: 2 2;
-  stroke-width: 1;
-}
-
-.phone-spark-line {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.phone-dirbar {
-  position: relative;
-  display: inline-block;
-  flex: none;
-  height: 8px;
-  border-radius: var(--r-s);
-  background: var(--line-subtle);
-  vertical-align: middle;
-}
-
-.phone-dirbar::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: -3px;
-  bottom: -3px;
-  width: 1px;
-  background: var(--line-strong);
-}
-
-.phone-dirbar-fill {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: var(--r-s);
-}
-
-.phone-dirbar-fill[data-direction="up"] {
-  background: var(--up);
-}
-
-.phone-dirbar-fill[data-direction="down"] {
-  background: var(--down);
-}
-
-.phone-dirbar-fill[data-direction="flat"] {
-  background: var(--text-2);
-}
-
 .phone-consensus {
   display: inline-flex;
   align-items: center;
@@ -278,24 +273,6 @@
 
 .phone-consensus-dot[data-direction="flat"] {
   background: var(--text-2);
-}
-
-.phone-minimap {
-  position: relative;
-  display: block;
-  width: 100%;
-  overflow: hidden;
-  border-radius: var(--r-s);
-}
-
-.phone-minimap-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.phone-minimap-canvas[data-interactive="true"] {
-  cursor: pointer;
 }
 
 .phone-matrix-grid {

@@ -126,9 +126,9 @@ const header = () => ({
   spoken: screen.queryByText("예상체결") !== null,
 });
 
-const TRADED = { price: "35,400", change: "▲ +1.14%+400", spoken: false };
-const QUOTED = { price: "35,400", change: "▲ +2.02%+700", spoken: false };
-const EXPECTED = { price: "35,700*", change: "▲ +2.00%+700", spoken: true };
+const TRADED = { price: "35,400", change: "+1.14%+400", spoken: false };
+const QUOTED = { price: "35,400", change: "+2.02%+700", spoken: false };
+const EXPECTED = { price: "35,700*", change: "+2.00%+700", spoken: true };
 
 beforeEach(() => {
   CODE = String(Number(CODE) + 1).padStart(6, "0");
@@ -159,7 +159,7 @@ describe("휴대폰 종목 머리의 동시호가 예상체결가", () => {
 
     await hub.trade(at("09:00:20"), 35_650);
     await press("첫 체결");
-    expect(header()).toEqual({ price: "35,650", change: "▲ +1.86%+650", spoken: false });
+    expect(header()).toEqual({ price: "35,650", change: "+1.86%+650", spoken: false });
   });
 
   it("다른 화면에 넘기는 마지막 시세와 가격 알림선의 처음 값은 체결가다", async () => {
@@ -200,13 +200,13 @@ describe("휴대폰 종목 머리의 동시호가 예상체결가", () => {
     const hub = await openStock();
     await openTab(tab);
     await hub.expected(at("08:55:01"), 35_700, 35_400);
-    expect(header()).toEqual({ price: "35,700*", change: "▲ +0.85%+300", spoken: true });
+    expect(header()).toEqual({ price: "35,700*", change: "+0.85%+300", spoken: true });
 
     await hub.trade(at("09:00:20"), 35_650, 35_400);
-    expect(header()).toEqual({ price: "35,650", change: "▲ +0.71%+250", spoken: false });
+    expect(header()).toEqual({ price: "35,650", change: "+0.71%+250", spoken: false });
 
     await hub.trade(at("09:00:30"), 35_800, 35_400);
-    expect(header()).toEqual({ price: "35,800", change: "▲ +1.13%+400", spoken: false });
+    expect(header()).toEqual({ price: "35,800", change: "+1.13%+400", spoken: false });
   });
 
   it.each([
@@ -248,7 +248,7 @@ describe("휴대폰 종목 머리의 등락률 기준", () => {
     usePhoneShellStore.setState({ period });
     await openStock(34_700);
     await press("과거 봉 도착");
-    expect(header()).toEqual({ price: "30,300", change: "▲ +1.00%+300", spoken: false });
+    expect(header()).toEqual({ price: "30,300", change: "+1.00%+300", spoken: false });
     await press("마지막 체결");
     expect(header()).toEqual(QUOTED);
   });

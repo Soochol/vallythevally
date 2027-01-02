@@ -4,13 +4,11 @@ import { usePublicMode } from "../../api/serverMode";
 import { SYSTEM_MENUS, type SystemMenuId } from "../../lib/settingsMenus";
 import { chooseThemeMode, THEME_MODE_OPTIONS } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
-import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
 import { brokerMenuAvailable } from "../../vault-client/config";
 import { AccountAvatar } from "../account-menu/AccountAvatar";
 import { LogoutConfirm } from "../account-menu/LogoutConfirm";
-import { usePublicQuoteLink } from "../account-menu/publicQuoteLink";
 import { useAccountMenuView } from "../account-menu/useAccountMenuView";
 import { useOrderAccount } from "../order/useOrderAccount";
 import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
@@ -24,10 +22,10 @@ import { PhoneMeMenu } from "./PhoneMeMenu";
 import { isPersonalEngineReachable } from "./meAccountModel";
 import {
   formatPhoneBrokerStatus,
-  formatPhoneQuoteStatus,
   type PhoneMeSheet,
   type PhoneMeView,
 } from "./meModel";
+import { usePhoneQuoteStatus } from "./usePhoneQuoteStatus";
 import "./phone-me.css";
 
 const PHONE_DENSITY_OPTIONS = [
@@ -62,14 +60,12 @@ function PhoneMeSettings({
   const publicMode = usePublicMode();
   const canOpenBrokerSettings = !publicMode || brokerMenuAvailable();
   const connection = useRealtimeStore((s) => s.connection);
-  const link = useKiwoomLinkStore((s) => s.status);
-  const publicLink = usePublicQuoteLink();
   const orderAccount = useOrderAccount();
   const themeMode = useThemeMode();
   const density = usePhoneShellStore((s) => s.density);
   const setDensity = usePhoneShellStore((s) => s.setDensity);
 
-  const quoteStatus = formatPhoneQuoteStatus({ connection, link, publicLink, publicMode });
+  const quoteStatus = usePhoneQuoteStatus();
   const brokerReachable = isPersonalEngineReachable({ publicMode, connection });
   const brokerStatusText = formatPhoneBrokerStatus({
     reachable: brokerReachable,

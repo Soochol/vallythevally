@@ -1,8 +1,5 @@
 import type { EtfAccumulationDirection } from "../../api/generated/EtfAccumulationDirection";
 import type { EtfAccumulationStyle } from "../../api/generated/EtfAccumulationStyle";
-import type { EtfFlowDirection } from "../../api/generated/EtfFlowDirection";
-import type { EtfFlowScope } from "../../api/generated/EtfFlowScope";
-import type { EtfFlowSort } from "../../api/generated/EtfFlowSort";
 import {
   NO_FILTER,
   SORT_CHOICES,
@@ -25,7 +22,7 @@ export interface ListUrlState {
 
 export const DEFAULT_LIST_STATE: ListUrlState = {
   filter: NO_FILTER,
-  sort: "name",
+  sort: "flow_in",
 };
 
 export type AccumulationWindowOption = "5" | "20";
@@ -58,25 +55,6 @@ export const DEFAULT_ACCUMULATION_STATE: AccumulationUrlState = {
   zoom: "all",
 };
 
-export type FlowWindowOption = "1" | "5" | "20" | "60";
-export type FlowFilterKey = "streak" | "large";
-
-export interface FlowUrlState {
-  window: FlowWindowOption;
-  direction: EtfFlowDirection;
-  scope: EtfFlowScope;
-  filters: readonly FlowFilterKey[];
-  order: SortState | null;
-}
-
-export const DEFAULT_FLOW_STATE: FlowUrlState = {
-  window: "5",
-  direction: "all",
-  scope: "all",
-  filters: [],
-  order: null,
-};
-
 export interface HoldingsUrlState {
   lens: TreemapLens;
   order: SortState | null;
@@ -106,20 +84,13 @@ export const DEFAULT_HISTORY_STATE: HistoryUrlState = {
 };
 
 export type SharesDaysOption = "20" | "60" | "120";
-export type SharesOverlayKey = "shares" | "cumFlow" | "aum" | "nav";
 
 export interface SharesUrlState {
   days: SharesDaysOption;
-  overlays: readonly SharesOverlayKey[];
-  order: SortState | null;
 }
-
-export const DEFAULT_SHARES_OVERLAYS: readonly SharesOverlayKey[] = ["shares", "cumFlow"];
 
 export const DEFAULT_SHARES_STATE: SharesUrlState = {
   days: "60",
-  overlays: DEFAULT_SHARES_OVERLAYS,
-  order: null,
 };
 
 export interface OverlapPair {
@@ -166,11 +137,6 @@ const ACC_FILTERS: readonly AccumulationFilterKey[] = ["added", "aligned", "mult
 const RADAR_LIMITS: readonly RadarLimitOption[] = ["20", "50", "all"];
 const RADAR_SCALES: readonly RadarScaleOption[] = ["log", "lin"];
 const RADAR_ZOOMS: readonly RadarZoomPreset[] = ["all", "hi", "dense", "surge", "new"];
-const FLOW_WINDOWS: readonly FlowWindowOption[] = ["1", "5", "20", "60"];
-const FLOW_DIRECTIONS: readonly EtfFlowDirection[] = ["all", "inflow", "outflow"];
-const FLOW_SCOPES: readonly EtfFlowScope[] = ["all", "catalog", "active", "passive"];
-const FLOW_FILTERS: readonly FlowFilterKey[] = ["streak", "large"];
-const FLOW_SERVER_SORTS: readonly EtfFlowSort[] = ["amount", "flow_ratio", "share_pct", "aum", "streak"];
 const TREEMAP_LENSES: readonly TreemapLens[] = ["weight", "ma", "flow"];
 const HISTORY_KINDS: readonly HistoryKindFilter[] = [
   "all",
@@ -183,7 +149,6 @@ const HISTORY_KINDS: readonly HistoryKindFilter[] = [
   "sell",
 ];
 const SHARES_DAYS: readonly SharesDaysOption[] = ["20", "60", "120"];
-const SHARES_OVERLAYS: readonly SharesOverlayKey[] = ["shares", "cumFlow", "aum", "nav"];
 
 export const TAB_SPECIFIC_KEYS = [
   "dir",
@@ -227,18 +192,11 @@ export function clearTabSpecificParams(query: URLSearchParams): void {
   for (const key of TAB_SPECIFIC_KEYS) query.delete(key);
 }
 
-export function flowServerSortOf(order: SortState | null): EtfFlowSort {
-  if (order !== null && (FLOW_SERVER_SORTS as readonly string[]).includes(order.key)) {
-    return order.key as EtfFlowSort;
-  }
-  return "amount";
-}
-
 export function parseListState(params: URLSearchParams): ListUrlState {
   const query = params.get("q") ?? "";
   const style = parseOneOf(params.get("style"), STYLE_FILTERS, "all");
   const issuer = nonEmpty(params.get("issuer"));
-  const sort = parseOneOf(params.get("sort"), FUND_SORTS, "name");
+  const sort = parseOneOf(params.get("sort"), FUND_SORTS, DEFAULT_LIST_STATE.sort);
   return { filter: { query, style, issuer }, sort };
 }
 
@@ -250,7 +208,7 @@ export function writeListState(query: URLSearchParams, state: ListUrlState): voi
   if (state.filter.query !== "") query.set("q", state.filter.query);
   if (state.filter.style !== "all") query.set("style", state.filter.style);
   if (state.filter.issuer !== null && state.filter.issuer !== "") query.set("issuer", state.filter.issuer);
-  if (state.sort !== "name") query.set("sort", state.sort);
+  if (state.sort !== DEFAULT_LIST_STATE.sort) query.set("sort", state.sort);
 }
 
 export function parseOrder(params: URLSearchParams): OrderUrlState | null {
@@ -302,32 +260,6 @@ export function writeAccumulationState(query: URLSearchParams, state: Accumulati
   writeOrder(query, state.order);
 }
 
-export function parseFlowState(params: URLSearchParams): FlowUrlState {
-  return {
-    window: parseOneOf(params.get("win"), FLOW_WINDOWS, "5"),
-    direction: parseOneOf(params.get("dir"), FLOW_DIRECTIONS, "all"),
-    scope: parseOneOf(params.get("scope"), FLOW_SCOPES, "all"),
-    filters: parseTokenList(params.get("f"), FLOW_FILTERS),
-    order: parseOrder(params),
-  };
-}
-
-export function writeFlowState(query: URLSearchParams, state: FlowUrlState): void {
-  query.delete("win");
-  query.delete("dir");
-  query.delete("scope");
-  query.delete("f");
-  query.delete("order");
-  if (state.window !== "5") query.set("win", state.window);
-  if (state.direction !== "all") query.set("dir", state.direction);
-  if (state.scope !== "all") query.set("scope", state.scope);
-  const filters = FLOW_FILTERS.filter((item) => state.filters.includes(item));
-  if (filters.length > 0) query.set("f", filters.join(","));
-  if (state.order !== null && !(state.order.key === "amount" && state.order.descending)) {
-    writeOrder(query, state.order);
-  }
-}
-
 export function parseHoldingsState(params: URLSearchParams): HoldingsUrlState {
   return {
     lens: parseOneOf(params.get("lens"), TREEMAP_LENSES, "weight"),
@@ -365,21 +297,8 @@ export function writeHistoryState(query: URLSearchParams, state: HistoryUrlState
   writeOrder(query, state.order);
 }
 
-function isDefaultOverlays(overlays: readonly SharesOverlayKey[]): boolean {
-  return (
-    overlays.length === DEFAULT_SHARES_OVERLAYS.length &&
-    overlays.every((item, index) => item === DEFAULT_SHARES_OVERLAYS[index])
-  );
-}
-
 export function parseSharesState(params: URLSearchParams): SharesUrlState {
-  const days = parseOneOf(params.get("days"), SHARES_DAYS, "60");
-  const parsedOverlays = parseTokenList(params.get("ov"), SHARES_OVERLAYS);
-  return {
-    days,
-    overlays: parsedOverlays.length > 0 ? parsedOverlays : DEFAULT_SHARES_OVERLAYS,
-    order: parseOrder(params),
-  };
+  return { days: parseOneOf(params.get("days"), SHARES_DAYS, "60") };
 }
 
 export function writeSharesState(query: URLSearchParams, state: SharesUrlState): void {
@@ -387,11 +306,6 @@ export function writeSharesState(query: URLSearchParams, state: SharesUrlState):
   query.delete("ov");
   query.delete("order");
   if (state.days !== "60") query.set("days", state.days);
-  const canonical = SHARES_OVERLAYS.filter((item) => state.overlays.includes(item));
-  if (canonical.length > 0 && !isDefaultOverlays(canonical)) {
-    query.set("ov", canonical.join(","));
-  }
-  writeOrder(query, state.order);
 }
 
 export function parseOverlapPair(raw: string | null, basket: readonly string[]): OverlapPair | null {

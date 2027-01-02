@@ -350,21 +350,19 @@ test("AC2·AC3: 매매 복기 첫 거래가 이름 줄 아래 212px 안에서 �
   await maybeShot(page, "journal-analytics.png");
 });
 
-test("AC4: 백테스트 첫 화면에 판정·핵심 KPI 4개·수익곡선이 보이고 조건 탭에서 파라미터를 바꿔 다시 돌린다", async ({ page, scenario }) => {
+test("AC4: 백테스트 첫 화면에 핵심 숫자와 검증 표가 보이고 조건 탭에서 파라미터를 바꿔 다시 돌린다", async ({ page, scenario }) => {
   const seen = serveBacktest(scenario);
   await page.goto("/backtest");
 
   const verdict = page.getByTestId("phone-bt-verdict");
   const kpis = page.getByTestId("phone-bt-kpis");
-  const equity = page.getByTestId("phone-bt-equity");
-  await expect(verdict).toBeVisible();
   await expect(kpis).toBeVisible();
-  await expect(equity.locator("svg").first()).toBeVisible();
+  await expect(verdict).toHaveText(/^6개 중 \d개 통과$/);
   await maybeShot(page, "backtest.png");
 
-  await expect(kpis.locator("dt")).toHaveText(["총수익률", "최대 낙폭", "승률", "수익 팩터"]);
-  const equityBox = (await equity.boundingBox())!;
-  expect(equityBox.y + equityBox.height).toBeLessThanOrEqual(844);
+  await expect(kpis.locator("dt")).toHaveText(["총수익률", /.+/, "최대 낙폭", "승률", "수익 팩터", "비용"]);
+  const kpiBox = (await kpis.boundingBox())!;
+  expect(kpiBox.y + kpiBox.height).toBeLessThanOrEqual(844);
 
   const checkRows = page.getByTestId("phone-bt-checks").locator("button");
   await expect(checkRows).toHaveCount(6);

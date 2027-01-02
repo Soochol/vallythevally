@@ -49,8 +49,8 @@ import type { InlineEditActions } from "./useHeatmapInlineEdit";
 import "./phoneHeatmap.css";
 
 const PHONE_HEATMAP_VIEWS: readonly { readonly value: PhoneHeatmapTabId; readonly label: string }[] = [
-  { value: "board", label: "지도" },
   { value: "list", label: "목록" },
+  { value: "board", label: "지도" },
   { value: "leading", label: "주도섹터" },
 ];
 
@@ -240,7 +240,6 @@ export function PhoneHeatmapView({
   autoUpdate,
   onImportWatchlist,
 }: PhoneHeatmapViewProps) {
-  const scrollRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -270,7 +269,7 @@ export function PhoneHeatmapView({
   }, [searchOpen]);
 
   const showSearchBar = leading === undefined && (searchOpen || query !== "");
-  const showChips = leading === undefined && settled && !noThemes && zoomedSection === null;
+  const showChips = activeView === "board" && leading === undefined && settled && !noThemes && zoomedSection === null;
   const isBoard = activeView === "board" || zoomedSection !== null;
   const isAtlas = activeView === "board" && settings.map === "all" && zoomedSection === null;
   const orderDisabled = zoomedSection !== null || isAtlas;
@@ -290,17 +289,6 @@ export function PhoneHeatmapView({
     key: K,
     value: NonNullable<HeatmapSettingsPatch[K]>,
   ) => onChangeSettings({ [key]: value });
-
-  const handleChipClick = (themeId: string) => {
-    if (activeView === "list") {
-      const target = scrollRef.current?.querySelector<HTMLElement>(`[data-group="${themeId}"]`);
-      if (target) {
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
-        return;
-      }
-    }
-    onZoom(themeId);
-  };
 
   return (
     <div
@@ -356,7 +344,7 @@ export function PhoneHeatmapView({
                 role="listitem"
                 className="phone-hm-chip"
                 data-theme-chip={section.key}
-                onClick={() => handleChipClick(section.key)}
+                onClick={() => onZoom(section.key)}
               >
                 <span className="phone-hm-chip-name">{section.title}</span>
                 <span className="phone-hm-chip-rate num" data-side={side}>
@@ -407,7 +395,7 @@ export function PhoneHeatmapView({
         </div>
       )}
 
-      <div ref={scrollRef} className="phone-shell-scroll">
+      <div className="phone-shell-scroll">
         {leading === undefined && settled && failed && (
           <div className="phone-hm-notice">
             <Notice tone="warning" action={{ label: "다시 시도", onClick: onRetry }}>

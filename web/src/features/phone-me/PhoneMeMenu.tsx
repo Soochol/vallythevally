@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useId } from "react";
 import { useNavigate } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
@@ -11,6 +11,7 @@ import type { PhoneScreenProps } from "../phone-shell/registry";
 import { ERROR_REPORT_LABEL, ERROR_REPORT_STATE } from "../requests/composeState";
 import { PhoneReleases } from "../whats-new/PhoneReleases";
 import "./phone-me.css";
+import { type PhoneMenuValue, usePhoneMenuValues } from "./usePhoneMenuValues";
 
 const COMMUNITY_LABEL = "커뮤니티";
 
@@ -20,6 +21,16 @@ const MENU_GROUPS: readonly { readonly title?: string; readonly ids: readonly Ph
   { ids: ["ops", "settings"] },
 ];
 
+function MenuValue({ id, value }: { readonly id: string; readonly value: PhoneMenuValue | undefined }) {
+  if (value === undefined) return null;
+  return (
+    <span id={id} className="phone-me-menu-value" data-direction={value.direction}>
+      <span className="phone-me-menu-value-text">{value.text}</span>
+      {value.tail !== undefined && <span className="phone-me-menu-value-tail"> {value.tail}</span>}
+    </span>
+  );
+}
+
 export function PhoneMeMenu({ scrollRef, onOpenPlace }: Pick<PhoneScreenProps, "scrollRef" | "onOpenPlace">) {
   const publicMode = usePublicMode();
   const operator = useIsOperator();
@@ -27,6 +38,8 @@ export function PhoneMeMenu({ scrollRef, onOpenPlace }: Pick<PhoneScreenProps, "
   const called = useUnseenCallIds().length > 0;
   const navigate = useNavigate();
   const places = placesOfTab("me", publicMode, { operator, signedIn });
+  const rowId = useId();
+  const values = usePhoneMenuValues(signedIn && places.some((place) => place.id === "requests"));
   const shownIn = (ids: readonly PhonePlaceId[]): readonly PhonePlace[] => places.filter((place) => ids.includes(place.id));
 
   return (
@@ -45,10 +58,15 @@ export function PhoneMeMenu({ scrollRef, onOpenPlace }: Pick<PhoneScreenProps, "
                       type="button"
                       className="phone-me-menu-row"
                       data-me-place={place.id}
+                      aria-labelledby={`${rowId}-${place.id}-label`}
+                      aria-describedby={values[place.id] && `${rowId}-${place.id}-value`}
                       onClick={() => onOpenPlace?.(place.id)}
                     >
-                      {place.label}
-                      {place.id === "chat" && called && <CallMark />}
+                      <span id={`${rowId}-${place.id}-label`} className="phone-me-menu-label">
+                        {place.label}
+                        {place.id === "chat" && called && <CallMark />}
+                      </span>
+                      <MenuValue id={`${rowId}-${place.id}-value`} value={values[place.id]} />
                     </button>
                     {place.id === "requests" && (
                       <button

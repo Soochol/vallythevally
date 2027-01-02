@@ -2,18 +2,20 @@ import { type PointerEvent, useMemo, useRef, useState } from "react";
 import type { ForeignHoldingDay } from "../../api/generated/ForeignHoldingDay";
 import { formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, formatSignedVolume, formatVolume, formatWon } from "../../lib/format";
 import { object, topic } from "../../lib/josa";
+import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { useElementSize } from "../heatmap-page/useElementSize";
 import { toneOf } from "../market-page/marketFormat";
 import { TipRow, TipTitle } from "../overlay/TipContent";
 import { usePointerTip } from "../overlay/usePointerTip";
 import { Segmented } from "../ui/Segmented";
 import { BAND_RANGES, busiestBand, dateTicks, type InvestorBands, type PriceBands, priceBands, priceTicks, roundedPrice } from "./marketModel";
+import { BandTable, InvestorAverageTable } from "./MarketTables";
 import { type DayClose, daysInRange, periodText, type PriceRangeId } from "./stockPageModel";
 import type { InvestorYear } from "./useStockPageData";
 
 const NARROW_WIDTH = 700;
 const [TALL, SHORT] = [460, 400];
-const [MANY_BANDS, FEW_BANDS] = [26, 20];
+const [MANY_BANDS, FEW_BANDS, TABLE_BANDS] = [26, 20, 8];
 const TOP_ROOM = 30;
 const BOTTOM_ROOM = 24;
 const RIGHT_ROOM = 64;
@@ -150,23 +152,35 @@ interface Props {
 export function BandSection({ days, investors, weights }: Props) {
   const [range, setRange] = useState<PriceRangeId>("1y");
   const stage = useRef<HTMLDivElement>(null);
-  const { w: width } = useElementSize(stage);
+  const tabled = useMediaQuery(PHONE_QUERY);
+  const { w: width } = useElementSize(stage, !tabled);
   const shown = useMemo(() => daysInRange(days, range), [days, range]);
-  const count = width < NARROW_WIDTH ? FEW_BANDS : MANY_BANDS;
+  const count = tabled ? TABLE_BANDS : width < NARROW_WIDTH ? FEW_BANDS : MANY_BANDS;
   const bands = useMemo(() => priceBands(shown, investors.days, investors.unit, count), [shown, investors, count]);
   if (bands === null) return null;
   const from = shown[0]!.date;
+  const now = shown.at(-1)!.close;
+  const foreignWeights = weights.filter(({ day }) => day >= from);
   return (
     <div className="stock-section" data-testid="stock-bands">
       <div className="stock-figure-bar">
-        <h3 className="page-section-title">{bandHeadline(bands, investors.unit, periodText(shown, range))}</h3>
+        <h3 className="page-section-title">{tabled ? "가격대별 순매수" : bandHeadline(bands, investors.unit, periodText(shown, range))}</h3>
         <Segmented label="매물대 기간" size="sm" value={range} onChange={(next) => setRange(next)} options={BAND_RANGES.map(({ id, label }) => ({ value: id, label }))} />
       </div>
-      <p className="stock-note">가격대마다 누가 더 사고 더 팔았는지 봅니다. 오른쪽 빨강은 순매수, 왼쪽 파랑은 순매도입니다. 하루 거래를 그날 저가와 고가 사이에 고르게 나눈 어림값입니다</p>
-      <div ref={stage} className="stock-plot">{width > 0 && <BandPlot days={shown} bands={bands} unit={investors.unit} width={width} />}</div>
-      <div className="stock-investors">
-        {bands.investors.map((investor) => <InvestorCard key={investor.key} investor={investor} bands={bands} unit={investors.unit} now={shown.at(-1)!.close} weights={investor.key === "foreign" ? weights.filter(({ day }) => day >= from) : []} />)}
-      </div>
+      <p className="stock-note">가격대마다 누가 더 사고 더 팔았는지 봅니다. {!tabled && "오른쪽 빨강은 순매수, 왼쪽 파랑은 순매도입니다. "}하루 거래를 그날 저가와 고가 사이에 고르게 나눈 어림값입니다</p>
+      {tabled ? (
+        <>
+          <BandTable bands={bands} signed={FORMATS[investors.unit].signed} now={now} />
+          <InvestorAverageTable bands={bands} now={now} weights={foreignWeights} />
+        </>
+      ) : (
+        <>
+          <div ref={stage} className="stock-plot">{width > 0 && <BandPlot days={shown} bands={bands} unit={investors.unit} width={width} />}</div>
+          <div className="stock-investors">
+            {bands.investors.map((investor) => <InvestorCard key={investor.key} investor={investor} bands={bands} unit={investors.unit} now={now} weights={investor.key === "foreign" ? foreignWeights : []} />)}
+          </div>
+        </>
+      )}
     </div>
   );
 }

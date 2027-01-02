@@ -2,9 +2,8 @@ import { useCallback, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WhaleEvent } from "../../api/generated/WhaleEvent";
 import { useSymbolInfos } from "../../api/queries";
-import { formatWonShort } from "../../lib/won";
+import { formatPrice, formatSignedNumber } from "../../lib/format";
 import { Select } from "../menu/Select";
-import { usePhoneShellStore } from "../phone-shell/phoneState";
 import {
   Badge,
   EmptyState,
@@ -41,8 +40,7 @@ const SCOPE_OPTIONS: readonly SegmentedOption<WhaleScope>[] = [
 ];
 
 export function WhaleSection({ live, onOpenStock }: WhaleSectionProps) {
-  const density = usePhoneShellStore((state) => state.density);
-  const rowHeight = PHONE_DENSITY_HEIGHT[density];
+  const rowHeight = PHONE_DENSITY_HEIGHT.compact;
   const stream = usePhoneWhaleStream(live);
   const watchFlow = useWatchlistFlowData({ live, leaseQuotes: false });
   const unread = useWatchlistUnread();
@@ -123,15 +121,14 @@ export function WhaleSection({ live, onOpenStock }: WhaleSectionProps) {
           data-big={isBig ? "true" : undefined}
           onClick={() => onOpenStock(ev.symbol)}
         >
-          <span className="phone-flow-whale-time num">{formatWhaleTime(ev.at)}</span>
           <span className="phone-flow-whale-name" data-symbol-name="">
             {displayName}
           </span>
-          <span className="phone-flow-whale-side" data-side={ev.side}>
-            {sideLabel}
-          </span>
+          <span className="phone-flow-whale-time num">{formatWhaleTime(ev.at)}</span>
+          <span className="phone-flow-whale-price num">{formatPrice(ev.price, false)}</span>
           <span className="phone-flow-whale-amt num" data-side={ev.side}>
-            {formatWonShort(ev.amountWon)}
+            <span className="sr-only">{sideLabel} </span>
+            {formatSignedNumber((ev.side === "buy" ? 1 : -1) * (ev.amountWon / 100_000_000), 1)}
           </span>
         </button>
       );
@@ -233,6 +230,15 @@ export function WhaleSection({ live, onOpenStock }: WhaleSectionProps) {
             className="phone-flow-filter-select"
           />
         </div>
+
+        {events.length > 0 && (
+          <div className="phone-flow-whale-columns" aria-hidden="true">
+            <span>종목</span>
+            <span>시각</span>
+            <span>가격</span>
+            <span>금액 억</span>
+          </div>
+        )}
 
         <div
           className="phone-flow-list-host"

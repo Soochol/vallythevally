@@ -1,12 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
+import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfos } from "../../api/queries";
 import { fetchQuotes } from "../../api/userData";
 import { useUiStore, useVenue } from "../../stores/ui";
 import { EmptyState } from "../overlay/State";
 import type { PhoneScreenProps } from "../phone-shell/registry";
-import { PhoneStockRow } from "../phone-ui";
+import { SymbolName } from "../list/listRow";
+import { PHONE_COLUMN_WIDTH, PhoneTable, type PhoneTableColumn, StockPriceCell, StockRateCell, TableValue } from "../phone-ui";
+import { formatMillionWonCompact } from "../../lib/format";
 import { PhoneScreener } from "../screener/PhoneScreener";
 import { InlineSearch } from "../search/SearchDialog";
 import { useKeyboardOpen } from "./useKeyboardOpen";
@@ -15,6 +18,41 @@ import "./phoneFind.css";
 const RECENT_QUOTES_STALE_MS = 15_000;
 
 type RecentSymbolsProps = Pick<PhoneScreenProps, "liveActive" | "scrollRef" | "onOpenStock">;
+
+interface RecentRow {
+  readonly code: SymbolCode;
+  readonly name: string;
+  readonly quote?: Quote;
+}
+
+const savedPriceOf = (quote: Quote | undefined) => ({ price: quote?.price ?? null, changeRate: quote?.changeRate ?? null });
+
+const RECENT_COLUMNS: readonly [PhoneTableColumn<RecentRow>, ...PhoneTableColumn<RecentRow>[]] = [
+  { key: "name", label: "종목", render: (row) => <span data-symbol-name=""><SymbolName name={row.name} /></span> },
+  {
+    key: "price",
+    label: "현재가",
+    numeric: true,
+    width: PHONE_COLUMN_WIDTH.price,
+    render: (row) => <StockPriceCell code={row.code} saved={savedPriceOf(row.quote)} />,
+  },
+  {
+    key: "changeRate",
+    label: "등락률",
+    numeric: true,
+    width: PHONE_COLUMN_WIDTH.rate,
+    render: (row) => <StockRateCell saved={savedPriceOf(row.quote)} />,
+  },
+  {
+    key: "tradedValue",
+    label: "거래대금",
+    numeric: true,
+    width: PHONE_COLUMN_WIDTH.amount,
+    render: (row) => (
+      <TableValue text={row.quote?.tradedMillionWon === undefined ? null : formatMillionWonCompact(row.quote.tradedMillionWon)} />
+    ),
+  },
+];
 
 function RecentSymbols({
   liveActive,
@@ -41,21 +79,16 @@ function RecentSymbols({
         {codes.length === 0 ? (
           <EmptyState kind="none" title="최근 본 종목이 없습니다" />
         ) : (
-          codes.map((code) => {
-            const name = infoByCode.get(code)?.name ?? code;
-            const quote = quoteByCode.get(code);
-            return (
-              <PhoneStockRow
-                key={code}
-                code={code}
-                name={name}
-                kind={infoByCode.get(code)?.kind}
-                saved={{ price: quote?.price ?? null, changeRate: quote?.changeRate ?? null }}
-                data-recent-symbol={code}
-                onClick={() => onOpenStock(code, { context: { listSymbols: codes, previewName: name } })}
-              />
-            );
-          })
+          <PhoneTable
+            flow
+            density="compact"
+            ariaLabel="최근 본 종목"
+            columns={RECENT_COLUMNS}
+            rows={codes.map((code) => ({ code, name: infoByCode.get(code)?.name ?? code, quote: quoteByCode.get(code) }))}
+            getRowKey={(row) => row.code}
+            rowData={(row) => ({ "data-recent-symbol": row.code })}
+            onRowClick={(row) => onOpenStock(row.code, { context: { listSymbols: codes, previewName: row.name } })}
+          />
         )}
       </section>
     </div>

@@ -4,16 +4,17 @@ import type { MarketOverviewIntradayFlow } from "../../api/generated/MarketOverv
 import type { WhaleEvent } from "../../api/generated/WhaleEvent";
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui/types";
 import {
-  buildProgramOverview,
-  buildProgramSymbolBars,
+  buildProgramKindRows,
+  buildProgramSymbolRows,
+  buildProgramTimeRows,
   buildWhaleProgramGroups,
   capFlowSymbols,
   classifyScatterQuadrant,
   filterWhaleEvents,
-  formatSignedPairEok,
   isStreamFrozen,
   WHALE_BIG_TRADE_WON,
 } from "./flowModel";
+import { formatSignedNumber } from "../../lib/format";
 
 describe("phone-flow domain model", () => {
   it("caps flow symbols at 24 while stripping index codes and duplicates", () => {
@@ -41,7 +42,7 @@ describe("phone-flow domain model", () => {
     expect(classifyScatterQuadrant(0, 0)).toEqual({ quadrant: "diverged", tone: "flat" });
   });
 
-  it("groups whale and program pairs in fixed order, omits empty groups, and scales maxAbs", () => {
+  it("groups whale and program pairs in fixed order, and omits empty groups", () => {
     const model = buildWhaleProgramGroups([
       { symbol: "005930", name: "삼성전자", whaleNetMillionWon: 1200, programNetMillionWon: 900 },
       { symbol: "000660", name: "SK하이닉스", whaleNetMillionWon: 3100, programNetMillionWon: 1500 },
@@ -50,7 +51,6 @@ describe("phone-flow domain model", () => {
     ]);
 
     expect(model.totalCount).toBe(4);
-    expect(model.maxAbsMillionWon).toBe(3100);
     expect(model.groups.map((g) => ({ id: g.id, label: g.label, tone: g.tone }))).toEqual([
       { id: "both_buy", label: "둘 다 매수", tone: "up" },
       { id: "diverged", label: "엇갈림", tone: "flat" },
@@ -74,14 +74,7 @@ describe("phone-flow domain model", () => {
       { symbol: "000660", name: "SK하이닉스", whaleNetMillionWon: 1000, programNetMillionWon: 500 },
     ]);
     expect(buyOnly.groups.map((g) => g.id)).toEqual(["both_buy"]);
-    expect(buildWhaleProgramGroups([])).toEqual({ groups: [], maxAbsMillionWon: 1, totalCount: 0 });
-  });
-
-  it("formats signed eok values for pair rows", () => {
-    expect(formatSignedPairEok(31)).toBe("+31.0억");
-    expect(formatSignedPairEok(-9.5)).toBe("−9.5억");
-    expect(formatSignedPairEok(0)).toBe("0.0억");
-    expect(formatSignedPairEok(1250)).toBe("+1,250억");
+    expect(buildWhaleProgramGroups([])).toEqual({ groups: [], totalCount: 0 });
   });
 
   it("filters whale events by watchlist scope and minimum amount", () => {
@@ -97,50 +90,64 @@ describe("phone-flow domain model", () => {
     expect(filterWhaleEvents(events, "mine", watchlist, WHALE_BIG_TRADE_WON).map((ev) => ev.id)).toEqual([1]);
   });
 
-  it("builds program overview with total, non-arbitrage, arbitrage KPIs and intraday line", () => {
+  it("builds program kind rows for both markets with a sum only when both are known", () => {
     const flowCard: MarketOverviewFlowCard = {
       context: { market: "kospi", phase: "regular", receivedAt: 1_764_205_200, source: "kiwoom" },
       period: "5",
       investors: { status: "ok", value: [] },
       program: {
         status: "ok",
-        value: [
-          { date: "2026-11-06", arbitrageEok: -100, nonArbitrageEok: 600, totalEok: 500 },
-          { date: "2026-11-09", arbitrageEok: -210, nonArbitrageEok: 2140, totalEok: 1930 },
-        ],
+        value: [{ date: "2026-11-09", arbitrageEok: -210, nonArbitrageEok: 2140, totalEok: 1930 }],
       },
     };
-    const intraday: MarketOverviewIntradayFlow = {
-      context: { market: "kospi", phase: "regular", receivedAt: 1_764_205_200, source: "kiwoom" },
-      day: "2026-11-09",
-      points: [
-        { at: 1_764_205_200, individualEok: null, foreignEok: null, institutionEok: null, programEok: 1200 },
-        { at: 1_764_205_140, individualEok: null, foreignEok: null, institutionEok: null, programEok: 500 },
-        { at: 1_764_205_260, individualEok: null, foreignEok: null, institutionEok: null, programEok: 1930 },
-      ],
-    };
 
-    const overview = buildProgramOverview(flowCard, intraday);
-    expect(overview.kpis).toEqual({ totalEok: 1930, nonArbitrageEok: 2140, arbitrageEok: -210 });
-    expect(overview.lineValues).toEqual([500, 1200, 1930]);
-    expect(overview.direction).toBe("up");
+    const rows = buildProgramKindRows({ flowCard, intraday: undefined }, { flowCard: undefined, intraday: undefined });
+    expect(rows.map((row) => [row.label, row.kospiEok, row.kosdaqEok, row.sumEok])).toEqual([
+      ["전체", 1930, null, null],
+      ["비차익", 2140, null, null],
+      ["차익", -210, null, null],
+    ]);
+    expect(buildProgramKindRows({ flowCard, intraday: undefined }, { flowCard, intraday: undefined })[0]?.sumEok).toBe(3860);
   });
 
-  it("orders watchlist program symbol bars by absolute net amount descending without active-symbol injection", () => {
+  it("picks the latest program point and the points at 10:00, 09:30 and 09:00", () => {
+    const at = (clock: string) => Date.parse(`2026-11-09T${clock}:00+09:00`) / 1000;
+    const point = (clock: string, programEok: number) => ({
+      at: at(clock),
+      individualEok: null,
+      foreignEok: null,
+      institutionEok: null,
+      programEok,
+    });
+    const intraday: MarketOverviewIntradayFlow = {
+      context: { market: "kospi", phase: "regular", receivedAt: at("10:24"), source: "kiwoom" },
+      day: "2026-11-09",
+      points: [point("09:00", -60), point("10:24", 1230), point("09:29", 410), point("09:59", 980), point("10:10", 1100)],
+    };
+
+    expect(buildProgramTimeRows(intraday).map((row) => [row.at, row.totalEok])).toEqual([
+      [at("10:24"), 1230],
+      [at("09:59"), 980],
+      [at("09:29"), 410],
+      [at("09:00"), -60],
+    ]);
+    expect(buildProgramTimeRows(undefined)).toEqual([]);
+  });
+
+  it("keeps only watchlist symbols with program amounts", () => {
     const micro = new Map<string, number>([
       ["005930", 1200],
-      ["035420", -3500],
       ["000660", 6400],
     ]);
-    const bars = buildProgramSymbolBars(
-      ["005930", "035420"],
-      micro,
-      (code) => ({ "005930": "삼성전자", "035420": "NAVER", "000660": "SK하이닉스" })[code] ?? code,
-    );
-    expect(bars.map((bar) => ({ symbol: bar.symbol, netEok: bar.netEok, direction: bar.direction }))).toEqual([
-      { symbol: "035420", netEok: -35, direction: "down" },
-      { symbol: "005930", netEok: 12, direction: "up" },
+    expect(buildProgramSymbolRows(["005930", "035420"], micro, (code) => code)).toEqual([
+      { symbol: "005930", name: "005930", netEok: 12 },
     ]);
+  });
+
+  it("signs table numbers with a minus sign and leaves a rounded zero unsigned", () => {
+    expect(formatSignedNumber(1930, 0)).toBe("+1,930");
+    expect(formatSignedNumber(-0.04, 1)).toBe("0.0");
+    expect(formatSignedNumber(-3.46, 1)).toBe("−3.5");
   });
 
   it("freezes stream when manually paused or while pressing the list", () => {

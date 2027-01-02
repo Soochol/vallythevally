@@ -275,10 +275,6 @@
 .hm-list-drop-pill[data-mode="move"] { background: var(--accent-soft); color: var(--text); }
 .hm-list-drop-pill[data-mode="copy"] { background: var(--success-soft); color: var(--success); }
 
-.hm-list-avg { flex: none; min-width: 54px; text-align: right; font-size: var(--fs-b); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hm-list-avg[data-side="up"] { color: var(--up); }
-.hm-list-avg[data-side="down"] { color: var(--down); }
-.hm-list-avg[data-side="flat"], .hm-list-avg[data-side="none"] { color: var(--text-2); font-weight: 500; }
 
 .hm-list-rows { list-style: none; margin: 0; padding: 0; min-height: 0; }
 .hm-list-item { position: relative; }

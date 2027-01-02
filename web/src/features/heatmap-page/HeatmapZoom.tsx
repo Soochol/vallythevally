@@ -114,7 +114,7 @@ export function HeatmapZoom({
   const openListMenu = useCallback((code: SymbolCode, x: number, y: number) => {
     const target =
       listRootRef.current?.querySelector<HTMLElement>(`.hm-list-row[data-code="${code}"]`) ??
-      listRootRef.current?.querySelector<HTMLElement>(`.hm-list-phone-row[data-code="${code}"] .phone-stock-row`);
+      listRootRef.current?.querySelector<HTMLElement>(`.hm-list-phone-row[data-code="${code}"] .hm-list-phone-stock`);
     target?.focus();
     setMenu({ code, x, y });
   }, []);

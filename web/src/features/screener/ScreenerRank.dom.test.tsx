@@ -94,13 +94,12 @@ test("열 설정은 순위 조건이 있을 때만 그 순위 열을 조건 열�
   expect(within(plain).getAllByRole("switch").map((item) => item.textContent)).toEqual(["거래대금", "프로그램", "고래", "VI", "매칭일"]);
 });
 
-test("휴대폰 결과 목록도 PhoneStockRow 부제에 순위를 '2위' 꼴로 보이고 누르면 종목을 선택한다", () => {
+test("휴대폰 결과 표도 순위 열에 '2위' 꼴로 보이고 누르면 종목을 선택한다", () => {
   const onSelect = vi.fn();
   renderWithProviders(<PhoneResultTable screen={SCREEN} asOf="2026-11-12" rows={ROWS} selected={null} sort={nextSort(DEFAULT_SORT, "rankTradedValue")} onSort={vi.fn()} onSelect={onSelect} />);
-  const first = document.querySelector<HTMLButtonElement>('button[data-row="005930"]')!;
-  expect(first.classList.contains("phone-stock-row")).toBe(true);
+  const first = document.querySelector<HTMLElement>('tr[data-row="005930"]')!;
   expect(first.textContent).toContain("2위");
   expect(first.textContent).toContain("8위");
-  fireEvent.click(first);
+  fireEvent.click(first.querySelector("button")!);
   expect(onSelect).toHaveBeenCalledWith("005930");
 });

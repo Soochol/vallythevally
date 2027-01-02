@@ -4,7 +4,7 @@ import { chartHead, chartSymbol } from "./chart-head";
 import { OLDER_STORIES, serveStockPage, SCENED_STORY, STOCK, STORY } from "./fixtures/stock-page-data";
 import { chartReady, serveMarketData } from "./ui-audit-data";
 import { expect, openChart, SEARCH_BUTTON_TITLE, test } from "./harness";
-import { expectNoHorizontalScroll, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 const ADDRESS = `/stock/${STOCK}`;
 const ENTRY = "open-stock-page";
@@ -268,11 +268,80 @@ test.describe("휴대폰", () => {
       serveStockPage(scenario, story, OLDER_STORIES);
       await page.goto(ADDRESS);
       await expect(page.getByTestId("phone-header-title").filter({ visible: true })).toHaveText("종목 분석");
-      await expect(plot(page)).toBeVisible();
-      await expect(page.getByTestId("stock-bands")).toBeVisible();
+      await expect(page.getByTestId("stock-story")).not.toContainText("현재가는 52주");
+      await expect(page.getByRole("table", { name: "기간별 주가" })).toBeVisible();
+      await expect(page.getByRole("table", { name: "수익률 비교" })).toBeVisible();
+      await expect(page.getByRole("table", { name: "가격대별 순매수" })).toBeVisible();
+      await expect(plot(page)).toHaveCount(0);
+      await expect(page.getByTestId("stock-page").locator(".stock-plot")).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     });
   }
+
+  test("장면이 있는 이야기는 그래프 대신 장면 표와 분기 실적 표를 보이고 줄을 눌러 글을 읽는다", async ({ page, scenario }) => {
+    serveStockPage(scenario, SCENED_STORY);
+    await page.goto(ADDRESS);
+    const flow = page.getByRole("region", { name: "지나온 흐름" });
+    const scenes = flow.getByRole("table", { name: "장면 표" });
+    const scene = page.getByTestId("stock-scene");
+    await expect(scenes.locator("thead th")).toHaveText(["장면", "기간", "주가", "외국인"]);
+    await expect(scenes.locator("tbody tr")).toHaveCount(SCENED_STORY.yearScenes.length);
+    await expect(flow.getByRole("table", { name: "분기 실적" }).locator("thead th")).toHaveText(["분기", "영업이익", "1년 전의", "이익률"]);
+    await expect(page.getByTestId("stock-scene-plot")).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "지금은 왜 이런가" }).getByRole("img")).toHaveCount(0);
+    await expect(scene).toContainText(SCENED_STORY.yearScenes[0]!.title);
+
+    await scenes.getByRole("button", { name: SCENED_STORY.yearScenes[1]!.name }).click();
+    await expect(scene).toContainText(SCENED_STORY.yearScenes[1]!.title);
+    await expectNoHorizontalScroll(page);
+    await expectTouchTargets(page);
+  });
+
+  test("기본적 지표는 고른 지표의 표를 보이고 부문과 보는 방법을 고른다", async ({ page, scenario }) => {
+    serveStockPage(scenario, STORY);
+    await page.goto(ADDRESS);
+    const figures = page.getByRole("region", { name: "기본적 지표" });
+    await expect(figures.getByRole("table", { name: "영업이익 표" }).locator("thead th")).toHaveText(["분기", "영업이익", "1년 전"]);
+    await figures.getByRole("button", { name: /^재고/ }).click();
+    await expect(figures.getByRole("table", { name: "회사 전체 재고 표" }).locator("tbody tr").last()).toContainText("합계");
+    await figures.getByRole("combobox", { name: "재고를 볼 부문" }).click();
+    await page.getByRole("menuitemradio", { name: "휴대폰 부문" }).click();
+    await expect(figures.getByRole("table", { name: "휴대폰 부문 재고 표" })).toBeVisible();
+    await figures.getByRole("button", { name: /^PER/ }).click();
+    await expect(figures.getByRole("table", { name: "주가와 PER 표" }).locator("thead th")).toHaveText(["연도", "주가", "주당순이익", "PER"]);
+    await figures.getByRole("radio", { name: "1년" }).click();
+    await expect(figures.getByRole("table", { name: "주가와 PER 표" }).locator("thead th").first()).toHaveText("월");
+    await figures.getByRole("radio", { name: "테마 비교" }).click();
+    await expect(figures.getByRole("table", { name: "테마 종목 PER 표" })).toBeVisible();
+    await expect(figures.getByRole("img")).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+    await expectTouchTargets(page);
+  });
+
+  test("점을 누르면 3개월 주가 표와 그날 있었던 일을 보인다", async ({ page, scenario }) => {
+    serveStockPage(scenario, STORY);
+    await page.goto(ADDRESS);
+    await expect(page.getByRole("table", { name: "기간별 주가" }).locator("thead th")).toHaveText(["연도", "종가", "등락률", "영업이익"]);
+    await page.getByRole("button", { name: /HBM 공급 계약을 맺었다/ }).click();
+    await expect(page.getByRole("radiogroup", { name: "주가 기간" }).getByRole("radio", { name: "3개월" })).toBeChecked();
+    await expect(events(page)).toHaveCount(2);
+    await expect(page.locator("[data-testid=stock-event][data-lit=true]")).toHaveAttribute("data-direction", "up");
+    await expect(page.getByTestId("stock-event-told")).toContainText(STORY.events[1]!.text);
+    await page.getByRole("table", { name: "그날 있었던 일" }).getByRole("button", { name: "26.10.20" }).click();
+    await expect(page.getByTestId("stock-event-told")).toContainText(STORY.events[0]!.text);
+    await expectNoHorizontalScroll(page);
+    await expectTouchTargets(page);
+  });
+
+  test("장면 없이 까닭만 있는 글은 분기 실적 표와 주가 표를 보인다", async ({ page, scenario }) => {
+    serveStockPage(scenario, { ...STORY, why: SCENED_STORY.why });
+    await page.goto(ADDRESS);
+    const now = page.getByRole("region", { name: "지금은 왜 이런가" });
+    await expect(now.getByRole("table", { name: "분기 실적" })).toBeVisible();
+    await expect(now.getByRole("table", { name: /^주가, / }).locator("tbody tr")).toHaveCount(2);
+    await expect(now.getByRole("img")).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+  });
 
   test("차트에서 보기는 종목 화면을 위에 열고 닫으면 종목 분석이 남아 있다", async ({ page, scenario }) => {
     serveStockPage(scenario, STORY);

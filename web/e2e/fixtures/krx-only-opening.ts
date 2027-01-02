@@ -138,13 +138,14 @@ const phoneRowSelector = (screen: PhoneOpeningScreen): string => {
     case "home":
       return `[data-watch-symbol="${ETF}"]`;
     case "watch":
-      return `li[data-code="${ETF}"]`;
+      return `tr[data-code="${ETF}"]`;
     case "rank":
       return `[data-rank-symbol="${ETF}"]`;
   }
 };
 
-const phoneRowClass = (screen: PhoneOpeningScreen): string => (screen === "rank" ? "phone-rank-row" : "phone-stock-row");
+const PHONE_ROW_VALUES = { price: ".phone-stock-row-price", rate: ".phone-stock-row-rate" } as const;
+const PHONE_TABLE_VALUES = { price: "[data-stock-price]", rate: "td[data-col='changeRate']" } as const;
 
 const beforeRegularOpen = (scenario: Scenario): boolean => scenario.now < tradingMs("09:00:00");
 
@@ -158,8 +159,8 @@ export async function openPhoneOpening(rig: OpeningRig, screen: PhoneOpeningScre
   await seedVaultKeys(page, [{ ...KEY_ONE, accountNo: ACCOUNT_NUMBER }]);
   await page.goto(`/?screen=${screen}`);
   const row = page.locator(phoneRowSelector(screen));
-  const rowClass = phoneRowClass(screen);
-  const phone: PhoneOpening = { page, kiwoom, row, price: row.locator(`.${rowClass}-price`), rate: row.locator(`.${rowClass}-rate`) };
+  const values = screen === "home" ? PHONE_ROW_VALUES : PHONE_TABLE_VALUES;
+  const phone: PhoneOpening = { page, kiwoom, row, price: row.locator(values.price), rate: row.locator(values.rate) };
   await expect.poll(() => registeredSymbols(kiwoom).has(ETF)).toBe(true);
   if (screen === "watch" && !options.nxtEnabled && beforeRegularOpen(scenario)) {
     await expect(row).toContainText("KODEX 200");

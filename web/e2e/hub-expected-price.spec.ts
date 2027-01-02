@@ -192,14 +192,14 @@ heatmapTest.describe("키 없는 사용자의 휴대폰 히트맵", () => {
 
   heatmapTest("휴대폰 리스트 줄이 허브 예상체결가와 *로 바뀌고 첫 체결에 돌아온다", async ({ page, scenario, hub }) => {
     await openHeatmap(page, scenario, hub, "/heatmap?view=list&zoom=chips");
-    const row = main(page).locator(`.hm-list-phone-row[data-code="${HEAT}"] .phone-stock-row`);
-    await expect(row.locator(".phone-stock-row-price")).toHaveText("99,500");
+    const row = main(page).locator(`.hm-list-phone-row[data-code="${HEAT}"] .hm-list-phone-stock`);
+    await expect(row.locator(".hm-list-phone-price")).toHaveText("99,500");
     announceExpected(hub);
-    await expect(row.locator(".phone-stock-row-price")).toHaveText("101,970* 예상체결");
-    await expect(row.locator(".phone-stock-row-rate")).toContainText("+3.00%");
+    await expect(row.locator(".hm-list-phone-price")).toHaveText("101,970* 예상체결");
+    await expect(row.locator(".hm-list-phone-rate")).toContainText("+3.00%");
     await captureOpening({ page }, "hub-heatmap-phone-list");
     announceFirstTrade(hub);
-    await expect(row.locator(".phone-stock-row-price")).toHaveText("100,980");
-    await expect(row.locator(".phone-stock-row-rate")).toContainText("+2.00%");
+    await expect(row.locator(".hm-list-phone-price")).toHaveText("100,980");
+    await expect(row.locator(".hm-list-phone-rate")).toContainText("+2.00%");
   });
 });

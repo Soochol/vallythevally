@@ -3,10 +3,13 @@ import type { StockStory } from "../../api/generated/StockStory";
 import { formatPercent, formatPrice } from "../../lib/format";
 import { useElementSize } from "../heatmap-page/useElementSize";
 import { toneOf } from "../market-page/marketFormat";
+import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { formatSignedWon } from "../symbol-card/symbolCardModel";
 import { priceSince, type PriceSince, profitChange } from "./sceneModel";
 import { type DayClose, daysInRange, dayName, quarterName, type QuarterValue } from "./stockPageModel";
 import { StorySources } from "./StorySources";
+import { QuarterTable } from "./StoryTables";
+import { SinceTable } from "./PriceTables";
 
 const HEIGHT = 190;
 const TOP_ROOM = 26;
@@ -75,7 +78,8 @@ interface Props {
   readonly profits: readonly QuarterValue[];
 }
 
-export function NowSection({ story, days, profits }: Props) {
+export function NowSection({ story, days, profits, revenues, scened }: Props & { readonly revenues: readonly QuarterValue[]; readonly scened: boolean }) {
+  const tabled = useMediaQuery(PHONE_QUERY);
   const since = useMemo(() => priceSince(daysInRange(days.filter(({ date }) => date <= story.date), "1y"), story.type), [days, story]);
   const change = profitChange(profits);
   if (story.why === null) return null;
@@ -83,7 +87,13 @@ export function NowSection({ story, days, profits }: Props) {
     <section className="page-section stock-section" aria-label="지금은 왜 이런가">
       <h2 className="page-section-title">지금은 왜 이런가</h2>
       <p className="stock-lead">{story.why}</p>
-      <div className="stock-two">
+      {tabled && !scened && (
+        <>
+          <QuarterTable profits={profits} revenues={revenues} />
+          {since !== null && <SinceTable since={since} />}
+        </>
+      )}
+      {!tabled && <div className="stock-two">
         {change !== null && (
           <div>
             <p className="stock-now-size">{change.value}</p>
@@ -98,7 +108,7 @@ export function NowSection({ story, days, profits }: Props) {
             <NowPlot>{(width) => <PriceLine since={since} width={width} />}</NowPlot>
           </div>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

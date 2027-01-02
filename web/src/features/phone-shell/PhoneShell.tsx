@@ -647,7 +647,7 @@ export function PhoneShell({
                     onOpenSearch={openSearch}
                   />
                 )}
-                {views && <PhoneViewRow {...views} handleRef={viewRowRef} />}
+                {views && views.items.length > 0 && <PhoneViewRow {...views} handleRef={viewRowRef} />}
 
                 <div ref={bodyRef} className="phone-shell-body">
                   {renderPager("market", MARKET_PLACE_IDS, memory.market)}

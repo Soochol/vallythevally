@@ -17,11 +17,9 @@ import {
   type LocatedParam,
   type PeriodCode,
 } from "./codeText";
-import { direction, formatPercent, formatPoints, formatRatio } from "./compare";
-import type { Curves, Focus } from "./curves";
+import { direction, formatPercent, formatRatio } from "./compare";
 import { findTradeIndex } from "./diagnostics";
 import type { SpeechMode } from "./offline";
-import { EquityChart } from "./EquityChart";
 import { CloseBuyNotice } from "./report/CloseBuyNotice";
 import { fillTimesOf } from "./report/fillTimes";
 import {
@@ -31,12 +29,12 @@ import {
   PhoneBacktestStrategySheet,
   PhoneBacktestTradeSheet,
 } from "./PhoneBacktestSheets";
+import { formatChange, PhoneBacktestChecks, PhoneBacktestMonths, PhoneBacktestTrades } from "./PhoneBacktestTables";
 import type { ExperimentRun } from "./runs";
-import { reasonText } from "./trades";
 import type { RunPhase } from "./useBacktestRun";
-import { LIGHT_LABEL, type VerdictReport } from "./verdict";
+import type { VerdictReport } from "./verdict";
 import type { CandidatesState } from "./VerdictPanel";
-import type { WindowReturn } from "./workbench";
+import { illusionGap, type WindowReturn } from "./workbench";
 
 export type PhoneBacktestTab = "result" | "trades" | "params";
 
@@ -68,15 +66,12 @@ export interface PhoneBacktestViewProps {
   readonly failure: string | null;
   readonly diagnostics: ReadonlyArray<Pick<BacktestDiagnostic, "line" | "col" | "category" | "message">>;
   readonly verdictReport: VerdictReport | null;
-  readonly curves: Curves | null;
-  readonly focus: Focus;
   readonly windows: readonly WindowReturn[];
   readonly runs: readonly ExperimentRun[];
   readonly minute: boolean;
   readonly pinnable: boolean;
   readonly canUndo: boolean;
   readonly candidatesState: CandidatesState;
-  readonly onFocus: (focus: Focus) => void;
   readonly onPickSource: (source: string, kind: SpeechMode | "open", origin?: StrategyOrigin) => void;
   readonly onUndo: () => void;
   readonly onApplyEdit: (located: Located) => void;
@@ -104,15 +99,12 @@ export interface PhoneBacktestScreenProps {
   readonly stale: boolean;
   readonly diagnostics: ReadonlyArray<Pick<BacktestDiagnostic, "line" | "col" | "category" | "message">>;
   readonly verdictReport: VerdictReport | null;
-  readonly curves: Curves | null;
-  readonly focus: Focus;
   readonly windows: readonly WindowReturn[];
   readonly runs: readonly ExperimentRun[];
   readonly minute: boolean;
   readonly pinnable: boolean;
   readonly canUndo: boolean;
   readonly candidatesState: CandidatesState;
-  readonly onFocus: (focus: Focus) => void;
   readonly onPickSource: (source: string, kind: SpeechMode | "open", origin?: StrategyOrigin) => void;
   readonly onUndo: () => void;
   readonly onEdit: (located: Located) => void;
@@ -186,15 +178,12 @@ export function PhoneBacktestView({
   failure,
   diagnostics,
   verdictReport,
-  curves,
-  focus,
   windows,
   runs,
   minute,
   pinnable,
   canUndo,
   candidatesState,
-  onFocus,
   onPickSource,
   onUndo,
   onApplyEdit,
@@ -231,11 +220,6 @@ export function PhoneBacktestView({
     if (sheet?.kind !== "trade" || result === null) return null;
     return result.trades[sheet.index] ?? null;
   }, [sheet, result]);
-
-  const passedCount = useMemo(
-    () => (verdictReport ? verdictReport.signals.filter((sig) => sig.tone === "ok").length : 0),
-    [verdictReport],
-  );
 
   const handleParamChange = (paramId: number, value: number) => {
     if (activeLocated === null) return;
@@ -280,6 +264,7 @@ export function PhoneBacktestView({
   const winRate = result ? result.metrics.positionWinRate : null;
   const profitFactor = result ? result.metrics.profitFactor : null;
   const benchmark = result?.benchmark ?? null;
+  const cost = result ? illusionGap(result) : null;
 
   return (
     <div className="phone-shell-screen phone-bt-root" data-testid="backtest-page">
@@ -333,29 +318,23 @@ export function PhoneBacktestView({
             <>
               {result && verdictReport ? (
                 <>
-                  <section className="phone-bt-verdict-box">
-                    <div className="phone-bt-verdict-top">
-                      <span
-                        className="phone-bt-dot"
-                        data-tone={verdictReport.light}
-                        aria-hidden="true"
-                      />
-                      <h1 className="phone-bt-verdict-text" data-testid="phone-bt-verdict">
-                        {verdictReport.headline}
-                      </h1>
-                    </div>
-                    <p className="phone-bt-verdict-sub">
-                      {`${LIGHT_LABEL[verdictReport.light]} · 통과 ${passedCount}/${verdictReport.signals.length} · ${result.firstDay ?? "—"} ~ ${result.lastDay ?? "—"} · ${result.tradeCount.toLocaleString("ko-KR")}건`}
-                    </p>
-                  </section>
+                  <p className="phone-bt-caption">
+                    {`${result.firstDay ?? "—"} ~ ${result.lastDay ?? "—"} · ${result.tradeCount.toLocaleString("ko-KR")}건`}
+                  </p>
 
                   {approximate && <CloseBuyNotice />}
 
                   <dl className="phone-bt-kpis" data-testid="phone-bt-kpis">
                     <div className="phone-bt-kpi" data-kpi="total">
                       <dt>총수익률</dt>
-                      <dd data-dir={direction(totalReturn)}>{formatPercent(totalReturn)}</dd>
+                      <dd data-dir={direction(totalReturn)}>{formatChange(totalReturn)}</dd>
                     </div>
+                    {benchmark && (
+                      <div className="phone-bt-kpi" data-kpi="bench">
+                        <dt>{benchmark.name}</dt>
+                        <dd data-dir={direction(benchmark.totalReturn)}>{formatChange(benchmark.totalReturn)}</dd>
+                      </div>
+                    )}
                     <div className="phone-bt-kpi" data-kpi="mdd">
                       <dt>최대 낙폭</dt>
                       <dd data-dir={direction(maxDrawdown)}>{formatPercent(maxDrawdown)}</dd>
@@ -368,39 +347,23 @@ export function PhoneBacktestView({
                       <dt>수익 팩터</dt>
                       <dd>{formatRatio(profitFactor)}</dd>
                     </div>
+                    <div className="phone-bt-kpi" data-kpi="cost">
+                      <dt>비용</dt>
+                      <dd>{cost === null ? "—" : `${cost.toFixed(1).replace("-", "−")}%p`}</dd>
+                    </div>
                   </dl>
 
-                  {curves && (
-                    <section className="phone-bt-equity-card" data-testid="phone-bt-equity">
-                      <EquityChart curves={curves} focus={focus} onFocus={onFocus} />
-                      {benchmark && (
-                        <p className="phone-bt-bench-line" data-testid="phone-bt-bench-line">
-                          {`전략 ${formatPercent(totalReturn)} · ${benchmark.name} ${formatPercent(benchmark.totalReturn)} · 차이 ${
-                            benchmark.excessReturn !== null ? formatPoints(benchmark.excessReturn) : "—"
-                          }`}
-                        </p>
-                      )}
-                    </section>
-                  )}
+                  <PhoneBacktestMonths result={result} />
 
-                  <section aria-label="검증 6개">
-                    <h2 className="phone-bt-sec-title">검증 6개</h2>
-                    <div className="phone-bt-checks" data-testid="phone-bt-checks">
-                      {verdictReport.signals.map((sig) => (
-                        <button
-                          key={sig.key}
-                          type="button"
-                          className="phone-bt-check-row"
-                          data-signal={sig.key}
-                          onClick={() => setSheet({ kind: "signal", id: sig.key })}
-                        >
-                          <span className="phone-bt-dot" data-tone={sig.tone} aria-hidden="true" />
-                          <span className="phone-bt-check-name">{sig.title}</span>
-                          <span className="phone-bt-check-val">{sig.value}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
+                  <PhoneBacktestChecks signals={verdictReport.signals} onOpen={(key) => setSheet({ kind: "signal", id: key })} />
+
+                  {verdictReport.signals
+                    .filter((signal) => signal.tone !== "ok")
+                    .map((signal) => (
+                      <p key={signal.key} className="phone-bt-caption" data-testid="phone-bt-check-reason">
+                        {`${signal.title} · ${signal.detail}`}
+                      </p>
+                    ))}
 
                   <div className="phone-bt-action-row">
                     <button
@@ -472,30 +435,7 @@ export function PhoneBacktestView({
           {activeTab === "trades" && (
             <>
               {result && result.trades.length > 0 ? (
-                <div className="phone-bt-trade-list" data-testid="phone-bt-trade-list">
-                  {result.trades.map((trade, index) => {
-                    const ret = trade.returnPct;
-                    return (
-                      <button
-                        key={`${trade.code}-${trade.entryDate}-${index}`}
-                        type="button"
-                        className="phone-bt-trade-row"
-                        data-testid="phone-bt-trade-row"
-                        onClick={() => setSheet({ kind: "trade", index })}
-                      >
-                        <span className="phone-bt-trade-left">
-                          <span className="phone-bt-trade-name">{trade.name || trade.code}</span>
-                          <span className="phone-bt-trade-sub">
-                            {`${trade.entryDate} ~ ${trade.exitDate ?? "보유 중"} · ${reasonText(trade)}`}
-                          </span>
-                        </span>
-                        <span className="phone-bt-trade-ret" data-dir={direction(ret)}>
-                          {ret === null ? "—" : `${ret > 0 ? "+" : ""}${ret.toFixed(2)}%`}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <PhoneBacktestTrades result={result} onOpen={(index) => setSheet({ kind: "trade", index })} />
               ) : (
                 <EmptyState kind="none" title="거래 내역이 없습니다" />
               )}

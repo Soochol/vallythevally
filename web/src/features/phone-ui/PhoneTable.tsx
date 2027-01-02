@@ -14,6 +14,7 @@ export interface PhoneTableColumn<T, K extends string = string> {
   readonly numeric?: boolean;
   readonly sortable?: boolean;
   readonly defaultSort?: SortDirection;
+  readonly width?: number;
   readonly render: (row: T, index: number) => ReactNode;
 }
 
@@ -27,6 +28,8 @@ export function nextTableSort<K extends string>(
   }
   return { key, direction: defaultDirection };
 }
+
+export type PhoneTableRowKind = "group" | "child" | "total";
 
 export interface PhoneTableProps<T, K extends string = string> {
   readonly columns: readonly [PhoneTableColumn<T, K>, ...PhoneTableColumn<T, K>[]];
@@ -49,6 +52,9 @@ export interface PhoneTableProps<T, K extends string = string> {
   readonly scrollRef?: Ref<HTMLDivElement>;
   readonly topSpacer?: number;
   readonly bottomSpacer?: number;
+  readonly flow?: boolean;
+  readonly rowKind?: (row: T) => PhoneTableRowKind | undefined;
+  readonly rowData?: (row: T) => Readonly<Record<`data-${string}`, string>>;
 }
 
 export function PhoneTable<T, K extends string = string>({
@@ -72,6 +78,9 @@ export function PhoneTable<T, K extends string = string>({
   scrollRef,
   topSpacer = 0,
   bottomSpacer = 0,
+  flow = false,
+  rowKind,
+  rowData,
 }: PhoneTableProps<T, K>) {
   if (loading && rows.length === 0) {
     return <Skeleton shape="row" rows={6} retry={onRetry} />;
@@ -94,6 +103,7 @@ export function PhoneTable<T, K extends string = string>({
   }
 
   const [firstColumn, ...restColumns] = columns;
+  const sized = columns.some((column) => column.width !== undefined);
 
   const renderHeadCell = (column: PhoneTableColumn<T, K>, index: number) => {
     const align: PhoneTableAlign = column.align ?? (index === 0 ? "left" : "right");
@@ -122,11 +132,19 @@ export function PhoneTable<T, K extends string = string>({
   return (
     <div
       ref={scrollRef}
-      data-swipe-ignore="true"
+      data-swipe-ignore={flow ? undefined : "true"}
+      data-flow={flow ? "true" : undefined}
       className={className ? `phone-table-wrap ${className}` : "phone-table-wrap"}
     >
-      <table className="phone-table" data-density={density} aria-label={ariaLabel}>
+      <table className="phone-table" data-density={density} data-sized={sized ? "true" : undefined} aria-label={ariaLabel}>
         {caption && <caption className="sr-only">{caption}</caption>}
+        {sized && (
+          <colgroup>
+            {columns.map((column) => (
+              <col key={column.key} style={column.width === undefined ? undefined : { width: column.width }} />
+            ))}
+          </colgroup>
+        )}
         <TableHead data-surface="phone">
           <tr>
             {renderHeadCell(firstColumn, 0)}
@@ -142,11 +160,23 @@ export function PhoneTable<T, K extends string = string>({
           {rows.map((row, rowIndex) => {
             const key = getRowKey(row, rowIndex);
             const active = activeRowKey !== null && activeRowKey === key;
+            const kind = rowKind?.(row);
+            if (kind === "group") {
+              return (
+                <tr key={key} data-kind="group">
+                  <th scope="rowgroup" colSpan={columns.length}>
+                    {firstColumn.render(row, rowIndex)}
+                  </th>
+                </tr>
+              );
+            }
             const interactive = onRowClick !== undefined;
             return (
               <tr
                 key={key}
                 data-row={key}
+                data-kind={kind}
+                {...rowData?.(row)}
                 data-active={active ? "true" : undefined}
                 data-interactive={interactive ? "true" : undefined}
                 onClick={

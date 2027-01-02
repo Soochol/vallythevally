@@ -150,5 +150,6 @@ test("휴대폰에서도 보유 중인 종목이 위에 보이고 거래 시트�
   await page.getByTestId("phone-journal-held-row").click();
   const sheet = page.getByTestId("phone-journal-trade-sheet");
   await expect(sheet).toContainText("함께 산 10주는 팔았습니다");
-  await expect(sheet).toContainText("70,000 → 72,000원");
+  await expect(sheet).toContainText(/평단\s*70,000/);
+  await expect(sheet).toContainText(/지금 값\s*72,000/);
 });

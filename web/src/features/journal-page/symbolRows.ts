@@ -16,7 +16,7 @@ export interface SymbolRow {
   readonly latest: number;
 }
 
-const ordinalOfDay = (day: string): number => Math.floor(parseDayUtcMs(day) / 864e5) * MINUTES_PER_DAY;
+export const ordinalOfDay = (day: string): number => Math.floor(parseDayUtcMs(day) / 864e5) * MINUTES_PER_DAY;
 
 const symbolRowKey = (code: string, held: boolean): string => (held ? `held:${code}` : code);
 

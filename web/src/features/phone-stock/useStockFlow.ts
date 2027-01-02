@@ -8,12 +8,13 @@ import {
   fetchTapeVelocity,
   fetchTickCvd,
 } from "../../api/microSeries";
-import { buildStockFlowModel, type StockFlowModel } from "./flowModel";
+import { buildStockFlowModel, etfInflowText, type FlowAxis } from "./flowModel";
 
 export const STOCK_FLOW_REFRESH_MS = 60_000;
 
 export interface UseStockFlowResult {
-  readonly model: StockFlowModel;
+  readonly axes: readonly FlowAxis[];
+  readonly etfInflow: string | null;
   readonly loading: boolean;
   readonly refetch: () => void;
 }
@@ -63,17 +64,17 @@ export function useStockFlow(code: SymbolCode, enabled: boolean): UseStockFlowRe
     refetchOnWindowFocus: false,
   });
 
-  const model = useMemo(
+  const axes = useMemo(
     () =>
       buildStockFlowModel({
         tickCvd: tickCvd.data,
         program: program.data,
         foreignBroker: foreignBroker.data,
-        etf: etf.data,
         tapeVelocity: tapeVelocity.data,
       }),
-    [tickCvd.data, program.data, foreignBroker.data, etf.data, tapeVelocity.data],
+    [tickCvd.data, program.data, foreignBroker.data, tapeVelocity.data],
   );
+  const etfInflow = useMemo(() => etfInflowText(etf.data), [etf.data]);
 
   const loading =
     enabled &&
@@ -93,5 +94,5 @@ export function useStockFlow(code: SymbolCode, enabled: boolean): UseStockFlowRe
     ]);
   };
 
-  return { model, loading, refetch };
+  return { axes, etfInflow, loading, refetch };
 }

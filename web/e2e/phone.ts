@@ -114,10 +114,10 @@ export async function openPhoneSettings(page: Page, row?: "증권사 · 계좌" 
   if (row === "화면 설정") await pane.getByTestId("phone-me-account-settings-row").click();
 }
 
-export async function openPhoneWatchView(page: Page, name: "목록" | "표" | "지도" | "목록 편집"): Promise<void> {
-  await page.getByTestId("phone-watch-view-btn").click();
-  const menu = page.getByRole("menu", { name: "보기와 편집" });
-  await menu.getByRole(name === "목록 편집" ? "menuitem" : "menuitemradio", { name, exact: true }).click();
+export async function openPhoneWatchView(page: Page, name: "목록 편집"): Promise<void> {
+  await page.getByTestId("phone-watch-more-btn").click();
+  const menu = page.getByRole("menu", { name: "관심종목 메뉴" });
+  await menu.getByRole("menuitem", { name, exact: true }).click();
   await expect(menu).toHaveCount(0);
 }
 

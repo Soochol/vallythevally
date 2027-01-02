@@ -1,105 +1,35 @@
 import type { EtfStockHolders } from "../../api/generated/EtfStockHolders";
 import type { ForeignBrokerSeriesPage } from "../../api/generated/ForeignBrokerSeriesPage";
-import type { Period } from "../../api/generated/Period";
 import type { ProgramSeriesPage } from "../../api/generated/ProgramSeriesPage";
 import type { TapeVelocityPage } from "../../api/generated/TapeVelocityPage";
 import type { TickCvdPage } from "../../api/generated/TickCvdPage";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDateOf } from "../../chart/barJump";
 import { diffForeignBrokerPoints } from "../../chart/indicators/foreignBrokerFlow";
-import { minutePeriodMinutes } from "../../lib/symbol";
-import { isIntraday } from "../../lib/time";
-import {
-  CONSENSUS_AXIS_META,
-  type ConsensusAxisKey,
-  type ConsensusAxisPoint,
-  type PhoneDirection,
-  SPOOFING_COST_LABEL,
-  type SpoofingCostTier,
-} from "../phone-ui";
+import { MINUS } from "../../lib/format";
+import type { PhoneDirection } from "../phone-ui";
 
-export type SpoofingCost = SpoofingCostTier;
-export { SPOOFING_COST_LABEL };
+export const FLOW_WINDOW_MINUTES = [10, 30] as const;
 
-export interface FlowAxisAvailable {
-  readonly kind: "available";
-  readonly key: ConsensusAxisKey;
+export type FlowWindowMinutes = (typeof FLOW_WINDOW_MINUTES)[number];
+
+export type FlowAxisKey = "whale" | "program" | "broker" | "pressure";
+
+export type FlowCell =
+  | { readonly kind: "value"; readonly text: string; readonly direction: PhoneDirection | null }
+  | { readonly kind: "missing"; readonly reason: string };
+
+export interface FlowAxis {
+  readonly key: FlowAxisKey;
   readonly label: string;
-  readonly shortLabel: string;
-  readonly colorVar: string;
-  readonly cost: SpoofingCost;
-  readonly direction: PhoneDirection;
-  readonly strength: number;
-  readonly normalizedValue: number;
-  readonly valueText: string;
-  readonly evidence: string;
-  readonly strip: readonly (number | null)[];
+  readonly cells: Readonly<Record<FlowWindowMinutes, FlowCell>>;
 }
-
-export interface FlowAxisMissing {
-  readonly kind: "missing";
-  readonly key: ConsensusAxisKey;
-  readonly label: string;
-  readonly shortLabel: string;
-  readonly colorVar: string;
-  readonly cost: SpoofingCost;
-  readonly reason: string;
-  readonly strip: readonly (number | null)[];
-}
-
-export type FlowAxisState = FlowAxisAvailable | FlowAxisMissing;
 
 export interface StockFlowInput {
   readonly tickCvd: TickCvdPage | null | undefined;
   readonly program: ProgramSeriesPage | null | undefined;
   readonly foreignBroker: ForeignBrokerSeriesPage | null | undefined;
-  readonly etf: EtfStockHolders | null | undefined;
   readonly tapeVelocity: TapeVelocityPage | null | undefined;
-}
-
-export interface StockFlowModel {
-  readonly axes: readonly FlowAxisState[];
-  readonly availableCount: number;
-  readonly totalCount: 5;
-  readonly buyCount: number;
-  readonly sellCount: number;
-  readonly consensusAxes: readonly ConsensusAxisPoint[];
-}
-
-export const STRIP_BUCKETS = 30;
-
-const EMPTY_STRIP: readonly (number | null)[] = Array.from({ length: STRIP_BUCKETS }, () => null);
-
-function clampUnit(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(-1, Math.min(1, value));
-}
-
-function directionFromSigned(value: number, epsilon = 0.001): PhoneDirection {
-  if (!Number.isFinite(value) || Math.abs(value) <= epsilon) return "flat";
-  return value > 0 ? "up" : "down";
-}
-
-function roundedDisplayEok(millionWon: number): number {
-  if (!Number.isFinite(millionWon)) return 0;
-  const eok = millionWon / 100;
-  const abs = Math.abs(eok);
-  const digits = abs >= 100 ? 0 : 1;
-  const rounded = Number(abs.toFixed(digits));
-  if (rounded === 0) return 0;
-  return eok > 0 ? rounded : -rounded;
-}
-
-function formatSignedEokFromMillion(millionWon: number): string {
-  const display = roundedDisplayEok(millionWon);
-  const abs = Math.abs(display);
-  const digits = abs >= 100 ? 0 : 1;
-  const sign = display > 0 ? "+" : display < 0 ? "-" : "";
-  return `${sign}${abs.toFixed(digits)}억`;
-}
-
-function periodStepSeconds(period: Period): number {
-  return (minutePeriodMinutes(period) ?? 1) * 60;
 }
 
 interface TimedValue {
@@ -107,387 +37,136 @@ interface TimedValue {
   readonly value: number;
 }
 
-interface FlowWindowResult {
-  readonly values: readonly number[];
-  readonly strip: readonly (number | null)[];
-  readonly spanLabel: string;
+const signOf = (value: number): string => (value > 0 ? "+" : value < 0 ? MINUS : "");
+
+const directionOf = (value: number): PhoneDirection => (value > 0 ? "up" : value < 0 ? "down" : "flat");
+
+function signedEok(millionWon: number): FlowCell {
+  const eok = millionWon / 100;
+  const digits = Math.abs(eok) >= 100 ? 0 : 1;
+  const shown = Number(eok.toFixed(digits));
+  const size = Math.abs(shown);
+  return { kind: "value", text: `${signOf(shown)}${size.toFixed(size >= 100 ? 0 : 1)}억`, direction: directionOf(shown) };
+}
+
+function signedShares(shares: number): FlowCell {
+  const shown = Math.round(shares);
+  return { kind: "value", text: `${signOf(shown)}${Math.abs(shown).toLocaleString("ko-KR")}주`, direction: directionOf(shown) };
 }
 
 function dedupeSortedByTime<T extends { readonly t: UnixSeconds }>(points: readonly T[]): readonly T[] {
   const byTime = new Map<UnixSeconds, T>();
-  for (const pt of points) {
-    if (!Number.isFinite(pt.t)) continue;
-    byTime.set(pt.t, pt);
+  for (const point of points) {
+    if (Number.isFinite(point.t)) byTime.set(point.t, point);
   }
   return [...byTime.values()].sort((a, b) => a.t - b.t);
 }
 
-function diffIntradayCumulative(points: readonly TimedValue[], intraday: boolean): readonly TimedValue[] {
+function diffCumulative(points: readonly TimedValue[]): readonly TimedValue[] {
   const deltas: TimedValue[] = [];
-  let prevDay: string | null = null;
-  let prevCum: number | null = null;
-  for (const pt of points) {
-    if (!Number.isFinite(pt.t) || !Number.isFinite(pt.value)) continue;
-    if (!intraday) {
-      deltas.push({ t: pt.t, value: pt.value });
-      continue;
-    }
-    const day = kstDateOf(pt.t);
-    const delta = prevDay === day && prevCum !== null ? pt.value - prevCum : pt.value;
-    prevDay = day;
-    prevCum = pt.value;
-    deltas.push({ t: pt.t, value: delta });
+  let previous: TimedValue | null = null;
+  for (const point of points) {
+    if (!Number.isFinite(point.value)) continue;
+    const sameDay = previous !== null && kstDateOf(previous.t) === kstDateOf(point.t);
+    deltas.push({ t: point.t, value: sameDay ? point.value - previous!.value : point.value });
+    previous = point;
   }
   return deltas;
 }
 
-function formatWindowSpan(spanCount: number, period: Period): string {
-  if (!isIntraday(period)) return `${spanCount}봉`;
-  const stepMinutes = Math.max(1, Math.round(periodStepSeconds(period) / 60));
-  return `${spanCount * stepMinutes}분`;
+function recentOf<T extends { readonly t: UnixSeconds }>(sorted: readonly T[], minutes: FlowWindowMinutes): readonly T[] {
+  const latest = sorted.at(-1);
+  if (latest === undefined) return [];
+  const day = kstDateOf(latest.t);
+  return sorted.filter((point) => latest.t - point.t < minutes * 60 && kstDateOf(point.t) === day);
 }
 
-function formatSignedShares(shares: number): string {
-  if (!Number.isFinite(shares)) return "0주";
-  const rounded = Math.round(shares);
-  const sign = rounded > 0 ? "+" : rounded < 0 ? "-" : "";
-  return `${sign}${Math.abs(rounded).toLocaleString("ko-KR")}주`;
+function axisOf(key: FlowAxisKey, label: string, cellOf: (minutes: FlowWindowMinutes) => FlowCell): FlowAxis {
+  return { key, label, cells: { 10: cellOf(10), 30: cellOf(30) } };
 }
 
-function normalizeSeriesStrip(values: readonly (number | null)[]): readonly (number | null)[] {
-  const tail = values.slice(-STRIP_BUCKETS);
-  let maxAbs = 0;
-  for (const value of tail) {
-    if (value !== null && Number.isFinite(value)) {
-      const abs = Math.abs(value);
-      if (abs > maxAbs) maxAbs = abs;
-    }
-  }
-  return Array.from({ length: STRIP_BUCKETS }, (_, index): number | null => {
-    const offset = index - (STRIP_BUCKETS - tail.length);
-    if (offset < 0) return null;
-    const raw = tail[offset];
-    if (raw === undefined || raw === null || !Number.isFinite(raw)) return null;
-    if (maxAbs <= 0) return 0;
-    return clampUnit(raw / maxAbs);
+const KST_OFFSET_SECONDS = 9 * 3600;
+const SESSION_OPEN_SECONDS = [8 * 3600, 9 * 3600] as const;
+
+function startsAtSessionOpen(t: UnixSeconds): boolean {
+  const secondOfDay = (t + KST_OFFSET_SECONDS) % 86_400;
+  return SESSION_OPEN_SECONDS.some((open) => secondOfDay >= open && secondOfDay < open + 60);
+}
+
+function includesUnknownOpening(points: readonly { readonly t: UnixSeconds }[], recent: readonly TimedValue[]): boolean {
+  const latest = points.at(-1);
+  const earliest = recent[0];
+  if (latest === undefined || earliest === undefined) return false;
+  const day = kstDateOf(latest.t);
+  const firstOfDay = points.find((point) => kstDateOf(point.t) === day);
+  return firstOfDay !== undefined && firstOfDay.t === earliest.t && !startsAtSessionOpen(firstOfDay.t);
+}
+
+function summedAxis(
+  key: FlowAxisKey,
+  label: string,
+  deltas: readonly TimedValue[],
+  reason: string,
+  format: (total: number) => FlowCell,
+  cumulativePoints: readonly { readonly t: UnixSeconds }[] = [],
+): FlowAxis {
+  return axisOf(key, label, (minutes) => {
+    const recent = recentOf(deltas, minutes);
+    return recent.length === 0 || includesUnknownOpening(cumulativePoints, recent)
+      ? { kind: "missing", reason }
+      : format(recent.reduce((sum, point) => sum + point.value, 0));
   });
 }
 
-function buildTimeWindowedSeries(deltas: readonly TimedValue[], period: Period): FlowWindowResult | null {
-  if (deltas.length === 0) return null;
-  if (!isIntraday(period)) {
-    const tail = deltas.slice(-STRIP_BUCKETS).map((pt) => pt.value);
-    return { values: tail, strip: normalizeSeriesStrip(tail), spanLabel: formatWindowSpan(tail.length, period) };
-  }
-  const stepSec = periodStepSeconds(period);
-  const latest = deltas.at(-1)!;
-  const latestDay = kstDateOf(latest.t);
-  let firstDayT = latest.t;
-  const buckets = new Array<number>(STRIP_BUCKETS).fill(0);
-  const windowValues: number[] = [];
-
-  for (const pt of deltas) {
-    if (kstDateOf(pt.t) !== latestDay) continue;
-    if (pt.t < firstDayT) firstDayT = pt.t;
-    const age = Math.floor((latest.t - pt.t) / stepSec);
-    if (age < 0 || age >= STRIP_BUCKETS) continue;
-    const slot = STRIP_BUCKETS - 1 - age;
-    buckets[slot] = (buckets[slot] ?? 0) + pt.value;
-    windowValues.push(pt.value);
-  }
-
-  const firstDayAge = Math.max(0, Math.floor((latest.t - firstDayT) / stepSec));
-  const firstActiveSlot = Math.max(0, STRIP_BUCKETS - 1 - firstDayAge);
-  const rawStrip: (number | null)[] = buckets.map((val, idx) => (idx < firstActiveSlot ? null : val));
-  const spanCount = STRIP_BUCKETS - firstActiveSlot;
-
-  return {
-    values: windowValues,
-    strip: normalizeSeriesStrip(rawStrip),
-    spanLabel: formatWindowSpan(spanCount, period),
-  };
+function readyPoints<P extends { readonly t: UnixSeconds }>(
+  page: { readonly state: string; readonly points: readonly P[] } | null | undefined,
+): readonly P[] {
+  return page && page.state === "ready" ? dedupeSortedByTime(page.points) : [];
 }
 
-interface AxisMeta {
-  readonly key: ConsensusAxisKey;
-  readonly label: string;
-  readonly shortLabel: string;
-  readonly colorVar: string;
-  readonly cost: SpoofingCost;
+function whaleAxis(page: TickCvdPage | null | undefined): FlowAxis {
+  const deltas = diffCumulative(readyPoints(page).map((point) => ({ t: point.t, value: point.whaleNetMillionWon })));
+  return summedAxis("whale", "고래 체결", deltas, "체결 자료 없음", signedEok);
 }
 
-function summarizeFlowWindow(
-  meta: AxisMeta,
-  window: FlowWindowResult,
-  options: {
-    readonly displayValue: (total: number) => number;
-    readonly formatValue: (total: number) => string;
-    readonly flatAction: string;
-    readonly evidencePrefix: (spanLabel: string) => string;
-    readonly evidenceSuffix?: string;
-  },
-): FlowAxisAvailable {
-  const total = window.values.reduce((sum, item) => sum + item, 0);
-  const absSum = window.values.reduce((sum, item) => sum + Math.abs(item), 0);
-  const display = options.displayValue(total);
-  const dir: PhoneDirection = display > 0 ? "up" : display < 0 ? "down" : "flat";
-  const normalized = dir === "flat" ? 0 : absSum > 0 ? clampUnit(total / absSum) : 0;
-  const action = dir === "up" ? "순매수" : dir === "down" ? "순매도" : options.flatAction;
-  const valueText = options.formatValue(total);
-  const suffix = options.evidenceSuffix ?? "";
-  return {
-    ...meta,
-    kind: "available",
-    direction: dir,
-    strength: Math.abs(normalized),
-    normalizedValue: normalized,
-    valueText,
-    evidence: `${options.evidencePrefix(window.spanLabel)} ${action} ${valueText}${suffix}`,
-    strip: window.strip,
-  };
+function programAxis(page: ProgramSeriesPage | null | undefined): FlowAxis {
+  const points = readyPoints(page);
+  const deltas = diffCumulative(points.map((point) => ({ t: point.t, value: point.netBuyAmountMillionWon })));
+  return summedAxis("program", "프로그램", deltas, "프로그램 자료 없음", signedEok, points);
 }
 
-function buildWhaleAxis(page: TickCvdPage | null | undefined): FlowAxisState {
-  const meta: AxisMeta = {
-    key: CONSENSUS_AXIS_META.whale.key,
-    label: "고래 체결",
-    shortLabel: CONSENSUS_AXIS_META.whale.shortLabel,
-    colorVar: CONSENSUS_AXIS_META.whale.colorVar,
-    cost: CONSENSUS_AXIS_META.whale.cost,
-  };
-  if (!page || page.state !== "ready" || page.points.length === 0) {
-    return { ...meta, kind: "missing", reason: "체결 자료 없음", strip: EMPTY_STRIP };
-  }
-  const sorted = dedupeSortedByTime(page.points);
-  const deltas = diffIntradayCumulative(
-    sorted.map((point) => ({ t: point.t, value: point.whaleNetMillionWon })),
-    isIntraday(page.period),
-  );
-  const window = buildTimeWindowedSeries(deltas, page.period);
-  if (window === null) {
-    return { ...meta, kind: "missing", reason: "체결 자료 없음", strip: EMPTY_STRIP };
-  }
-  return summarizeFlowWindow(meta, window, {
-    displayValue: roundedDisplayEok,
-    formatValue: formatSignedEokFromMillion,
-    flatAction: "균형",
-    evidencePrefix: (span) => `최근 ${span}`,
+function brokerAxis(page: ForeignBrokerSeriesPage | null | undefined): FlowAxis {
+  const points = readyPoints(page);
+  const diffed = diffForeignBrokerPoints(points, "auto");
+  const segmentStart = Math.max(0, diffed.findLastIndex((point) => point.sourceSwitched));
+  const deltas = diffed.slice(segmentStart).map((point) => ({ t: point.t, value: point.deltaQty }));
+  return summedAxis("broker", "외국계 창구", deltas, "창구 자료 없음", signedShares, points);
+}
+
+function pressureAxis(page: TapeVelocityPage | null | undefined): FlowAxis {
+  const points = readyPoints(page).filter((point) => Number.isFinite(point.buyRatioPct));
+  return axisOf("pressure", "체결 압력", (minutes) => {
+    const recent = recentOf(points, minutes);
+    if (recent.length === 0) return { kind: "missing", reason: "체결 압력 자료 없음" };
+    const average = recent.reduce((sum, point) => sum + point.buyRatioPct, 0) / recent.length;
+    return { kind: "value", text: `${Math.round(average)}%`, direction: null };
   });
 }
 
-function buildProgramAxis(page: ProgramSeriesPage | null | undefined): FlowAxisState {
-  const meta: AxisMeta = {
-    key: CONSENSUS_AXIS_META.program.key,
-    label: CONSENSUS_AXIS_META.program.label,
-    shortLabel: CONSENSUS_AXIS_META.program.shortLabel,
-    colorVar: CONSENSUS_AXIS_META.program.colorVar,
-    cost: CONSENSUS_AXIS_META.program.cost,
-  };
-  if (!page || page.state !== "ready" || page.points.length === 0) {
-    return { ...meta, kind: "missing", reason: "프로그램 자료 없음", strip: EMPTY_STRIP };
-  }
-  const sorted = dedupeSortedByTime(page.points);
-  const deltas = diffIntradayCumulative(
-    sorted.map((point) => ({ t: point.t, value: point.netBuyAmountMillionWon })),
-    isIntraday(page.period),
-  );
-  const window = buildTimeWindowedSeries(deltas, page.period);
-  if (window === null) {
-    return { ...meta, kind: "missing", reason: "프로그램 자료 없음", strip: EMPTY_STRIP };
-  }
-  const latestShare = sorted.at(-1)?.programSharePct ?? null;
-  const sharePart = latestShare !== null && Number.isFinite(latestShare) ? ` · 비중 ${latestShare.toFixed(1)}%` : "";
-  return summarizeFlowWindow(meta, window, {
-    displayValue: roundedDisplayEok,
-    formatValue: formatSignedEokFromMillion,
-    flatAction: "균형",
-    evidencePrefix: (span) => `최근 ${span}`,
-    evidenceSuffix: sharePart,
-  });
-}
-
-function buildBrokerAxis(page: ForeignBrokerSeriesPage | null | undefined): FlowAxisState {
-  const meta: AxisMeta = {
-    key: CONSENSUS_AXIS_META.broker.key,
-    label: CONSENSUS_AXIS_META.broker.label,
-    shortLabel: CONSENSUS_AXIS_META.broker.shortLabel,
-    colorVar: CONSENSUS_AXIS_META.broker.colorVar,
-    cost: CONSENSUS_AXIS_META.broker.cost,
-  };
-  if (!page || page.state !== "ready" || page.points.length === 0) {
-    return { ...meta, kind: "missing", reason: "창구 자료 없음", strip: EMPTY_STRIP };
-  }
-  const sorted = dedupeSortedByTime(page.points);
-  const diffed = diffForeignBrokerPoints(sorted, "auto");
-  let segmentStart = 0;
-  for (let i = 0; i < diffed.length; i++) {
-    if (diffed[i]!.sourceSwitched) segmentStart = i;
-  }
-  const deltas = diffed.slice(segmentStart).map((pt) => ({ t: pt.t, value: pt.deltaQty }));
-  const window = buildTimeWindowedSeries(deltas, page.period);
-  if (window === null) {
-    return { ...meta, kind: "missing", reason: "창구 자료 없음", strip: EMPTY_STRIP };
-  }
-  return summarizeFlowWindow(meta, window, {
-    displayValue: (total) => (Number.isFinite(total) ? Math.round(total) : 0),
-    formatValue: formatSignedShares,
-    flatAction: "보합",
-    evidencePrefix: (span) => `상위 창구 ${span}`,
-  });
-}
-
-function buildEtfAxis(data: EtfStockHolders | null | undefined): FlowAxisState {
-  const meta = {
-    key: CONSENSUS_AXIS_META.etf.key,
-    label: "ETF 매집",
-    shortLabel: CONSENSUS_AXIS_META.etf.shortLabel,
-    colorVar: CONSENSUS_AXIS_META.etf.colorVar,
-    cost: CONSENSUS_AXIS_META.etf.cost,
-  };
-  if (!data || data.holders.length === 0) {
-    return { ...meta, kind: "missing", reason: "편입 ETF 자료 없음", strip: EMPTY_STRIP };
-  }
-  let inflowCount = 0;
-  let outflowCount = 0;
-  let weightedFlowWon = 0;
-  let absWeightedWon = 0;
-  for (const holder of data.holders) {
+export function etfInflowText(data: EtfStockHolders | null | undefined): string | null {
+  const flows = (data?.holders ?? []).flatMap((holder) => {
     const flow = holder.fund.netFlow5dWon;
-    if (flow === null || !Number.isFinite(flow)) continue;
-    const safeWeightBps = Number.isFinite(holder.weightBps) ? Math.max(1, holder.weightBps) : 1;
-    const weight = safeWeightBps / 10_000;
-    weightedFlowWon += flow * weight;
-    absWeightedWon += Math.abs(flow * weight);
-    if (flow > 0) inflowCount += 1;
-    else if (flow < 0) outflowCount += 1;
-  }
-  const totalMeasured = inflowCount + outflowCount;
-  if (totalMeasured === 0) {
-    return { ...meta, kind: "missing", reason: "ETF 유출입 자료 없음", strip: EMPTY_STRIP };
-  }
-  const normalized = absWeightedWon > 0 ? clampUnit(weightedFlowWon / absWeightedWon) : 0;
-  const dir = directionFromSigned(normalized, 0.05);
-  const dailyStrip = Array.from({ length: STRIP_BUCKETS }, () => normalized);
-  return {
-    ...meta,
-    kind: "available",
-    direction: dir,
-    strength: Math.abs(normalized),
-    normalizedValue: normalized,
-    valueText: `${inflowCount}/${data.holders.length} 유입`,
-    evidence: `편입 ETF ${data.holders.length}개 중 ${inflowCount}개 유입 · 일 단위`,
-    strip: dailyStrip,
-  };
+    return flow === null || !Number.isFinite(flow) ? [] : [flow];
+  });
+  if (!data || !flows.some((flow) => flow !== 0)) return null;
+  return `${flows.filter((flow) => flow > 0).length} / ${data.holders.length} 유입`;
 }
 
-function buildPressureAxis(page: TapeVelocityPage | null | undefined): FlowAxisState {
-  const meta = {
-    key: CONSENSUS_AXIS_META.pressure.key,
-    label: CONSENSUS_AXIS_META.pressure.label,
-    shortLabel: CONSENSUS_AXIS_META.pressure.shortLabel,
-    colorVar: CONSENSUS_AXIS_META.pressure.colorVar,
-    cost: CONSENSUS_AXIS_META.pressure.cost,
-  };
-  if (!page || page.state !== "ready" || page.points.length === 0) {
-    return { ...meta, kind: "missing", reason: "체결 압력 자료 없음", strip: EMPTY_STRIP };
-  }
-  const sorted = dedupeSortedByTime(page.points).filter((point) => Number.isFinite(point.buyRatioPct));
-  if (sorted.length === 0) {
-    return { ...meta, kind: "missing", reason: "체결 압력 자료 없음", strip: EMPTY_STRIP };
-  }
-  const intraday = isIntraday(page.period);
-  let recent = sorted.slice(-STRIP_BUCKETS);
-  let stripInput: readonly (number | null)[];
-  if (intraday) {
-    const stepSec = periodStepSeconds(page.period);
-    const latest = sorted.at(-1)!;
-    const latestDay = kstDateOf(latest.t);
-    let firstDayT = latest.t;
-    const bucketSums = new Array<number>(STRIP_BUCKETS).fill(0);
-    const bucketCounts = new Array<number>(STRIP_BUCKETS).fill(0);
-    const inWindow: typeof sorted = [];
-    for (const pt of sorted) {
-      if (kstDateOf(pt.t) !== latestDay) continue;
-      if (pt.t < firstDayT) firstDayT = pt.t;
-      const age = Math.floor((latest.t - pt.t) / stepSec);
-      if (age < 0 || age >= STRIP_BUCKETS) continue;
-      const slot = STRIP_BUCKETS - 1 - age;
-      bucketSums[slot] = (bucketSums[slot] ?? 0) + (pt.buyRatioPct - 50) / 50;
-      bucketCounts[slot] = (bucketCounts[slot] ?? 0) + 1;
-      inWindow.push(pt);
-    }
-    recent = inWindow;
-    const firstDayAge = Math.max(0, Math.floor((latest.t - firstDayT) / stepSec));
-    const firstActiveSlot = Math.max(0, STRIP_BUCKETS - 1 - firstDayAge);
-    stripInput = bucketSums.map((sum, idx) =>
-      idx < firstActiveSlot ? null : bucketCounts[idx]! > 0 ? sum / bucketCounts[idx]! : 0,
-    );
-  } else {
-    stripInput = recent.map((point) => (point.buyRatioPct - 50) / 50);
-  }
-  const avgBuyRatio = recent.reduce((sum, point) => sum + point.buyRatioPct, 0) / recent.length;
-  const displayPct = Math.round(avgBuyRatio);
-  const displayDelta = displayPct - 50;
-  const dir: PhoneDirection = displayDelta > 0 ? "up" : displayDelta < 0 ? "down" : "flat";
-  const normalized = dir === "flat" ? 0 : clampUnit((avgBuyRatio - 50) / 50);
-  const latestStrength = recent.at(-1)?.strength;
-  const strengthText =
-    latestStrength !== undefined && Number.isFinite(latestStrength)
-      ? ` · 체결강도 ${latestStrength.toFixed(0)}`
-      : "";
-  return {
-    ...meta,
-    kind: "available",
-    direction: dir,
-    strength: Math.abs(normalized),
-    normalizedValue: normalized,
-    valueText: `${displayPct}%`,
-    evidence: `매수 비중 ${displayPct}%${strengthText}`,
-    strip: normalizeSeriesStrip(stripInput),
-  };
-}
-
-export function buildStockFlowModel(input: StockFlowInput): StockFlowModel {
-  const axes: readonly FlowAxisState[] = [
-    buildWhaleAxis(input.tickCvd),
-    buildProgramAxis(input.program),
-    buildBrokerAxis(input.foreignBroker),
-    buildEtfAxis(input.etf),
-    buildPressureAxis(input.tapeVelocity),
+export function buildStockFlowModel(input: StockFlowInput): readonly FlowAxis[] {
+  return [
+    whaleAxis(input.tickCvd),
+    programAxis(input.program),
+    brokerAxis(input.foreignBroker),
+    pressureAxis(input.tapeVelocity),
   ];
-
-  let availableCount = 0;
-  let buyCount = 0;
-  let sellCount = 0;
-  const consensusAxes: ConsensusAxisPoint[] = [];
-
-  for (const axis of axes) {
-    if (axis.kind === "available") {
-      availableCount += 1;
-      if (axis.direction === "up") buyCount += 1;
-      else if (axis.direction === "down") sellCount += 1;
-      consensusAxes.push({
-        key: axis.key,
-        label: axis.label,
-        direction: axis.direction,
-        strength: axis.strength,
-      });
-    } else {
-      consensusAxes.push({
-        key: axis.key,
-        label: axis.label,
-        direction: "flat",
-        strength: 0,
-      });
-    }
-  }
-
-  return {
-    axes,
-    availableCount,
-    totalCount: 5,
-    buyCount,
-    sellCount,
-    consensusAxes,
-  };
 }

@@ -1,62 +1,99 @@
 import { useMemo, useState } from "react";
 import type { Market } from "../../api/generated/Market";
 import { useMarketFlow } from "../../session/marketOverview";
-import { signedEok, toneOf } from "../market-page/marketFormat";
 import {
-  DirectionBar,
   EmptyState,
   ErrorState,
+  PhoneTable,
+  type PhoneTableSort,
   Segmented,
   type SegmentedOption,
   Skeleton,
 } from "../phone-ui";
 import { useOverviewOn } from "../status/marketFeed";
-import { TableHead } from "../ui/ColHead";
-import { buildMarketRecentDays, buildMarketTodayActorBars } from "./investorBrokerModel";
+import { sortByValue } from "../../lib/sortByValue";
+import { FlowValue } from "./FlowValue";
+import {
+  buildMarketActorRows,
+  buildMarketRecentDays,
+  type MarketActorRow,
+  type MarketRecentInvestorRow,
+} from "./investorBrokerModel";
 
 const MARKET_OPTIONS: readonly SegmentedOption<Market>[] = [
   { value: "kospi", label: "코스피" },
   { value: "kosdaq", label: "코스닥" },
 ];
 
+const VALUE_COLUMN_WIDTH = 82;
+
+type ActorColumnKey = "name" | "kospi" | "kosdaq" | "sum";
+
+const ACTOR_SORT_VALUE: Readonly<Record<ActorColumnKey, (row: MarketActorRow) => number | string | null>> = {
+  name: (row) => row.label,
+  kospi: (row) => row.kospiEok,
+  kosdaq: (row) => row.kosdaqEok,
+  sum: (row) => row.sumEok,
+};
+
+function sortActorRows(rows: readonly MarketActorRow[], sort: PhoneTableSort<ActorColumnKey> | null): readonly MarketActorRow[] {
+  if (sort === null) return rows;
+  const sorted = (group: readonly MarketActorRow[]) => sortByValue(group, sort.direction, ACTOR_SORT_VALUE[sort.key]);
+  const details = rows.filter((row) => row.partOfInstitution);
+  return sorted(rows.filter((row) => !row.partOfInstitution)).flatMap((row) =>
+    row.subject === "institution" ? [row, ...sorted(details)] : [row],
+  );
+}
+
+interface RecentRow extends Omit<MarketRecentInvestorRow, "date" | "dateLabel"> {
+  readonly key: string;
+  readonly label: string;
+  readonly total: boolean;
+}
+
+function withRecentTotal(rows: readonly MarketRecentInvestorRow[]): readonly RecentRow[] {
+  const days = rows.map((row): RecentRow => ({ ...row, key: row.date, label: row.dateLabel, total: false }));
+  if (days.length < 2) return days;
+  const sumOf = (pick: (row: RecentRow) => number) => days.reduce((total, row) => total + pick(row), 0);
+  return [
+    ...days,
+    {
+      key: "total",
+      label: `${days.length}일 합계`,
+      total: true,
+      foreignEok: sumOf((row) => row.foreignEok),
+      institutionEok: sumOf((row) => row.institutionEok),
+      individualEok: sumOf((row) => row.individualEok),
+    },
+  ];
+}
+
 export interface InvestorsSectionProps {
   readonly live: boolean;
 }
 
 export function InvestorsSection({ live }: InvestorsSectionProps) {
-  const [market, setMarket] = useState<Market>("kospi");
+  const [recentMarket, setRecentMarket] = useState<Market>("kospi");
+  const [sort, setSort] = useState<PhoneTableSort<ActorColumnKey> | null>(null);
   const flowOn = useOverviewOn("flow");
-  const marketFlow = useMarketFlow(market, "5", { enabled: live && flowOn });
+  const kospiFlow = useMarketFlow("kospi", "5", { enabled: live && flowOn });
+  const kosdaqFlow = useMarketFlow("kosdaq", "5", { enabled: live && flowOn });
+  const recentFlow = recentMarket === "kospi" ? kospiFlow : kosdaqFlow;
 
-  const todayModel = useMemo(
-    () => buildMarketTodayActorBars(marketFlow.data),
-    [marketFlow.data],
+  const actorRows = useMemo(
+    () => buildMarketActorRows(kospiFlow.data, kosdaqFlow.data),
+    [kospiFlow.data, kosdaqFlow.data],
   );
-  const recentRows = useMemo(
-    () => buildMarketRecentDays(marketFlow.data, 5),
-    [marketFlow.data],
-  );
+  const shownActorRows = useMemo(() => sortActorRows(actorRows, sort), [actorRows, sort]);
+  const recentRows = useMemo(() => withRecentTotal(buildMarketRecentDays(recentFlow.data, 5)), [recentFlow.data]);
 
-  const todayMaxAbs = useMemo(
-    () => Math.max(1, ...todayModel.bars.map((item) => Math.abs(item.eok))),
-    [todayModel.bars],
-  );
-
-  const isPending = flowOn && marketFlow.isPending && todayModel.bars.length === 0;
-  const isError = flowOn && marketFlow.isError && todayModel.bars.length === 0;
+  const isPending = flowOn && (kospiFlow.isPending || kosdaqFlow.isPending) && actorRows.length === 0;
+  const isError = flowOn && (kospiFlow.isError || kosdaqFlow.isError) && actorRows.length === 0;
+  const recentPending = flowOn && recentFlow.isPending && recentRows.length === 0;
+  const recentError = flowOn && recentFlow.isError && recentRows.length === 0;
 
   return (
     <div className="phone-flow-scroll" data-testid="flow-investors-section">
-      <div className="phone-flow-market-switch">
-        <Segmented<Market>
-          label="투자자 시장 선택"
-          size="sm"
-          options={MARKET_OPTIONS}
-          value={market}
-          onChange={setMarket}
-        />
-      </div>
-
       <section
         className="phone-flow-card"
         aria-label="투자자별 순매수"
@@ -76,27 +113,31 @@ export function InvestorsSection({ live }: InvestorsSectionProps) {
         ) : isError ? (
           <ErrorState
             message="투자자별 순매수를 불러오지 못했습니다"
-            retry={() => void marketFlow.refetch()}
+            retry={() => {
+              void kospiFlow.refetch();
+              void kosdaqFlow.refetch();
+            }}
           />
-        ) : todayModel.bars.length === 0 ? (
+        ) : actorRows.length === 0 ? (
           <EmptyState kind="none" title="투자자별 순매수 자료가 없습니다" />
         ) : (
-          <ul className="phone-flow-bar-list">
-            {todayModel.bars.map((item) => (
-              <li key={item.subject} className="phone-flow-actor-row" data-subject={item.subject}>
-                <span className="phone-flow-actor-label">{item.label}</span>
-                <DirectionBar
-                  value={item.eok}
-                  maxAbs={todayMaxAbs}
-                  width="100%"
-                  label={`${item.label} 순매수 ${signedEok(Math.round(item.eok))}`}
-                />
-                <span className="phone-flow-bar-val num" data-tone={item.direction}>
-                  {signedEok(Math.round(item.eok))}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <PhoneTable<MarketActorRow, ActorColumnKey>
+            flow
+            density="compact"
+            ariaLabel="투자자별 순매수 표"
+            rows={shownActorRows}
+            getRowKey={(row) => row.subject}
+            rowKind={(row) => (row.partOfInstitution ? "child" : undefined)}
+            rowData={(row) => ({ "data-subject": row.subject })}
+            sort={sort}
+            onSortChange={setSort}
+            columns={[
+              { key: "name", label: "투자자", sortable: true, defaultSort: "asc", render: (row) => row.label },
+              { key: "kospi", label: "코스피 억", numeric: true, sortable: true, width: VALUE_COLUMN_WIDTH, render: (row) => <FlowValue value={row.kospiEok} /> },
+              { key: "kosdaq", label: "코스닥 억", numeric: true, sortable: true, width: VALUE_COLUMN_WIDTH, render: (row) => <FlowValue value={row.kosdaqEok} /> },
+              { key: "sum", label: "합계 억", numeric: true, sortable: true, width: VALUE_COLUMN_WIDTH, render: (row) => <FlowValue value={row.sumEok} /> },
+            ]}
+          />
         )}
       </section>
 
@@ -110,55 +151,39 @@ export function InvestorsSection({ live }: InvestorsSectionProps) {
             <span>최근 5일</span>
             <span className="phone-flow-sub">억 원</span>
           </h2>
+          <Segmented<Market>
+            label="최근 5일 시장 선택"
+            size="sm"
+            options={MARKET_OPTIONS}
+            value={recentMarket}
+            onChange={setRecentMarket}
+          />
         </div>
 
         {!flowOn ? (
           <EmptyState kind="none" title="현재 연결에서는 최근 5일 집계를 볼 수 없습니다" />
-        ) : isPending ? (
+        ) : recentPending ? (
           <Skeleton shape="row" rows={4} label="최근 5일 순매수를 불러오는 중입니다" />
-        ) : isError ? (
-          <ErrorState
-            message="최근 5일 순매수를 불러오지 못했습니다"
-            retry={() => void marketFlow.refetch()}
-          />
+        ) : recentError ? (
+          <ErrorState message="최근 5일 순매수를 불러오지 못했습니다" retry={() => void recentFlow.refetch()} />
         ) : recentRows.length === 0 ? (
           <EmptyState kind="none" title="최근 5일 투자자 자료가 없습니다" />
         ) : (
-          <table className="phone-flow-recent-table num" aria-label="최근 5일 시장 투자자 순매수">
-            <TableHead data-surface="phone">
-              <tr>
-                <th scope="col" className="text-left">날짜</th>
-                <th scope="col" className="text-right">외국인</th>
-                <th scope="col" className="text-right">기관</th>
-                <th scope="col" className="text-right">개인</th>
-              </tr>
-            </TableHead>
-            <tbody>
-              {recentRows.map((row) => (
-                <tr key={row.date} data-day={row.date}>
-                  <td className="text-left phone-flow-recent-date">{row.dateLabel}</td>
-                  <td
-                    className="text-right phone-flow-cell-val"
-                    data-tone={toneOf(row.foreignEok)}
-                  >
-                    {signedEok(Math.round(row.foreignEok))}
-                  </td>
-                  <td
-                    className="text-right phone-flow-cell-val"
-                    data-tone={toneOf(row.institutionEok)}
-                  >
-                    {signedEok(Math.round(row.institutionEok))}
-                  </td>
-                  <td
-                    className="text-right phone-flow-cell-val"
-                    data-tone={toneOf(row.individualEok)}
-                  >
-                    {signedEok(Math.round(row.individualEok))}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <PhoneTable<RecentRow>
+            flow
+            density="compact"
+            ariaLabel="최근 5일 시장 투자자 순매수"
+            rows={recentRows}
+            getRowKey={(row) => row.key}
+            rowKind={(row) => (row.total ? "total" : undefined)}
+            rowData={(row): Readonly<Record<`data-${string}`, string>> => (row.total ? {} : { "data-day": row.key })}
+            columns={[
+              { key: "date", label: "날짜", render: (row) => <span className="num">{row.label}</span> },
+              { key: "foreign", label: "외국인", numeric: true, width: VALUE_COLUMN_WIDTH, render: (row) => <FlowValue value={row.foreignEok} /> },
+              { key: "institution", label: "기관", numeric: true, width: VALUE_COLUMN_WIDTH, render: (row) => <FlowValue value={row.institutionEok} /> },
+              { key: "individual", label: "개인", numeric: true, width: VALUE_COLUMN_WIDTH, render: (row) => <FlowValue value={row.individualEok} /> },
+            ]}
+          />
         )}
       </section>
     </div>

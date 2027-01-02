@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
 import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
-import { TableHead } from "../ui/ColHead";
-import { JournalCandleChart } from "./JournalCandleChart";
+import { requestChartDate } from "../jump/requestedDate";
+import { useSendSymbol } from "../pages/sendSymbol";
+import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { JournalForensicsPanel } from "./JournalForensicsPanel";
 import {
-  autoTfForTrades,
   dayShortLabel,
   formatCompactWon,
   formatHoldDuration,
@@ -18,17 +18,16 @@ import {
   tradePnl,
   tradeRetPct,
 } from "./journalEngine";
-import { fillOfKey, keyedFills } from "./journalFills";
+import { PhoneJournalFills } from "./PhoneJournalFills";
 import { MAX_TAGS_ON_TRADE, useJournalTags } from "./journalTags";
 import {
-  JOURNAL_TFS,
+  STYLE_SHORT,
   type JournalFilters,
   type JournalNote,
   type JournalPeriod,
   type JournalPeriodType,
   type JournalQuickFilter,
   type JournalSort,
-  type JournalTf,
   type JournalTrade,
 } from "./journalTypes";
 import type { NoteSaveState } from "./usePublicJournalNotes";
@@ -299,15 +298,12 @@ export function PhoneJournalFilterSheet({
 export interface PhoneJournalTradeSheetProps {
   readonly trade: JournalTrade | null;
   readonly soldAlongside: number;
-  readonly today: string;
   readonly afterCost: boolean;
-  readonly tfOverride: JournalTf | null;
   readonly notes: Record<string, JournalNote>;
   readonly noteSaveStateOf?: (tradeId: string) => NoteSaveState;
   readonly forensicsItems: readonly ExecutionForensic[];
   readonly forensicsLoading: boolean;
   readonly onClose: () => void;
-  readonly onSetTf: (tf: JournalTf) => void;
   readonly onSaveMemo: (trade: JournalTrade, memo: string) => void;
   readonly onToggleTag: (trade: JournalTrade, tag: string) => void;
   readonly onFlushMemo?: () => void;
@@ -316,27 +312,17 @@ export interface PhoneJournalTradeSheetProps {
 export function PhoneJournalTradeSheet({
   trade,
   soldAlongside,
-  today,
   afterCost,
-  tfOverride,
   notes,
   noteSaveStateOf,
   forensicsItems,
   forensicsLoading,
   onClose,
-  onSetTf,
   onSaveMemo,
   onToggleTag,
   onFlushMemo,
 }: PhoneJournalTradeSheetProps) {
-  const [highlightKey, setHighlightKey] = useState<string | null>(null);
-
-  useEffect(() => {
-    setHighlightKey(null);
-  }, [trade?.id]);
-
   const { shownKeys, nameOf } = useJournalTags();
-  const chartTrades = useMemo(() => (trade ? [trade] : []), [trade]);
   const noteSaveState = trade === null ? undefined : noteSaveStateOf?.(trade.id);
 
   const handleClose = () => {
@@ -344,8 +330,14 @@ export function PhoneJournalTradeSheet({
     onClose();
   };
 
-  const fills = useMemo(() => keyedFills(chartTrades), [chartTrades]);
-  const highlightFill = fillOfKey(fills, highlightKey);
+  const sendSymbol = useSendSymbol();
+  const openChart = () => {
+    if (trade === null) return;
+    handleClose();
+    usePhoneShellStore.getState().setStockSection("chart");
+    requestChartDate({ symbol: trade.code, date: trade.exitDay });
+    sendSymbol({ code: trade.code, name: trade.name });
+  };
 
   const tradeForensics = useMemo(() => {
     if (trade === null || forensicsItems.length === 0) return [];
@@ -355,7 +347,6 @@ export function PhoneJournalTradeSheet({
     return forensicsItems.filter((item) => orderNos.has(item.orderNo));
   }, [trade, forensicsItems]);
 
-  const activeTf: JournalTf = trade !== null ? (tfOverride ?? autoTfForTrades([trade])) : "3";
   const note = trade !== null ? resolveNote(trade, notes) : null;
   const pnl = trade !== null ? tradePnl(trade, afterCost) : 0;
   const ret = trade !== null ? tradeRetPct(trade, afterCost) : 0;
@@ -389,54 +380,49 @@ export function PhoneJournalTradeSheet({
           </div>
           {soldAlongside > 0 && <p className="phone-jrn-hero-sub">{`함께 산 ${soldAlongside.toLocaleString("ko-KR")}주는 팔았습니다`}</p>}
 
-          <div className="phone-jrn-tf-row" role="group" aria-label="봉 주기">
-            {JOURNAL_TFS.map(({ tf, label }) => (
-              <button
-                key={tf}
-                type="button"
-                className="phone-jrn-opt-btn"
-                aria-pressed={activeTf === tf}
-                onClick={() => onSetTf(tf)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-
-          <div className="phone-jrn-chart-box">
-            <JournalCandleChart
-              trades={chartTrades}
-              tf={activeTf}
-              today={today}
-              afterCost={afterCost}
-              highlightFill={highlightFill}
-              resetTick={0}
-            />
-          </div>
-
-          <dl className="phone-jrn-detail-stats">
-            <div className="phone-jrn-detail-stat">
-              <dt>{trade.held === undefined ? "평단 → 청산" : "평단 → 지금"}</dt>
-              <dd>{`${formatWon(trade.avgBuy, false)} → ${formatWon(trade.avgSell, false)}원`}</dd>
+          <dl className="phone-jrn-kv">
+            <div>
+              <dt>평단</dt>
+              <dd>{formatWon(trade.avgBuy, false)}</dd>
+            </div>
+            <div>
+              <dt>{trade.held === undefined ? "판 값" : "지금 값"}</dt>
+              <dd>{formatWon(trade.avgSell, false)}</dd>
+            </div>
+            <div>
+              <dt>수량</dt>
+              <dd>{`${trade.qty.toLocaleString("ko-KR")}주`}</dd>
+            </div>
+            <div>
+              <dt>금액</dt>
+              <dd>{formatCompactWon(trade.buyAmt, false)}</dd>
             </div>
             {trade.held === undefined && (
-              <div className="phone-jrn-detail-stat">
+              <div>
                 <dt>보유</dt>
                 <dd>{formatHoldDuration(trade)}</dd>
               </div>
             )}
-            <div className="phone-jrn-detail-stat">
-              <dt>수량 · 금액</dt>
-              <dd>{`${trade.qty.toLocaleString("ko-KR")}주 · ${formatCompactWon(trade.buyAmt, false)}`}</dd>
+            <div>
+              <dt>진입</dt>
+              <dd>{STYLE_SHORT[trade.styleIdx]}</dd>
             </div>
             {trade.afterBuy !== null && (
-              <div className="phone-jrn-detail-stat">
-                <dt>산 뒤 5분 최저, 최고</dt>
-                <dd>
-                  <span className="phone-jrn-tone-dn">{formatPct(trade.afterBuy.low)}</span>
-                  {" / "}
-                  <span className="phone-jrn-tone-up">{formatPct(trade.afterBuy.high)}</span>
-                </dd>
+              <>
+                <div>
+                  <dt>5분 최저</dt>
+                  <dd className="phone-jrn-tone-dn">{formatPct(trade.afterBuy.low)}</dd>
+                </div>
+                <div>
+                  <dt>5분 최고</dt>
+                  <dd className="phone-jrn-tone-up">{formatPct(trade.afterBuy.high)}</dd>
+                </div>
+              </>
+            )}
+            {afterCost && trade.held === undefined && (
+              <div>
+                <dt>비용</dt>
+                <dd>{`${formatWon(trade.cost, false)}원`}</dd>
               </div>
             )}
           </dl>
@@ -445,52 +431,14 @@ export function PhoneJournalTradeSheet({
 
           <div className="phone-jrn-sheet-group">
             <span className="phone-jrn-sheet-label">
-              {`체결 내역 · 매수 ${trade.buys.length} · 매도 ${trade.sells.length}${
-                afterCost && trade.held === undefined ? ` · 비용 ${formatWon(trade.cost, false)}원` : ""
-              }`}
+              {`체결 내역 · 매수 ${trade.buys.length} · 매도 ${trade.sells.length}`}
             </span>
-            <div className="phone-jrn-fills-wrap">
-              <table className="phone-jrn-fills-table">
-                <TableHead data-surface="phone">
-                  <tr>
-                    <th>구분</th>
-                    <th>시각</th>
-                    <th>수량</th>
-                    <th>단가</th>
-                    <th>금액</th>
-                  </tr>
-                </TableHead>
-                <tbody>
-                  {fills.map(({ key, fill, seq, multi }) => (
-                    <tr
-                      key={`${fill.side}-${fill.orderNo}-${seq}`}
-                      tabIndex={0}
-                      aria-selected={highlightKey === key}
-                      onClick={() => setHighlightKey((prev) => (prev === key ? null : key))}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          setHighlightKey((prev) => (prev === key ? null : key));
-                        }
-                      }}
-                    >
-                      <td>
-                        <span className={fill.side === "sell" ? "phone-jrn-tone-dn" : "phone-jrn-tone-up"}>
-                          {`${fill.side === "sell" ? "▼ 매도" : "▲ 매수"}${multi ? seq : ""}`}
-                        </span>
-                      </td>
-                      <td>
-                        {fill.day !== trade.exitDay ? `${dayShortLabel(fill.day)} ${fill.timeLabel}` : fill.timeLabel}
-                      </td>
-                      <td>{fill.qty.toLocaleString("ko-KR")}</td>
-                      <td>{formatWon(fill.price, false)}</td>
-                      <td>{formatWon(fill.price * fill.qty, false)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <PhoneJournalFills trade={trade} />
           </div>
+
+          <button type="button" className="phone-jrn-chart-btn" onClick={openChart}>
+            차트에서 보기
+          </button>
 
           <div className="phone-jrn-sheet-group">
             <div className="phone-jrn-trade-meta">

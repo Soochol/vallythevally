@@ -21,8 +21,9 @@ export function WatchReasonTag({ code, enabled }: { readonly code: SymbolCode; r
   if (!rose && !fell) return null;
   const direction: MoveReasonDirection = rose ? "up" : "down";
   return (
-    <span className="phone-watch-reason" data-direction={direction}>
-      {MOVE_REASON_NAME}
+    <span className="phone-watch-reason" data-direction={direction} title={MOVE_REASON_NAME}>
+      <span aria-hidden="true">왜?</span>
+      <span className="sr-only">{MOVE_REASON_NAME}</span>
     </span>
   );
 }

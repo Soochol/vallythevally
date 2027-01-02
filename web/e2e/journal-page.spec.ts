@@ -647,7 +647,7 @@ test("저장된 봉 주기 값이 잘못되어도 기본 봉 주기로 안전하
 test.describe("휴대폰 매매 복기", () => {
   test.use(PHONE);
 
-  test("390×844에서 휴대폰 매매 복기와 거래 상세 시트 차트 높이가 400px 이하이고 터치 대상과 넘침 기준을 지킨다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  test("390×844에서 휴대폰 매매 복기와 거래 상세 시트가 터치 대상과 넘침 기준을 지킨다", async ({ page, context, scenario, kiwoom, gateway }) => {
     await setupDirectJournal(page, context, scenario, kiwoom, gateway, [
       {
         day: "2026-11-02",
@@ -659,7 +659,7 @@ test.describe("휴대폰 매매 복기", () => {
     ]);
     await expect(page.getByTestId("phone-journal-list-heading")).toHaveText("거래 1건");
     await expect(page.getByTestId("phone-journal-hero")).toBeVisible();
-    await expect(page.getByTestId("phone-journal-day-bars")).toBeVisible();
+    await expect(page.getByTestId("phone-journal-days")).toHaveCount(0);
     await expect(page.getByTestId("phone-view-row").getByRole("tab")).toHaveText(["거래", "분석"]);
 
     await expectTouchTargets(page);
@@ -669,14 +669,36 @@ test.describe("휴대폰 매매 복기", () => {
     const sheet = page.getByTestId("phone-journal-trade-sheet");
     await expect(sheet).toBeVisible();
 
-    const chartBox = sheet.locator(".phone-jrn-chart-box");
-    await chartBox.scrollIntoViewIfNeeded();
-    const box = (await chartBox.boundingBox())!;
-    expect(box.height).toBeLessThanOrEqual(400);
+    await sheet.getByRole("button", { name: "차트에서 보기" }).scrollIntoViewIfNeeded();
+    await expect(sheet.getByTestId("journal-candle-chart")).toHaveCount(0);
 
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
     await expectInputsReadable(page);
+  });
+
+  test("390×844에서 거래 상세의 차트에서 보기는 거래한 날의 차트를 연다", async ({ page, context, scenario, kiwoom, gateway }) => {
+    scenario.on((url) => url.pathname === "/api/bars", (request) => {
+      const url = new URL(request.url());
+      const day = 86_400;
+      const end = Number(url.searchParams.get("before") ?? Date.parse("2026-11-06T15:30:00+09:00") / 1000);
+      const bars = Array.from({ length: 200 }, (_, i) => ({ t: end - (200 - i) * day, o: 70_000, h: 73_000, l: 69_000, c: 71_000, v: 1_000 }));
+      return { body: { symbol: "005930", venue: url.searchParams.get("venue") ?? "krx", period: url.searchParams.get("period"), bars, current: null, nextBefore: bars[0]!.t, seq: null } };
+    });
+    await setupDirectJournal(page, context, scenario, kiwoom, gateway, [
+      {
+        day: "2026-11-02",
+        executions: [
+          { orderNo: "C1B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:15:00", venue: "krx" },
+          { orderNo: "C1S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 72_000, time: "10:10:00", venue: "krx" },
+        ],
+      },
+    ], new Date("2026-11-06T10:00:00+09:00"));
+
+    await page.getByTestId("phone-journal-trade-row").first().click();
+    await page.getByTestId("phone-journal-trade-sheet").getByRole("button", { name: "차트에서 보기" }).click();
+
+    await expect(page.locator("[data-jump-chip]")).toHaveAttribute("aria-label", /11.{0,3}0?2/);
   });
 
   test("390×844 /journal/analytics 기간별 표는 분석 탭에서 카드 목록과 고정 합계로 표시되고 탭으로 드릴다운된다", async ({ page, context, scenario, kiwoom, gateway }) => {
@@ -691,6 +713,7 @@ test.describe("휴대폰 매매 복기", () => {
     await periodSheet.getByRole("button", { name: "닫기", exact: true }).click();
     await expect(periodSheet).toHaveCount(0);
 
+    await page.getByRole("button", { name: "기간별 손익 자세히" }).click();
     await expect(page.locator(".jrn-psec-tbl")).toBeHidden();
     await expect(page.getByTestId("period-pnl-cards")).toBeVisible({ timeout: 30_000 });
 
@@ -770,6 +793,7 @@ for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LAN
         await expectNoHorizontalScroll(page);
         await expectInputsReadable(page);
       };
+      await page.getByRole("button", { name: "매매패턴 자세히" }).click();
       const section = page.getByTestId("journal-pattern-section");
       await section.scrollIntoViewIfNeeded();
       await expect(section.getByRole("heading", { level: 2 })).toHaveText("내 매매패턴 분석");
@@ -796,6 +820,7 @@ test.describe("직결 휴대폰 매매패턴을 받지 못했을 때", () => {
     );
     await setupDirectJournal(page, context, scenario, kiwoom, gateway);
     await phoneView(page, "분석").click();
+    await page.getByRole("button", { name: "매매패턴 자세히" }).click();
     await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
     await expect(page.getByTestId("journal-pattern-state")).toContainText("진입 자리를 불러오지 못했습니다");
 

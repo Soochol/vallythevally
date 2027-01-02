@@ -1,14 +1,10 @@
 import { describe, expect, it } from "vitest";
 import phoneCss from "../../styles/phone.css?raw";
 import {
-  buildSparklineGeometry,
-  computeDirectionBarSpan,
   computeHorizontalCandleGeometry,
   computeVirtualWindow,
   extractHorizontalCandle,
-  findMiniMapTileAt,
   formatStockRowTradeAmount,
-  layoutMiniMapTiles,
   matrixTintPercent,
   nextTableSort,
   normalizeConsensusAxes,
@@ -17,47 +13,7 @@ import {
   PHONE_VIRTUAL_OVERSCAN,
   resolveSwipeTabIndex,
   summarizeConsensusAxes,
-  tileIntensity,
 } from "./index";
-
-describe("Sparkline 기하 계산", () => {
-  it("전일 종가 점선 y좌표와 상승·하락·보합 방향을 계산한다", () => {
-    const up = buildSparklineGeometry([100, 102, 105], 50, 20, 100);
-    expect(up.direction).toBe("up");
-    expect(up.baselineY).toBeCloseTo(18, 1);
-    expect(up.linePoints.split(" ")).toHaveLength(3);
-    expect(up.areaPoints.startsWith("0,20 ")).toBe(true);
-
-    const down = buildSparklineGeometry([100, 96, 92], 50, 20, 100);
-    expect(down.direction).toBe("down");
-    expect(down.baselineY).toBeCloseTo(2, 1);
-
-    const flat = buildSparklineGeometry([100, 100], 50, 20, 100);
-    expect(flat.direction).toBe("flat");
-    expect(flat.baselineY).toBeCloseTo(10, 1);
-  });
-
-  it("빈 배열과 1점 배열을 안전하게 다룬다", () => {
-    expect(buildSparklineGeometry([], 50, 20, 100)).toEqual({
-      linePoints: "",
-      areaPoints: "",
-      baselineY: null,
-      direction: "flat",
-    });
-    const single = buildSparklineGeometry([100], 50, 20);
-    expect(single.linePoints).toBe("0.0,10.0 50.0,10.0");
-    expect(single.baselineY).toBeNull();
-  });
-});
-
-describe("방향 막대 계산", () => {
-  it("0을 중심으로 양수는 오른쪽, 음수는 왼쪽, 0은 폭 0으로 계산한다", () => {
-    expect(computeDirectionBarSpan(50, 100)).toEqual({ direction: "up", leftPct: 50, widthPct: 25 });
-    expect(computeDirectionBarSpan(-50, 100)).toEqual({ direction: "down", leftPct: 25, widthPct: 25 });
-    expect(computeDirectionBarSpan(200, 100)).toEqual({ direction: "up", leftPct: 50, widthPct: 50 });
-    expect(computeDirectionBarSpan(0, 100)).toEqual({ direction: "flat", leftPct: 50, widthPct: 0 });
-  });
-});
 
 describe("합의 5점 정규화", () => {
   it("빠진 축은 중립으로 채워 항상 5축 순서를 유지한다", () => {
@@ -69,27 +25,6 @@ describe("합의 5점 정규화", () => {
     expect(normalized[0]!.strength).toBe(1);
     expect(normalized[2]!.direction).toBe("flat");
     expect(summarizeConsensusAxes(normalized)).toContain("매수 1 · 매도 1");
-  });
-});
-
-describe("미니 지도 배치", () => {
-  it("strip은 비중대로 가로 폭을 나누고 grid는 2~3줄로 겹침 없이 채운다", () => {
-    const tiles = [
-      { id: "a", label: "반도체", weight: 50, changeRate: 2.5 },
-      { id: "b", label: "조선", weight: 30, changeRate: -1.4 },
-      { id: "c", label: "자동차", weight: 20, changeRate: 0.4 },
-      { id: "d", label: "바이오", weight: 15, changeRate: -3.2 },
-    ];
-    const strip = layoutMiniMapTiles(tiles, 200, 22, "strip", 2);
-    expect(strip).toHaveLength(4);
-    expect(strip[0]!.w).toBeGreaterThan(strip[3]!.w);
-    expect(strip[3]!.x + strip[3]!.w).toBeCloseTo(200, 4);
-
-    const grid = layoutMiniMapTiles(tiles, 360, 108, "grid", 2);
-    expect(grid).toHaveLength(4);
-    const hit = findMiniMapTileAt(grid, grid[0]!.x + 4, grid[0]!.y + 4);
-    expect(hit?.id).toBe(grid[0]!.tile.id);
-    expect(tileIntensity(5, 5)).toBeGreaterThan(tileIntensity(0.5, 5));
   });
 });
 

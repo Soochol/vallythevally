@@ -120,6 +120,7 @@ input.ops-form-field { min-height: var(--ctl-l); }
 .ops-form-label[data-top] { align-self: start; min-height: var(--ctl-l); }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+  html:root .ops-filter .ui-seg > button { flex: none; padding-inline: var(--s4); white-space: nowrap; }
   .ops-split .ops-row[aria-current=true], .ops-split .ops-requests .rq-row[data-selected="true"] { background: transparent; }
   .ops-form { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
   .ops-form-choice { grid-column: 1; grid-template-columns: minmax(0, 1fr); justify-items: start; margin-bottom: var(--s2); }

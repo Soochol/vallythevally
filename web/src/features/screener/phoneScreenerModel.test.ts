@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
 import type { Screen } from "../../api/generated/Screen";
-import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import { EOK } from "../../lib/screener";
 import { draftOf } from "../screen-dialog/screenForm";
 import {
@@ -8,7 +7,6 @@ import {
   formatConditionValue,
   formatExcludeSummary,
   formatMarketsSummary,
-  formatScreenerRowSubtext,
   previewButtonLabel,
   summarizeConditionsLine,
 } from "./phoneScreenerModel";
@@ -79,37 +77,6 @@ describe("phoneScreenerModel", () => {
     expect(formatMarketsSummary([])).toBe("코스피, 코스닥");
     expect(formatExcludeSummary([])).toBe("없음");
     expect(formatExcludeSummary(draft.exclude)).toBe("ETF, 우선주 외 1");
-  });
-
-  test("formatScreenerRowSubtext prioritizes active extra columns and falls back to tradedMillionWon", () => {
-    const screen: Screen = {
-      id: "s3",
-      name: "테스트",
-      markets: [],
-      exclude: [],
-      conditions: [{ kind: "rank", by: "traded_value", within: 50 }],
-    };
-    const row: ScreenerRow = {
-      symbol: "005930",
-      name: "삼성전자",
-      close: 70_000,
-      changeRate: 2.5,
-      matchedDate: "2026-11-12",
-      latestBarDate: "2026-11-12",
-      provisional: false,
-      tradedMillionWon: 120_000,
-      programNetMillionWon: 1_500,
-      whaleNetMillionWon: -800,
-      ranks: { traded_value: 2, gain: 8 },
-    };
-
-    expect(formatScreenerRowSubtext(row, screen, ["rankTradedValue", "rankGain"], "2026-11-12")).toBe(
-      "거래대금 순위 2위 · 상승률 순위 8위",
-    );
-    expect(formatScreenerRowSubtext(row, screen, ["programNetMillionWon", "whaleNetMillionWon"], "2026-11-12")).toBe(
-      "프로그램 +15.0억 · 고래 −8.0억",
-    );
-    expect(formatScreenerRowSubtext(row, screen, [], "2026-11-12")).toBe("거래대금 1,200억");
   });
 
   test("previewButtonLabel reflects saving, loading, count, and fallback", () => {

@@ -486,7 +486,7 @@ test.describe("휴대폰 390px", () => {
     await expect(page.getByTestId("phone-header-title")).toHaveText(SCREEN_NAME);
     await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
     await waitForUpdateToFinish(page);
-    const phoneRows = page.locator("button.phone-stock-row[data-row]");
+    const phoneRows = page.locator("[data-phone-screener-table] tr[data-row]");
     await expect(phoneRows).toHaveCount(4);
 
     const held = await holdSymbolInfo(scenario, page, "110030");
