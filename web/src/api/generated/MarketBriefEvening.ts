@@ -3,8 +3,9 @@ import type { MarketBriefBuying } from "./MarketBriefBuying";
 import type { MarketBriefEveningStock } from "./MarketBriefEveningStock";
 import type { MarketBriefEvent } from "./MarketBriefEvent";
 import type { MarketBriefIssue } from "./MarketBriefIssue";
-import type { MarketBriefNote } from "./MarketBriefNote";
+import type { MarketBriefNoteGroup } from "./MarketBriefNoteGroup";
+import type { MarketBriefStock } from "./MarketBriefStock";
 import type { MarketBriefStreak } from "./MarketBriefStreak";
 import type { MarketBriefTurned } from "./MarketBriefTurned";
 
-export type MarketBriefEvening = { issues: Array<MarketBriefIssue>, rest: Array<MarketBriefNote>, streaks: Array<MarketBriefStreak>, turned: Array<MarketBriefTurned>, foreignBuying: Array<MarketBriefBuying>, institutionBuying: Array<MarketBriefBuying>, eveningStocks: Array<MarketBriefEveningStock>, schedule: Array<MarketBriefEvent>, };
+export type MarketBriefEvening = { lead: Array<MarketBriefStock>, issues: Array<MarketBriefIssue>, rest: Array<MarketBriefNoteGroup>, streaks: Array<MarketBriefStreak>, turned: Array<MarketBriefTurned>, foreignBuying: Array<MarketBriefBuying>, institutionBuying: Array<MarketBriefBuying>, eveningStocks: Array<MarketBriefEveningStock>, schedule: Array<MarketBriefEvent>, };

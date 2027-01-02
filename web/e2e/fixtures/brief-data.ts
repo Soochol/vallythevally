@@ -16,8 +16,10 @@ const schedule = [
   { day: "2026-11-17", time: "미정", name: "10월 합성수출", region: "한국", major: false },
 ];
 
-const samsung = { code: "005930", name: "삼성전자", percent: 1.34 };
-const rest = [{ title: "합성 정책", ...said("새 규정 발표", "N2"), themes: [{ name: "합성테마", percent: 5.1 }] }];
+const samsung = { code: "005930", name: "삼성전자", percent: 1.34, evening: null };
+const samsungEvening = { ...samsung, evening: 2.05 };
+const rest = [{ title: "합성 정책", ...said("새 규정 발표", "N2"), stocks: [] }];
+const company = [{ title: "삼성전자", ...said("합성 공사 2조원 수주", "N1"), stocks: [samsung] }, { title: "합성건설", ...said("합성 소송 합의", "N2"), stocks: [] }];
 const issues = [
   { title: "합성전자 계약", ...said("합성전자가 공급 계약을 맺었다고 공시했습니다.", "N1"), themes: [{ name: "합성메모리", percent: -2.81 }], stocks: [samsung] },
   { title: "합성 규제 완화", ...said("규제 완화가 까닭으로 꼽혔습니다.", "N2"), themes: [], stocks: [] },
@@ -34,13 +36,12 @@ export const MORNING: MarketBrief = {
       { name: "원/달러", unit: "won", value: 1337.14, change: 0.29, chart: null },
       { name: "유가(WTI)", unit: "dollar", value: 78.93, change: 1.2, chart: { opened: 480, path: [[0, 0.2], [240, 2.5], [1320, 1.4]], settled: true } },
     ],
-    moments: [{ time: "03:50", ...said("합성 발표", "N2") }],
     story: [
       { when: "장 전", title: "합성 금속 관세가 먼저 나왔습니다", ...said("합성 정부가 관세를 정했습니다.", "N2"), figures: [{ name: "합성금속", kind: "change", value: 10.11 }], abroad: [said("예고 없던 발표였다고 전했습니다.", "N3")] },
       { when: "02:50", title: "그날 가장 낮은 값까지 밀렸습니다", ...said("금리 상승이 부담으로 꼽혔습니다.", "N2"), figures: [{ name: "S&P500 저점", kind: "change", value: -0.6 }, { name: "10년 금리", kind: "level", value: 4.06 }], abroad: [] },
     ],
     linked: [{ title: "전선", ...said("합성 금속이 전선의 재료입니다.", "N2"), us: [{ name: "합성금속", kind: "change", value: 10.11 }], stocks: [samsung] }],
-    world: [{ title: "금리를 봤습니다", ...said("금리가 넉 달 만에 가장 높았습니다.", "N3") }], rest, schedule,
+    company, rest, schedule,
   },
 };
 
@@ -52,18 +53,26 @@ export const CLOSING: MarketBrief = {
     kosdaq: { level: 779.11, percent: 2.27, rising: 1191, falling: 475, upperLimit: 10, individualEok: -3280, foreignEok: 857, institutionEok: 2194 },
     flow: {
       opened: 540, lines: [{ name: "코스피", percent: -1.16, path: [[0, -1.45], [160, -1.92], [390, -1.16]] }, { name: "코스닥", percent: 2.27, path: [[0, -0.38], [160, 1.1], [390, 2.27]] }],
-      beats: [{ time: "09:12", ...said("합성전자의 계약이 보도됐습니다.", "N1") }, { time: "11:40", ...said("코스피가 그날 가장 낮았습니다.") }, { time: "15:30", ...said("코스닥은 가장 높은 값으로 마쳤습니다.") }],
+      beats: [{ time: "09:12", ...said("합성전자의 계약이 보도됐습니다.", "N1") }, { time: "13:40", ...said("합성 규제 완화 소식에 바이오가 올랐습니다.", "N2") }],
+      turns: [{ time: "11:40", name: "코스피", percent: -1.92, low: true, foreignEok: -3200, institutionEok: -7309 }],
+      supply: [{ name: "외국인", path: [[0, -700], [160, -3200], [390, -4798]] }, { name: "기관", path: [[0, -700], [160, -7309], [390, -11266]] }],
     },
-    issues, rest,
-    surges: [{ code: "000660", name: "SK하이닉스", percent: 24.01, ...said("해킹 소식에 보안주 강세", "N1") }, { code: "035420", name: "NAVER", percent: 21.74, text: null, sources: [] }],
-    cooledStocks: [{ code: "035720", name: "카카오", high: 21.33, close: 6.07 }],
+    issues, company,
+    themes: {
+      risen: [{ name: "합성보안", percent: 6.44, rising: 17, total: 19, ...said("합성 해킹 소식", "N1") }, { name: "합성화학", percent: 2.1, rising: 4, total: 6, text: null, sources: [] }],
+      fallen: [{ name: "합성메모리", percent: -2.81, rising: 0, total: 4, text: null, sources: [] }],
+    },
+    leaders: [{ market: "코스피", investor: "외국인", bought: [{ code: "035720", name: "카카오", netEok: 172.42 }], sold: [{ code: "005930", name: "삼성전자", netEok: -609.1 }] }],
+    surges: [{ code: "000660", name: "SK하이닉스", high: 27.5, percent: 24.01, ...said("해킹 소식에 보안주 강세", "N1") }, { code: "035420", name: "NAVER", high: 21.74, percent: 21.74, text: null, sources: [] }, { code: "035720", name: "카카오", high: 21.33, percent: 6.07, text: null, sources: [] }],
   },
 };
 
 export const EVENING: MarketBrief = {
   date: BRIEF_DAY, headline: "마감 뒤 합성전자가 장비를 사기로 했다", summary, sources,
   board: {
-    slot: "20", issues, rest, streaks: [{ theme: "화학", days: 6, percent: 10.16 }], turned: [{ theme: "방산", before: 6.18, now: -0.11 }],
+    slot: "20", lead: [samsungEvening], issues: issues.map((issue) => ({ ...issue, stocks: issue.stocks.map(() => samsungEvening) })),
+    rest: [{ name: "주의할 일", notes: [{ title: "합성건설", ...said("합성 어음 44억원 부도", "N2"), stocks: [] }] }, { name: "계약·투자", notes: [{ title: "삼성전자", ...said("합성 장비 공급계약", "N1"), stocks: [samsungEvening] }] }],
+    streaks: [{ theme: "화학", days: 6, percent: 10.16 }], turned: [{ theme: "방산", before: 6.18, now: -0.11 }],
     foreignBuying: [{ name: "카카오", days: 8, netEok: 455.41 }], institutionBuying: [{ name: "LG화학", days: 16, netEok: 1944.82 }],
     eveningStocks: [{ code: "000660", name: "SK하이닉스", close: -2.76, evening: -2.54 }], schedule,
   },

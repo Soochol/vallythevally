@@ -1,10 +1,13 @@
 import type { MarketBriefClosingBell } from "../../api/generated/MarketBriefClosingBell";
+import type { MarketBriefLeaders } from "../../api/generated/MarketBriefLeaders";
 import type { MarketBriefMarketDay } from "../../api/generated/MarketBriefMarketDay";
+import type { MarketBriefNetTrade } from "../../api/generated/MarketBriefNetTrade";
 import type { MarketBriefSurge } from "../../api/generated/MarketBriefSurge";
+import type { MarketBriefThemeDay } from "../../api/generated/MarketBriefThemeDay";
 import { formatCount, formatLevel } from "../market-page/marketFormat";
 import { TableHead } from "../ui/ColHead";
 import { BriefFlow } from "./BriefFlow";
-import { BriefSection, Issues, Notes, Rate, Sources, StockName, StockRates, TableSection, Won } from "./BriefParts";
+import { BriefSection, CompanyNotes, Issues, Rate, Sources, StockName, Won } from "./BriefParts";
 
 function MarketDay({ name, day }: { readonly name: string; readonly day: MarketBriefMarketDay }) {
   return (
@@ -20,17 +23,42 @@ function MarketDay({ name, day }: { readonly name: string; readonly day: MarketB
 
 function Surges({ surges }: { readonly surges: readonly MarketBriefSurge[] }) {
   if (surges.length === 0) return null;
-  const told = surges.filter(({ text }) => text !== null);
-  const untold = surges.filter(({ text }) => text === null);
   return (
-    <BriefSection title="크게 오른 종목">
-      {told.length > 0 && (
-        <table className="brief-table">
-          <TableHead><tr><th scope="col">종목</th><th scope="col" data-align="end">등락률</th><th scope="col">까닭</th></tr></TableHead>
-          <tbody>{told.map((surge) => <tr key={surge.code}><th scope="row"><StockName {...surge} /></th><td><Rate value={surge.percent} /></td><td data-reason="">{surge.text} <Sources ids={surge.sources} /></td></tr>)}</tbody>
-        </table>
-      )}
-      {untold.length > 0 && <div><p className="brief-note">까닭을 전한 기사를 찾지 못한 종목</p><div className="brief-untold"><StockRates stocks={untold} /></div></div>}
+    <BriefSection title="크게 오른 종목" note="장중 20% 이상 오른 종목 · 까닭이 빈 종목은 까닭을 전한 기사를 찾지 못함">
+      <table className="brief-table">
+        <TableHead><tr><th scope="col">종목</th><th scope="col" data-align="end">장중 최고</th><th scope="col" data-align="end">종가</th><th scope="col" data-reason="">까닭</th></tr></TableHead>
+        <tbody>{surges.map((surge) => <tr key={surge.code}><th scope="row"><StockName {...surge} /></th><td><Rate value={surge.high} /></td><td><Rate value={surge.percent} /></td><td data-reason="">{surge.text} <Sources ids={surge.sources} /></td></tr>)}</tbody>
+      </table>
+    </BriefSection>
+  );
+}
+
+function ThemeTable({ name, themes }: { readonly name: string; readonly themes: readonly MarketBriefThemeDay[] }) {
+  if (themes.length === 0) return null;
+  return (
+    <table className="brief-table" aria-label={name}>
+      <TableHead><tr><th scope="col">{name}</th><th scope="col" data-align="end">등락률</th><th scope="col" data-align="end">오른 종목</th></tr></TableHead>
+      <tbody>
+        {themes.map((theme) => (
+          <tr key={theme.name}>
+            <th scope="row">{theme.name}{theme.text !== null && <small>{theme.text} <Sources ids={theme.sources} /></small>}</th>
+            <td><Rate value={theme.percent} /></td>
+            <td>{theme.rising}/{theme.total}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const Trades = ({ rows }: { readonly rows: readonly MarketBriefNetTrade[] }) => <ul className="brief-rates">{rows.map((row) => <li key={row.code}><StockName {...row} /><Won eok={row.netEok} /></li>)}</ul>;
+
+function Leaders({ leaders }: { readonly leaders: readonly MarketBriefLeaders[] }) {
+  const traded = leaders.filter(({ bought, sold }) => bought.length + sold.length > 0);
+  if (traded.length === 0) return null;
+  return (
+    <BriefSection title="많이 사고판 종목" note="위는 순매수, 아래는 순매도">
+      <div className="brief-leaders">{traded.map(({ market, investor, bought, sold }) => <div key={`${market}${investor}`}><h3>{market} {investor}</h3><Trades rows={bought} /><Trades rows={sold} /></div>)}</div>
     </BriefSection>
   );
 }
@@ -41,11 +69,12 @@ export function ClosingBoard({ board }: { readonly board: MarketBriefClosingBell
       <div className="brief-two"><MarketDay name="코스피" day={board.kospi} /><MarketDay name="코스닥" day={board.kosdaq} /></div>
       <BriefFlow flow={board.flow} />
       <Issues title="오늘의 핵심" issues={board.issues} />
-      <Notes title="그 밖의 움직임" notes={board.rest} />
-      <div className="brief-two">
-        <Surges surges={board.surges} />
-        <TableSection title="올랐다가 식은 종목" columns={["종목", "장중 최고", "종가"]} rows={board.cooledStocks.map((stock) => ({ key: stock.code, cells: [<StockName {...stock} />, <Rate value={stock.high} />, <Rate value={stock.close} />] }))} />
-      </div>
+      <BriefSection title="오늘의 테마" note="테마마다 종목 등락률의 가운데 값">
+        <div className="brief-two"><ThemeTable name="오른 테마" themes={board.themes.risen} /><ThemeTable name="내린 테마" themes={board.themes.fallen} /></div>
+      </BriefSection>
+      <Leaders leaders={board.leaders} />
+      {board.company.length > 0 && <BriefSection title="장중 기업 소식"><CompanyNotes notes={board.company} /></BriefSection>}
+      <Surges surges={board.surges} />
     </>
   );
 }

@@ -14,12 +14,12 @@ pub fn publish_brief(shared_dir: &Path, brief: &Value) {
 
 pub fn evening_brief(date: &str, headline: &str) -> Value {
     let said = json!({"text": "가상 문장입니다.", "sources": ["N1"]});
-    let stock = json!({"code": "005930", "name": "가상전자", "percent": 1.5});
+    let stock = json!({"code": "005930", "name": "가상전자", "percent": 1.5, "evening": 2.5});
     json!({
         "date": date, "headline": headline, "summary": said,
         "board": {
-            "slot": "20", "issues": [{"title": "가상 공시", "text": "가상 문장입니다.", "themes": [], "stocks": [stock], "sources": ["N1"]}],
-            "rest": [{"title": "가상 소식", "text": "가상 내용", "themes": [{"name": "가상 테마", "percent": 2.5}], "sources": ["N1"]}],
+            "slot": "20", "lead": [stock], "issues": [{"title": "가상 공시", "text": "가상 문장입니다.", "themes": [], "stocks": [stock], "sources": ["N1"]}],
+            "rest": [{"name": "주의할 일", "notes": [{"title": "가상 소식", "text": "가상 내용", "stocks": [stock], "sources": ["N1"]}]}],
             "streaks": [{"theme": "가상 테마", "days": 3, "percent": 5.5}], "turned": [{"theme": "가상 테마", "before": -1.0, "now": 2.0}],
             "foreignBuying": [{"name": "가상전자", "days": 5, "netEok": 120.5}], "institutionBuying": [],
             "eveningStocks": [{"code": "005930", "name": "가상전자", "close": 1.0, "evening": 2.5}],

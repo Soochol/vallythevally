@@ -4,8 +4,10 @@ import type { MarketBriefEvent } from "../../api/generated/MarketBriefEvent";
 import type { MarketBriefFlow } from "../../api/generated/MarketBriefFlow";
 import type { MarketBriefFigure } from "../../api/generated/MarketBriefFigure";
 import type { MarketBriefGauge } from "../../api/generated/MarketBriefGauge";
+import type { MarketBriefMorning } from "../../api/generated/MarketBriefMorning";
 import type { MarketBriefMoment } from "../../api/generated/MarketBriefMoment";
 import type { MarketBriefSource } from "../../api/generated/MarketBriefSource";
+import type { MarketBriefTurn } from "../../api/generated/MarketBriefTurn";
 import { MINUS } from "../../lib/format";
 import { formatLevel, signedRate } from "../market-page/marketFormat";
 
@@ -96,7 +98,23 @@ export interface FlowPlot {
   readonly axis: readonly string[];
 }
 
-export function flowPlot({ opened, lines, beats }: MarketBriefFlow): FlowPlot {
+export type FlowEvent = ({ readonly kind: "told" } & MarketBriefMoment) | ({ readonly kind: "turn" } & MarketBriefTurn);
+
+export function flowEvents({ beats, turns }: Pick<MarketBriefFlow, "beats" | "turns">): readonly FlowEvent[] {
+  return [...beats.map((beat) => ({ kind: "told" as const, ...beat })), ...turns.map((turn) => ({ kind: "turn" as const, ...turn }))].sort((one, other) => one.time.localeCompare(other.time));
+}
+
+export interface SupplyPlot {
+  readonly zero: number;
+  readonly paths: readonly string[];
+}
+
+export function supplyPlot(supply: MarketBriefFlow["supply"], minutes: number): SupplyPlot {
+  const heightOf = heights([0, ...supply.flatMap(({ path }) => path.map(([, value]) => value))]);
+  return { zero: heightOf(0), paths: supply.map(({ path }) => linePath(path, minutes, heightOf)) };
+}
+
+export function flowPlot({ opened, lines }: Pick<MarketBriefFlow, "opened" | "lines">, events: readonly { readonly time: string }[]): FlowPlot {
   const points = lines.flatMap(({ path }) => path);
   const minutes = Math.max(1, ...points.map(([minute]) => minute));
   const values = points.map(([, value]) => value);
@@ -106,7 +124,7 @@ export function flowPlot({ opened, lines, beats }: MarketBriefFlow): FlowPlot {
   const shareOf = (minute: number) => (minute / minutes) * 100;
   const marks: BeatMark[] = [];
   let before: { readonly minute: number; readonly lowered: boolean } | undefined;
-  beats.forEach(({ time }, index) => {
+  events.forEach(({ time }, index) => {
     const minute = (minuteOf(time) - opened + DAY_MINUTES) % DAY_MINUTES;
     if (minute > minutes) return;
     const lowered = before !== undefined && !before.lowered && minute - before.minute < TIGHT_MINUTES;
@@ -136,12 +154,24 @@ function heights(values: readonly number[]): (value: number) => number {
   return (value) => ((highest - value) / span) * 100;
 }
 
-export interface NightMark {
+export interface NightPeak {
   readonly text: string;
   readonly left: number;
   readonly top: number;
   readonly align: "start" | "center" | "end";
   readonly below: boolean;
+}
+
+export interface PlottedStep {
+  readonly index: number;
+  readonly number: number;
+  readonly minute: number;
+}
+
+export interface StepMark {
+  readonly label: string;
+  readonly left: number;
+  readonly top: number;
 }
 
 export interface NightPlot {
@@ -150,25 +180,42 @@ export interface NightPlot {
   readonly path: Path;
   readonly line: string;
   readonly zero: number | null;
-  readonly marks: readonly NightMark[];
+  readonly peak: NightPeak | null;
+  readonly steps: readonly StepMark[];
   readonly axis: readonly string[];
   readonly under: { readonly gauge: MarketBriefGauge; readonly path: Path; readonly line: string } | null;
 }
 
-const CROWDED_SHARE = 25;
+const CLOCK = /^\d{2}:\d{2}$/;
+const TOUCHING_SHARE = 5;
 
-function apart(marks: readonly NightMark[]): readonly NightMark[] {
-  return marks.reduce<readonly NightMark[]>((placed, mark) => {
-    const crowded = placed.some(({ left, below }) => below === mark.below && Math.abs(left - mark.left) < CROWDED_SHARE);
-    return [...placed, crowded ? { ...mark, below: !mark.below } : mark];
+const minuteAfter = (opened: number, time: string): number => (minuteOf(time) - opened + DAY_MINUTES) % DAY_MINUTES;
+
+export function plottedSteps({ gauges, story }: Pick<MarketBriefMorning, "gauges" | "story">): readonly PlottedStep[] {
+  const chart = gauges[0]?.chart ?? null;
+  const last = chart?.path.at(-1)?.[0];
+  if (chart === null || last === undefined) return [];
+  return story
+    .flatMap(({ when }, index) => (CLOCK.test(when) ? { index, minute: minuteAfter(chart.opened, when) } : []))
+    .filter(({ minute }) => minute <= last)
+    .map((step, place) => ({ ...step, number: place + 1 }));
+}
+
+function stepMarks(steps: readonly PlottedStep[], placeOf: (minute: number) => Omit<StepMark, "label">): readonly StepMark[] {
+  return [...steps].sort((one, other) => one.minute - other.minute).reduce<readonly StepMark[]>((marks, { number, minute }) => {
+    const place = placeOf(minute);
+    const before = marks.at(-1);
+    return before !== undefined && place.left - before.left < TOUCHING_SHARE
+      ? [...marks.slice(0, -1), { ...before, label: `${before.label}·${number}` }]
+      : [...marks, { ...place, label: String(number) }];
   }, []);
 }
 
-const alignAt = (left: number, inside: NightMark["align"]): NightMark["align"] => (left < 20 ? "start" : left > 75 ? "end" : inside);
+const alignAt = (left: number): NightPeak["align"] => (left < 20 ? "start" : left > 75 ? "end" : "center");
 
 const farthest = (path: Path): number => path.reduce((best, point) => (Math.abs(point[1]) > Math.abs(best[1]) ? point : best))[0];
 
-export function nightPlot(gauge: MarketBriefGauge, gauges: readonly MarketBriefGauge[], moments: readonly MarketBriefMoment[]): NightPlot | null {
+export function nightPlot(gauge: MarketBriefGauge, gauges: readonly MarketBriefGauge[], steps: readonly PlottedStep[]): NightPlot | null {
   const { chart, unit } = gauge;
   if (chart === null || chart.path.length === 0) return null;
   const { opened, path } = chart;
@@ -178,23 +225,20 @@ export function nightPlot(gauge: MarketBriefGauge, gauges: readonly MarketBriefG
   const minutes = Math.max(1, ...[...path, ...under].map(([minute]) => minute));
   const values = path.map(([, value]) => value);
   const heightOf = heights(isYield ? values : [0, ...values]);
-  const peak = isYield ? null : farthest(path);
-  const markAt = (minute: number, text: string, inside: NightMark["align"]): NightMark => {
-    const left = (minute / minutes) * 100;
-    const top = heightOf(valueNear(path, minute) ?? 0);
-    return { text: `${clockText(opened, minute)} ${text}`, left, top, align: alignAt(left, inside), below: top > 50 };
+  const placeOf = (minute: number) => ({ left: (minute / minutes) * 100, top: heightOf(valueNear(path, minute) ?? 0) });
+  const peak = (): NightPeak => {
+    const minute = farthest(path);
+    const place = placeOf(minute);
+    return { ...place, text: `${clockText(opened, minute)} ${signedRate(valueNear(path, minute) ?? 0)}`, align: alignAt(place.left), below: place.top > 50 };
   };
-  const told = (opened === gauges[0]?.chart?.opened ? moments : []).map(({ time, text }) => ({ minute: (minuteOf(time) - opened + DAY_MINUTES) % DAY_MINUTES, text })).filter(({ minute }) => minute <= minutes);
   return {
     opened,
     minutes,
     path,
     line: linePath(path, minutes, heightOf),
     zero: isYield ? null : heightOf(0),
-    marks: [
-      ...(peak === null ? [] : [markAt(peak, signedRate(valueNear(path, peak) ?? 0), "center")]),
-      ...apart(told.map(({ minute, text }) => markAt(minute, text, peak !== null && minute < peak ? "end" : "start"))),
-    ],
+    peak: isYield ? null : peak(),
+    steps: opened === gauges[0]?.chart?.opened ? stepMarks(steps, placeOf) : [],
     axis: Array.from({ length: NIGHT_AXIS_STEPS + 1 }, (_, step) => clockText(opened, Math.round((minutes / NIGHT_AXIS_STEPS) * step))),
     under: rate === undefined || under.length === 0 ? null : { gauge: rate, path: under, line: linePath(under, minutes, heights(under.map(([, value]) => value))) },
   };

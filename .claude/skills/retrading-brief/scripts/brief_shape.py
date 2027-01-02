@@ -2,6 +2,7 @@ TEXT = {"type": "string"}
 SOURCES = {"type": "array", "minItems": 1, "items": TEXT}
 ONE_SOURCE = {**SOURCES, "maxItems": 1}
 AREAS = ["금리·환율", "원자재", "정책·국제", "아시아·유럽", "산업·기업"]
+GROUPS = ["주의할 일", "계약·투자", "주주환원·자금", "실적·사업", "경제·정책"]
 IN_ORDER = ("story", "beats")
 LEAST_KEPT = {"story": 3, "issues": 2, "korea": 3}
 
@@ -30,21 +31,21 @@ def without_steps(brief, labels):
 
 
 def schema(slot, themes, has_flow=True, figures=None):
-    beats = several({"time": TEXT, "text": TEXT, "sources": SOURCES}, *((4, 5) if has_flow else (0, 0)))
-    rest = several({**TITLED, "themes": names(2, themes)}, 0, 10) if slot == "16" else several({"area": {"type": "string", "enum": AREAS}, **TITLED}, 5, 12) if slot == "06" else several(TITLED, 0, 7)
+    company = {**TITLED, "stocks": names(2)}
     return one({**HEAD, **{
         "06": {
             "story": several({"when": TEXT, **TITLED, "figures": names(2, figures)}, 4, 5),
             "abroad": several({"step": {"type": "integer", "minimum": 1, "maximum": 5}, "text": TEXT, "sources": ONE_SOURCE}, 0, 8),
-            "moments": several({"time": TEXT, "text": TEXT, "sources": SOURCES}, 0, 2 if has_flow else 0),
             "korea": several({**TITLED, "us": names(1, figures), "stocks": {**names(4), "minItems": 1}}, 4, 6),
-            "world": several({"title": TEXT, "text": TEXT, "sources": ONE_SOURCE}, 0, 4), "rest": rest,
+            "company": several(company, 0, 8), "rest": several({"area": {"type": "string", "enum": AREAS}, **TITLED}, 5, 12),
         },
         "16": {
-            "beats": beats, "issues": several({**TITLED, "themes": names(2, themes), "stocks": names(5)}, 3, 3), "rest": rest,
-            "surges": several({"name": TEXT, "text": TEXT, "sources": SOURCES}, 0, 14),
+            "beats": several({"time": TEXT, "text": TEXT, "sources": SOURCES}, 0, 4 if has_flow else 0),
+            "issues": several({**TITLED, "themes": names(2, themes), "stocks": names(5)}, 3, 3),
+            "causes": several({"name": {"type": "string", "enum": themes}, "text": TEXT, "sources": SOURCES}, 0, 10), "company": several(company, 0, 6),
+            "surges": several({"name": TEXT, "text": TEXT, "sources": SOURCES}, 0, 20),
         },
-        "20": {"issues": several({**TITLED, "stocks": names(4)}, 3, 3), "rest": rest},
+        "20": {"headline": one({"text": TEXT, "sources": SOURCES, "stocks": names(1)}), "issues": several({**TITLED, "stocks": names(4)}, 3, 3), "rest": several({"group": {"type": "string", "enum": GROUPS}, **company}, 0, 14)},
     }[slot]})
 
 
@@ -114,7 +115,7 @@ def printed(listed):
     lines = []
     for entry in listed:
         item = entry["item"]
-        extra = " ".join(filter(None, (item.get("time"), item.get("when"), f"{item['step']}번째 줄" if "step" in item else None, ", ".join(linked_names(item)))))
+        extra = " ".join(filter(None, (item.get("time"), item.get("when"), item.get("group"), f"{item['step']}번째 줄" if "step" in item else None, ", ".join(linked_names(item)))))
         lines.append(f"[{entry['label']}] {extra + ' | ' if extra else ''}{entry['text']} ({', '.join(entry['sources'])})")
     return "\n".join(lines)
 
