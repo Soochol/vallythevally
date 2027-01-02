@@ -18,6 +18,7 @@ IMAGE = "caddy:2.11.9-alpine"
 APP = "retrading.io"
 GATEWAY = "gw.retrading.io"
 INDEX = "<!doctype html><title>tikk</title>" + "x" * 2000
+ROBOTS = "User-agent: *\nAllow: /\n"
 SPOOFED = {"X-Tikk-Client-Ip": "203.0.113.66", "CF-Connecting-IP": "198.51.100.7", "X-Forwarded-For": "203.0.113.67"}
 LIVE_BEFORE = """{
 \tauto_https off
@@ -130,6 +131,7 @@ class EntryCaddyTest(unittest.TestCase):
         for folder in (web / "assets", vault, self.caddy_dir):
             folder.mkdir(parents=True)
         (web / "index.html").write_text(INDEX)
+        (web / "robots.txt").write_text(ROBOTS)
         (web / "vault.html").write_text("<!doctype html>vault")
         (web / "assets" / "engine.wasm").write_bytes(b"\0asm" + b"\0" * 4000)
         (web / "assets" / "feedWorker-abcd1234.js").write_text("self")
@@ -259,13 +261,25 @@ class EntryCaddyTest(unittest.TestCase):
             for host, path, cached in (
                 (APP, "/assets/engine.wasm", "public, max-age=31536000, immutable"),
                 (APP, "/assets/feedWorker-abcd1234.js", None),
-                (APP, "/assets/gone-abcd1234.js", None),
                 (APP, "/", None),
                 ("vault.retrading.io", "/assets/engine.wasm", None),
             ):
                 with self.subTest(entrance=send.__name__, host=host, cached=path):
                     status, headers, _ = send(host, path)
                     self.assertEqual((status, headers["cache-control"]), (200, cached))
+
+        for send in (self.tunnel, self.direct):
+            for path in ("/assets/gone-abcd1234.js", "/assets/gone", "/sitemap.xml"):
+                with self.subTest(entrance=send.__name__, missing=path):
+                    status, headers, body = send(APP, path)
+                    self.assertEqual((status, headers["cache-control"], body), (404, None, b""))
+            for path in ("/chart", "/stock/005930"):
+                with self.subTest(entrance=send.__name__, screen=path):
+                    status, _, body = send(APP, path)
+                    self.assertEqual((status, body.decode()), (200, INDEX))
+            status, headers, body = send(APP, "/robots.txt")
+            self.assertEqual((status, body), (200, ROBOTS.encode()))
+            self.assertTrue(headers["content-type"].startswith("text/plain"))
 
         for upstream, host, path in ((self.api, APP, "/api/server-mode"), (self.api, APP, "/v1/session"), (self.feed, "rt.retrading.io", "/v1/feed")):
             with self.subTest(host=host, path=path):
