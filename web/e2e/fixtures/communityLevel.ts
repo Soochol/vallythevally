@@ -479,6 +479,9 @@ export function defaultCommunityBaselineReply(
   if (pathname === "/v1/community/chat/calls" && method === "GET") {
     return { body: { unseenIds: [] } };
   }
+  if (pathname === "/v1/requests" && method === "GET") {
+    return { body: { items: [], unreadCount: 0 } };
+  }
   if (pathname === "/v1/community/mutes" && method === "GET") {
     return { body: { mutes: [] } };
   }
