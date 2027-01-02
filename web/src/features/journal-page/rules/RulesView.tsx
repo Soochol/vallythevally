@@ -10,7 +10,7 @@ import { HistoryGapState, type HistoryGap } from "../HistoryGapState";
 import { HistoryStatus, type HistoryStatusProps } from "../HistoryStatus";
 import { cutText, pickedRangeText, steppedRange } from "../income/incomeModel";
 import { PeriodStep } from "../income/PeriodStep";
-import { formatWon } from "../journalEngine";
+import { compactWonAmount, formatWon } from "../journalEngine";
 import type { PatternIndex } from "../journalPatternConditions";
 import { useJournalStore } from "../journalStore";
 import { useJournalTags } from "../journalTags";
@@ -19,7 +19,7 @@ import { pnlTone } from "../pnlTone";
 import { ChangedTrades } from "./ChangedTrades";
 import { RuleAddMenu } from "./RuleAddMenu";
 import { RuleChart } from "./RuleChart";
-import { judgedTogether, MAX_JOURNAL_RULES, usesMinuteBars, type JournalRule, type RuleSpec } from "./ruleModel";
+import { MAX_JOURNAL_RULES, usesMinuteBars, type JournalRule, type RuleSpec } from "./ruleModel";
 import { RuleProposals } from "./RuleProposals";
 import { RuleSentence, type RuleChoices } from "./RuleSentence";
 import { effectText, ruleName } from "./ruleText";
@@ -43,20 +43,24 @@ interface Props extends HistoryStatusProps {
   readonly gapText: string;
 }
 
-function RuleRow({ rule, name, result, choices, onChange, onRemove }: {
+function RuleRow({ rule, name, combined, rest, choices, onChange, onRemove }: {
   rule: JournalRule;
   name: string;
-  result: RuleRun;
+  combined: RuleRun;
+  rest: RuleRun;
   choices: RuleChoices;
   onChange(spec: RuleSpec): void;
   onRemove(): void;
 }) {
-  const known = result.pendingCount === 0;
+  const known = combined.pendingCount === 0 && rest.pendingCount === 0;
+  const added = combined.difference - rest.difference;
+  const changes = combined.trades.some(({ pnl }, index) => pnl !== rest.trades[index]?.pnl);
+  const meaning = known && Math.abs(added) >= 1 ? `이 규칙을 빼면 합계가 ${compactWonAmount(Math.abs(added))} ${added > 0 ? "줄어듭니다" : "늘어납니다"}` : undefined;
   return (
     <li data-rule-id={rule.id} data-testid="journal-rule">
       <div className="jrn-rule-sentence"><RuleSentence spec={rule} choices={choices} onChange={onChange} /></div>
-      <b className={known ? pnlTone(result.difference) : undefined} data-testid="journal-rule-effect">
-        {!known ? "—" : result.changedCount > 0 ? effectText(result.difference) : "없음"}
+      <b className={known ? pnlTone(added) : undefined} title={meaning} data-hover-tooltip={meaning && ""} data-testid="journal-rule-effect">
+        {!known ? "—" : changes ? effectText(added) : "없음"}
       </b>
       <button type="button" className="jrn-icon-btn" aria-label={`${name} 규칙 지우기`} onClick={onRemove}>✕</button>
     </li>
@@ -176,7 +180,8 @@ export function RulesView({ allTrades, held, trades, notes, patterns, range, fir
                       key={rule.id}
                       rule={rule}
                       name={ruleName(rule, symbolName)}
-                      result={run(judgedTogether(rule, rules))}
+                      combined={combined}
+                      rest={run(rules.filter(({ id }) => id !== rule.id))}
                       choices={choices}
                       onChange={(spec) => change(rule.id, spec)}
                       onRemove={() => {

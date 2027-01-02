@@ -1,5 +1,6 @@
 import { OrderRefused } from "../../orders/orders";
 import { EmptyState } from "../overlay/State";
+import { openSystemSettings } from "../system-settings/open";
 
 export const TODAY_ONLY_TEXT = "이 계좌의 체결 내역은 오늘 것만 볼 수 있습니다";
 export const BACK_TO_TODAY_TEXT = "오늘로 돌아가기";
@@ -37,11 +38,17 @@ export function PastUnavailableNotice({ before }: { readonly before: string }) {
   );
 }
 
-export function PublicNoKeyNotice() {
+export function PublicNoKeyNotice({ onDemo }: { readonly onDemo?: () => void }) {
   return (
     <div className="jrn-state-wrap" data-testid="journal-no-keys">
       <EmptyState title={NO_KEYS_TITLE}>
         <p>{NO_KEYS_DESCRIPTION}</p>
+        {onDemo !== undefined && (
+          <div className="jrn-empty-actions">
+            <button type="button" className="jrn-route-btn jrn-route-primary" data-testid="journal-enable-demo" onClick={onDemo}>예시로 보기</button>
+            <button type="button" className="jrn-route-btn" onClick={() => openSystemSettings("kiwoom")}>키 등록</button>
+          </div>
+        )}
       </EmptyState>
     </div>
   );

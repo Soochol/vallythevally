@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-export function useBandHidden() {
+export function useBandHidden(bandShown: boolean) {
   const header = useRef<HTMLElement>(null);
   const [bandHidden, setBandHidden] = useState(false);
   useEffect(() => {
@@ -8,7 +8,10 @@ export function useBandHidden() {
     if (!band || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(([entry]) => setBandHidden(entry?.isIntersecting === false));
     observer.observe(band);
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      observer.disconnect();
+      setBandHidden(false);
+    };
+  }, [bandShown]);
   return { header, bandHidden };
 }

@@ -124,6 +124,8 @@ test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에�
   const pub = renderWithProviders(<JournalPage />, { route: "/journal" });
   expect(pub.container.querySelector(".page-frame[data-full-width]")).toBeTruthy();
   expect(screen.getByTestId("journal-no-keys").textContent).toContain("증권사 키를 등록하면 매매 복기를 볼 수 있습니다");
+  expect(screen.getByRole("button", { name: "키 등록" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "예시로 보기" })).toBeTruthy();
   expect(screen.queryByTestId("key-gate")).toBeNull();
   expect(seenPaths.filter((p) => p.startsWith("/api/trading/") || p.startsWith("/api/system/"))).toEqual([]);
   pub.unmount();
@@ -428,7 +430,7 @@ test("증권사가 안 주는 지난 날이 있으면 빈 화면만 두지 않�
     useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: "kiwoom:5000000100" });
     executionHistory.mockClear();
     const served = renderWithProviders(<JournalPage />, { route: "/journal" });
-    await screen.findByTestId("journal-summary-band");
+    await screen.findByTestId("journal-empty-state");
     await waitFor(() => expect(executionHistory).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByTestId("journal-sync-status")).toBeNull());
     expect(screen.queryByTestId("journal-past-unavailable")).toBeNull();
@@ -446,7 +448,7 @@ const OLDER = "2026-12-22";
 const SPLIT_DAY = "2026-11-30";
 const AFTER_SPLIT = "2026-12-01";
 const RECEIVING = "체결 내역을 불러오는 중";
-const NO_TRADES = /거래 없음|거래가 없습니다|청산한 거래가 없습니다|완료된 거래가 없습니다/;
+const NO_TRADES = /거래 없음|거래가 없습니다|매매가 없습니다|청산한 거래가 없습니다|완료된 거래가 없습니다/;
 
 const fill = (orderNo: string, code: string, name: string, side: "buy" | "sell", price: number, time: string): TradingExecution =>
   ({ orderNo, code, name, side, quantity: 10, price, time, venue: "krx" });

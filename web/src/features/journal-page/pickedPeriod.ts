@@ -29,6 +29,14 @@ export function periodAtToday(period: JournalPeriod, today: string): JournalPeri
   return asPicked([addDays(today, 1 - daysIn(rangeOf(period))), today]);
 }
 
+export function nearestDay(days: readonly string[], [from, to]: DayRange): string | null {
+  const gapOf = (day: string): number => (day < from ? daysIn([day, from]) : daysIn([to, day]));
+  return days.reduce<string | null>((near, day) => (near === null || gapOf(day) < gapOf(near) ? day : near), null);
+}
+
+export const periodAround = (period: JournalPeriod, day: string): JournalPeriod =>
+  ({ type: period.type === "range" || period.type === "all" ? "week" : period.type, anchor: day });
+
 export function periodLabel(period: JournalPeriod, range: DayRange, today: string): string {
   return period.type === "range" ? pickedRangeText(range, OLDEST_PICKABLE_DAY, today) : formatPeriodLabel(period, range);
 }

@@ -249,11 +249,15 @@
   white-space: nowrap;
 }
 .jrn-round-row:hover { background: var(--hover); }
+.jrn-round[data-edge] { margin-top: var(--s2); }
 .jrn-round-row > :first-child { color: var(--text-2); text-align: left; }
 .jrn-round-row > b { font-weight: 500; }
 .jrn-round-hold { color: var(--text-2); }
 .jrn-round-note { overflow: hidden; padding-left: var(--s2); text-align: left; text-overflow: ellipsis; }
 .jrn-round-note[data-empty] { color: var(--text-3); }
+.jrn-round[data-outside]:not([data-open]) .jrn-round-row:not(:hover, :focus-visible) > * { color: var(--text-3); }
+.jrn-round[data-outside]:not([data-open]) .jrn-round-row:not(:hover, :focus-visible) > .jrn-up { color: color-mix(in srgb, var(--up) 55%, var(--page-bg)); }
+.jrn-round[data-outside]:not([data-open]) .jrn-round-row:not(:hover, :focus-visible) > .jrn-dn { color: color-mix(in srgb, var(--down) 55%, var(--page-bg)); }
 .jrn-round-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5); padding: var(--s2) var(--s2) var(--s3); }
 .jrn-round-body > * { display: flex; flex-direction: column; min-width: 0; }
 

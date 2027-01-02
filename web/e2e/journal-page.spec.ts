@@ -169,6 +169,7 @@ async function setupDirectJournal(
   await expect(
     page
       .getByTestId("journal-list-count")
+      .or(page.getByTestId("journal-empty-state"))
       .or(page.getByTestId("phone-journal-list-heading"))
       .or(page.getByRole("button", { name: "다시 시도" })),
   ).toBeVisible();
@@ -593,6 +594,7 @@ test("선택한 봉 주기가 다른 거래 선택, 다른 페이지 왕복, 새
   await expect(
     page
       .getByTestId("journal-list-count")
+      .or(page.getByTestId("journal-empty-state"))
       .or(page.getByTestId("phone-journal-list-heading"))
       .or(page.getByRole("button", { name: "다시 시도" })),
   ).toBeVisible();
@@ -894,7 +896,9 @@ test("복기 분석은 규칙을 지켰을 때의 손익을 다시 계산해 저
   await expect(page.getByTestId("journal-rules").getByTestId("journal-rule")).toHaveCount(2);
 
   await page.getByTestId("journal-back-btn").click();
-  await expect(page.getByTestId("journal-broken-rules")).toBeVisible();
+  await expect(page.locator(".jrn-row").first()).toBeVisible();
+  await expect(page.getByTestId("journal-broken-dot")).toHaveCount(0);
+  await expect(page.getByTestId("journal-broken-rules")).toHaveCount(0);
 });
 
 test("단축키는 매매를 오가고 복기를 재생하며 메모로 옮긴다", async ({ page, context, scenario, kiwoom, gateway }) => {

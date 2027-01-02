@@ -101,6 +101,17 @@ describe("규칙을 지켰다면", () => {
     expect(screen.getByTestId("journal-rule")).toBeTruthy();
   });
 
+  it("규칙 옆 금액은 그 규칙을 뺄 때 합계가 달라지는 만큼이다", () => {
+    addRules(true, [{ kind: "symbols", codes: ["000660"] }, { kind: "daily_count", count: 1 }]);
+    renderView(pair);
+    expect(resultText()).toBe("+50,000원");
+    expect(screen.getAllByTestId("journal-rule-effect").map((effect) => effect.textContent)).toEqual(["없음", "없음"]);
+    fireEvent.click(within(screen.getAllByTestId("journal-rule")[0]!).getByRole("button", { name: /규칙 지우기$/ }));
+    expect(resultText()).toBe("+50,000원");
+    expect(screen.getByTestId("journal-rule-effect").textContent).toBe("+5만");
+    expect(screen.getByTestId("journal-rule-effect").title).toBe("이 규칙을 빼면 합계가 5만원 줄어듭니다");
+  });
+
   it("종목을 고르기 전의 규칙은 아무 매매도 바꾸지 않고, 고르면 바로 계산한다", () => {
     renderView(pair);
     fireEvent.click(screen.getByTestId("journal-rule-add"));
@@ -129,14 +140,14 @@ describe("규칙을 지켰다면", () => {
     expect(useJournalStore.getState()).toMatchObject({ selection: { kind: "trade", id: "b" }, period: { type: "week", anchor: "2026-07-20" } });
   });
 
-  it("숫자를 고치면 고친 규칙과 합친 값만 다시 계산한다", () => {
+  it("숫자를 고치면 고친 규칙이 드는 값만 다시 계산한다", () => {
     addRules(true, [{ kind: "daily_count", count: 2 }, { kind: "daily_loss", manwon: 10 }, { kind: "add", when: "down" }]);
     renderView(pair);
     const simulate = vi.mocked(engine.simulateRules);
     simulate.mockClear();
     fireEvent.change(screen.getByRole("spinbutton", { name: "횟수" }), { target: { value: "1" } });
     expect(simulate.mock.calls.length).toBeGreaterThan(0);
-    expect(simulate.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(simulate.mock.calls.length).toBeLessThanOrEqual(3);
   });
 });
 

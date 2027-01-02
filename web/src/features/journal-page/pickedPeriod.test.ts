@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { buildPeriodPnlRows, computeHistoryQueryRange } from "./journalEngine";
 import { useJournalStore } from "./journalStore";
-import { periodLabel, periodOfRange, periodName } from "./pickedPeriod";
+import { nearestDay, periodAround, periodLabel, periodOfRange, periodName } from "./pickedPeriod";
 
 const TODAY = "2026-12-11";
 const opening = useJournalStore.getState();
@@ -69,4 +69,13 @@ test("손익 기준에 적는 기간 이름은 오늘이 든 날과 주를 따�
   expect(periodName({ type: "month", anchor: "2026-10-31" }, ["2026-10-01", "2026-10-31"], today)).toBe("10월");
   expect(periodName({ type: "month", anchor: "2025-10-31" }, ["2025-10-01", "2025-10-31"], today)).toContain("2025");
   expect(periodName({ type: "all", anchor: today }, ["2016-01-01", today], today)).toBe("전체");
+});
+
+describe("매매가 없는 기간", () => {
+  test("가장 가까운 매매일을 찾고 기간 단위는 그대로 둔다", () => {
+    expect(nearestDay(["2026-11-20", "2026-12-08", "2026-12-24"], ["2026-12-14", "2026-12-18"])).toBe("2026-12-08");
+    expect(nearestDay([], ["2026-12-14", "2026-12-18"])).toBeNull();
+    expect(periodAround({ type: "month", anchor: TODAY }, "2026-11-20")).toEqual({ type: "month", anchor: "2026-11-20" });
+    expect(periodAround({ type: "range", anchor: TODAY, end: TODAY }, "2026-11-20")).toEqual({ type: "week", anchor: "2026-11-20" });
+  });
 });

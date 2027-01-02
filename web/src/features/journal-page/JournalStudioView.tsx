@@ -20,9 +20,10 @@ import {
   tradeRetPct,
 } from "./journalEngine";
 import { useJournalStore } from "./journalStore";
-import { periodLabel as periodLabelOf, periodName } from "./pickedPeriod";
+import { periodAround, periodLabel as periodLabelOf, periodName } from "./pickedPeriod";
 import type { JournalBar, JournalFill, JournalNote, JournalSummary, JournalTf, JournalTrade } from "./journalTypes";
 import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
+import { NoTradesState } from "./NoTradesState";
 import { BookRun } from "./replay/BookRun";
 import { ReplayColumn } from "./replay/ReplayColumn";
 import { ReplayTransport } from "./replay/ReplayTransport";
@@ -30,7 +31,7 @@ import { StudioChart } from "./replay/StudioChart";
 import { useStudioReplay } from "./replay/useStudioReplay";
 import { isReviewed, nextUnreviewed } from "./review";
 import { BrokenRules } from "./rules/BrokenRules";
-import type { PatternIndex } from "./journalPatternConditions";
+import type { Judgements } from "./rules/ruleJudgement";
 import { salesMatchingFilters, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { SaleDetail } from "./SaleDetail";
 import { symbolNamesOf, symbolOptionsOf } from "./symbolOptions";
@@ -63,7 +64,9 @@ interface Props {
   readonly historyError: string | null;
   readonly historyGap: HistoryGap | null;
   readonly onRetryHistory: () => void;
-  readonly patterns: PatternIndex;
+  readonly judged: Judgements;
+  readonly hasRules: boolean;
+  readonly nearestTradedDay: string | null;
   readonly notesOverride?: Record<string, JournalNote>;
   readonly noteSaveStateOf?: (tradeId: string) => NoteSaveState;
   readonly onSaveMemo?: (trade: JournalTrade, memo: string, fallbackTags: readonly string[]) => void;
@@ -110,7 +113,9 @@ export function JournalStudioView({
   historyError,
   historyGap,
   onRetryHistory,
-  patterns,
+  judged,
+  hasRules,
+  nearestTradedDay,
   notesOverride,
   noteSaveStateOf,
   onSaveMemo,
@@ -134,6 +139,7 @@ export function JournalStudioView({
   const selectTrade = useJournalStore((s) => s.selectTrade);
   const selectSymbol = useJournalStore((s) => s.selectSymbol);
   const setTf = useJournalStore((s) => s.setTf);
+  const setPeriod = useJournalStore((s) => s.setPeriod);
   const setDemoMode = useJournalStore((s) => s.setDemoMode);
   const saveMemo = useJournalStore((s) => s.saveMemo);
   const toggleTradeTag = useJournalStore((s) => s.toggleTradeTag);
@@ -148,6 +154,7 @@ export function JournalStudioView({
   const [replaying, setReplaying] = useState(false);
 
   const symbolNames = useMemo(() => symbolNamesOf(allTrades, held, sales), [allTrades, held.period, sales]);
+  const symbolName = useCallback((each: string) => symbolNames.get(each) ?? each, [symbolNames]);
   const periodSymbols = useMemo(
     () => symbolOptionsOf(symbolNamesOf(periodTrades, held, sales), symbolNames, filters.sym),
     [periodTrades, held.period, sales, symbolNames, filters.sym],
@@ -211,7 +218,7 @@ export function JournalStudioView({
   };
 
   const tokens = useMemo(() => activeFilterTokens(filters, symbolNames), [filters, symbolNames]);
-  const extraTokens = useMemo(() => tokens.filter((t) => t.key !== "sym" && t.key !== "tag"), [tokens]);
+  const extraTokens = useMemo(() => tokens.filter((t) => t.key !== "sym" && t.key !== "tag" && t.key !== "broken"), [tokens]);
 
   const selectionIdentity = selectedTrade?.id ?? code ?? "";
   useEffect(() => {
@@ -351,6 +358,9 @@ export function JournalStudioView({
     replayFill: activeTrades.length > 0 ? replay.stepFill : null,
   });
 
+  const filtered = tokens.length > 0 || quick !== "all";
+  const nothing = historyGap === null && activeRow === null && !filtered && held.notice === null;
+
   return (
     <div className="jrn-shell">
       <JournalTopBar
@@ -361,6 +371,8 @@ export function JournalStudioView({
         symbols={periodSymbols}
         tokens={extraTokens}
         summary={summary}
+        summaryShown={historyGap === null && !nothing}
+        hasRules={hasRules}
         isSyncingHistory={isSyncingHistory}
         pendingDays={pendingDays}
         fillRequest={fillRequest}
@@ -372,6 +384,14 @@ export function JournalStudioView({
         <div className="jrn-state-wrap">
           <HistoryGapState gap={historyGap} errorText={historyError} onRetry={onRetryHistory} />
         </div>
+      ) : nothing ? (
+        <NoTradesState
+          nearest={nearestTradedDay}
+          year={range[0].slice(0, 4)}
+          demoOffered={!hasRealTrades && !demoMode}
+          onNearest={(day) => setPeriod(periodAround(period, day))}
+          onDemo={() => setDemoMode(true)}
+        />
       ) : (
         <>
           {replay.target !== null && <BookRun key={`${replay.target.code}|${replay.target.date}`} {...replay.target} speed={replay.speed} onChange={replay.onRun} />}
@@ -390,15 +410,15 @@ export function JournalStudioView({
               rows={soldRows}
               soldPeriod={periodName(period, range, today)}
               saleStatusOf={saleStatusOf}
+              judged={judged}
+              symbolName={symbolName}
               sort={sort}
               activeKey={activeRow?.key ?? null}
-              filtered={tokens.length > 0 || quick !== "all"}
+              filtered={filtered}
               syncing={isSyncingHistory}
-              demoOffered={!hasRealTrades && !demoMode}
               onSort={setSort}
               onSelect={pickRow}
               onClear={() => clearFilter("*")}
-              onDemo={() => setDemoMode(true)}
             />
 
             <section className="jrn-detail-col" aria-label="고른 매매">
@@ -436,7 +456,7 @@ export function JournalStudioView({
 
                   <ReplayTransport replay={replay} />
 
-                  <TradeRounds trades={activeTrades} notes={notes} afterCost={afterCost} opened={selectedTrade} picked={pickedTrade} onToggle={toggleTrade} onPoint={setPointed}>
+                  <TradeRounds key={code} trades={activeTrades} notes={notes} afterCost={afterCost} range={range} judged={judged} symbolName={symbolName} opened={selectedTrade} picked={pickedTrade} onToggle={toggleTrade} onPoint={setPointed}>
                     {selectedTrade !== null && selectedNote !== null && (
                       <>
                         <FillsTable fills={openedFills} pickedKey={pickedKey} withAmount={!columnShown} highlightKey={highlightKey} onHighlight={setHighlightKey} onPick={pickFill} />
@@ -450,7 +470,7 @@ export function JournalStudioView({
                           onFlush={() => onFlushMemo?.()}
                         >
                           {selectedHeld === null && (
-                            <BrokenRules trade={selectedTrade} allTrades={allTrades} held={holdings} notes={notes} patterns={patterns} afterCost={afterCost} demo={demoMode} today={today} />
+                            <BrokenRules judgement={judged.get(selectedTrade.id)} symbolName={symbolName} />
                           )}
                         </MemoPanel>
                       </>

@@ -53,8 +53,11 @@ import {
   TodayOnlyNotice,
   PastUnavailableNotice,
 } from "./TodayOnlyNotice";
+import { nearestDay } from "./pickedPeriod";
 import { usePendingDaysBackfill } from "./usePendingDaysBackfill";
+import { isBroken } from "./rules/ruleJudgement";
 import { RulesView } from "./rules/RulesView";
+import { useJudgedTrades } from "./rules/useJudgedTrades";
 import { useJournalRules } from "./rules/useJournalRules";
 import { usePublicJournalNotes } from "./usePublicJournalNotes";
 import { useSymbolHistory } from "./useSymbolHistory";
@@ -99,6 +102,7 @@ export function JournalPage() {
   const pageTitle = PAGE_TITLE[tab];
   const publicMode = usePublicMode();
   const demoMode = useJournalStore((s) => s.demoMode);
+  const setDemoMode = useJournalStore((s) => s.setDemoMode);
   const keyConnected = useHasOrderableAccount();
 
   if (publicMode && !keyConnected && !demoMode) {
@@ -108,7 +112,7 @@ export function JournalPage() {
     return (
       <PageFrame title={pageTitle} fullWidth drop>
         <div className="jrn-root" data-testid="journal-page">
-          <PublicNoKeyNotice />
+          <PublicNoKeyNotice onDemo={() => setDemoMode(true)} />
         </div>
       </PageFrame>
     );
@@ -438,6 +442,17 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   );
   const patternIndex = useMemo(() => patternIndexOf(patternReadings), [patternReadings]);
 
+  const judges = desktop && tab === "studio";
+  const looked = useMemo(
+    () => (judges ? allTrades.filter(({ code, exitDay }) => code === shownCode || (exitDay >= range[0] && exitDay <= range[1])) : NO_TRADES),
+    [judges, allTrades, shownCode, range],
+  );
+  const judged = useJudgedTrades({ looked, allTrades, held: heldNow, rules, notes, patterns: patternIndex, afterCost, demo: demoMode, today });
+  const brokenUnavailable = !judges || rules.length === 0;
+  useEffect(() => {
+    if (brokenUnavailable && filters.broken !== null) clearFilter("broken");
+  }, [brokenUnavailable, filters.broken, clearFilter]);
+
   usePendingDaysBackfill({
     scopeKey: backfillScopeKey,
     enabled: !demoMode,
@@ -448,8 +463,8 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   });
 
   const filteredTrades = useMemo(
-    () => periodTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, patternIndex)),
-    [periodTrades, filters, notes, afterCost, patternIndex],
+    () => periodTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, patternIndex) && (filters.broken === null || isBroken(judged, t))),
+    [periodTrades, filters, notes, afterCost, patternIndex, judged],
   );
 
   const filteredHeld = useMemo(
@@ -484,6 +499,11 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
   const summary = useMemo(
     () => summaryWithSales(aggregateSummary(filteredTrades, afterCost), filteredSales, afterCost),
     [filteredTrades, filteredSales, afterCost],
+  );
+
+  const nearestTradedDay = useMemo(
+    () => nearestDay([...allTrades, ...heldNow].map(({ exitDay }) => exitDay).concat(allSales.map(({ day }) => day)), range),
+    [allTrades, heldNow, allSales, range],
   );
 
   const pendingDays = demoMode ? 0 : pendingFromServer;
@@ -674,7 +694,9 @@ function JournalContent({ tab, publicMode, desktop }: ContentProps) {
             historyError={historyError}
             historyGap={historyGap}
             onRetryHistory={retryHistory}
-            patterns={patternIndex}
+            judged={judged}
+            hasRules={rules.length > 0}
+            nearestTradedDay={nearestTradedDay}
             notesOverride={notes}
             noteSaveStateOf={publicMode && !demoMode ? publicNotes.saveStateOf : undefined}
             onSaveMemo={publicMode && !demoMode ? publicNotes.saveMemo : undefined}

@@ -3,6 +3,8 @@ import { create } from "zustand";
 import { NO_JOURNAL_RULES, type StoredJournalRule, type StoredJournalRules } from "../../../persist/journalRules";
 import { useUiStore } from "../../../stores/ui";
 import { covers, MAX_JOURNAL_RULES, merged, readRules, sameSpec, without, type JournalRule, type RuleSpec } from "./ruleModel";
+
+const BEFORE_EVERY_TRADE = 0;
 const useDemoRules = create<{ rules: StoredJournalRules }>()(() => ({ rules: NO_JOURNAL_RULES }));
 
 export const resetDemoRules = (): void => useDemoRules.setState({ rules: NO_JOURNAL_RULES });
@@ -27,16 +29,20 @@ const isFull = (stored: StoredJournalRules): boolean => stored.filter(({ on }) =
 
 const newRuleId = () => `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-function ruleActions(read: () => StoredJournalRules, write: (rules: StoredJournalRules) => void) {
+function ruleActions(read: () => StoredJournalRules, write: (rules: StoredJournalRules) => void, now: () => number) {
   const add = (spec: RuleSpec): string | null => {
     const same = readRules(read()).find((rule) => sameSpec(rule, spec));
     if (same !== undefined) return same.id;
     if (isFull(read())) return null;
     const id = newRuleId();
-    write([...read(), { ...spec, id, on: true }]);
+    write([...read(), { ...spec, id, on: true, since: now() }]);
     return id;
   };
-  const change = (id: string, spec: RuleSpec) => write(read().map((entry) => (entry.id === id ? { ...spec, id, on: true } : entry)));
+  const change = (id: string, spec: RuleSpec) => {
+    const held = readRules(read()).find((rule) => rule.id === id);
+    if (held !== undefined && sameSpec(held, spec)) return;
+    write(read().map((entry) => (entry.id === id ? { ...spec, id, on: true, since: now() } : entry)));
+  };
   const remove = (id: string): RemovedRule | null => {
     const index = read().findIndex((entry) => entry.id === id);
     const entry = read()[index];
@@ -73,11 +79,13 @@ function ruleActions(read: () => StoredJournalRules, write: (rules: StoredJourna
 const accountActions = ruleActions(
   () => useUiStore.getState().prefs.journalRules,
   (rules) => useUiStore.getState().setJournalRules(rules),
+  () => Date.now(),
 );
 
 const demoActions = ruleActions(
   () => useDemoRules.getState().rules,
   (rules) => useDemoRules.setState({ rules }),
+  () => BEFORE_EVERY_TRADE,
 );
 
 export function useJournalRules(demo: boolean): JournalRules {
