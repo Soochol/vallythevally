@@ -7,6 +7,7 @@ import sys
 
 from retrading_theme import (
     KST,
+    REPO,
     REMOTE_BARS,
     Refused,
     clean_text,
@@ -21,9 +22,12 @@ from retrading_theme import (
     write_json,
 )
 
-CLUSTER_HIGH_RATE = 8
-CLUSTER_STOCKS = 3
-NEWS_WITHIN_DAYS = 21
+CRITERIA = json.loads((REPO / "crates/collector/src/leading_sectors/criteria.json").read_text())
+CLUSTER_HIGH_RATE = CRITERIA["surgedHighRate"]
+CLUSTER_STOCKS = CRITERIA["surgedStocks"]
+FIRM_RATE = CRITERIA["firmRate"]
+AVERAGE_RATE = CRITERIA["averageRate"]
+NEWS_WITHIN_DAYS = CRITERIA["noteWithinDays"]
 RECENT_WITHIN_DAYS = 7
 FEWEST_STARS = 2
 SENTENCE_CHARS = 90
@@ -31,6 +35,13 @@ STAR_REASON_CHARS = 60
 STARS = ("recent", "settled", "direct", "money", "newMarket")
 CLUSTERS = "leading-clusters.json"
 SERVED_SHARED_DIR = "vally-data/hoga/shared"
+
+REMOTE_DAYTIME = '''
+import json, pathlib, sys
+path = pathlib.Path.home() / sys.argv[1] / "leading-sectors-intraday" / (sys.argv[2] + ".json")
+sectors = json.loads(path.read_text())["sectors"] if path.exists() else []
+print(json.dumps({sector["name"]: sector["reason"]["summary"] for sector in sectors if sector["reason"]}, ensure_ascii=False))
+'''
 
 REMOTE_WRITER = '''
 import base64, json, os, pathlib, sys
@@ -71,7 +82,15 @@ def in_cluster(member):
     return member["highRate"] >= CLUSTER_HIGH_RATE
 
 
-def clusters_of(day, themes, bars, date):
+def leads(members):
+    return (
+        sum(map(in_cluster, members)) >= CLUSTER_STOCKS
+        and sum(member["changeRate"] >= FIRM_RATE for member in members) * 2 >= len(members)
+        and sum(member["changeRate"] for member in members) / len(members) >= AVERAGE_RATE
+    )
+
+
+def clusters_of(day, themes, bars, date, daytime):
     if not any(found and found[-1]["day"] == int(date) for found in bars.values()):
         raise Refused(f"{date} 일봉이 아직 없어 고가를 알 수 없습니다. 장이 끝나고 일봉이 들어온 뒤 다시 실행합니다")
     names = {row["code"]: row["name"] for row in day["symbols"]}
@@ -80,18 +99,19 @@ def clusters_of(day, themes, bars, date):
     for theme in themes:
         members = [member_of(code, names.get(code, code), bars.get(code, []), traded, gained, date) for code in theme["symbols"]]
         members = sorted(filter(None, members), key=lambda member: -member["changeRate"])
-        if sum(map(in_cluster, members)) >= CLUSTER_STOCKS:
-            found.append({"name": theme["name"], "members": members})
+        if members and (theme["name"] in daytime or leads(members)):
+            found.append({"name": theme["name"], "members": members, "daytime": daytime.get(theme["name"])})
     return sorted(found, key=lambda cluster: -sum(map(in_cluster, cluster["members"])))
 
 
 def cluster_table(clusters):
-    lines = ["| 테마 | 고가 8% 이상 (고가 / 지금) | 거래대금 |", "|---|---|---|"]
+    lines = ["| 테마 | 평균 | 고가 8% 이상 (고가 / 지금) | 거래대금 | 장중에 찾은 이유 |", "|---|---|---|---|---|"]
     for cluster in clusters:
         rising = sorted(filter(in_cluster, cluster["members"]), key=lambda member: -member["highRate"])
         stocks = ", ".join(f"{member['name']} {member['highRate']:+.1f}/{member['changeRate']:+.1f}" for member in rising)
         amount = sum(member["tradedMillionWon"] for member in cluster["members"]) / 100
-        lines.append(f"| {cluster['name']} | {len(rising)}종목: {stocks} | {amount:,.0f}억 |")
+        average = sum(member["changeRate"] for member in cluster["members"]) / len(cluster["members"])
+        lines.append(f"| {cluster['name']} | {average:+.1f} | {len(rising)}종목: {stocks} | {amount:,.0f}억 | {cluster['daytime'] or '-'} |")
     return "\n".join(lines)
 
 
@@ -103,10 +123,11 @@ def run_clusters(args):
     with forwarded_env() as env:
         themes = themes_json(env, "list")["themes"]
     bars = read_server(REMOTE_BARS, date, "2", ",".join(themes_by_stock(themes)))
-    clusters = clusters_of(day, themes, bars, date)
+    daytime = read_server(REMOTE_DAYTIME, args.shared_dir, date)
+    clusters = clusters_of(day, themes, bars, date, daytime)
     path = review_folder(date) / CLUSTERS
     write_json(path, {"date": date, "asOf": min(ranking["receivedAt"] for ranking in day["rankings"].values()), "clusters": clusters})
-    print(path, cluster_table(clusters) if clusters else "고가가 8% 이상 오른 종목이 세 개 넘게 모인 테마가 없습니다", sep="\n")
+    print(path, cluster_table(clusters) if clusters else "주도섹터 조건에 맞는 테마가 없습니다", sep="\n")
 
 
 def sentence(value, limit, label):
@@ -186,6 +207,7 @@ def parser():
     commands = root.add_subparsers(dest="command", required=True)
     clusters = commands.add_parser("clusters")
     clusters.add_argument("--date")
+    clusters.add_argument("--shared-dir", default=SERVED_SHARED_DIR)
     clusters.set_defaults(run=run_clusters)
     save = commands.add_parser("save")
     save.add_argument("notes")

@@ -1,8 +1,7 @@
 import { type CSSProperties, type MouseEvent, type PointerEvent, useCallback, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router";
-import type { LeadingSector } from "../../api/generated/LeadingSector";
 import type { LeadingSectorMember } from "../../api/generated/LeadingSectorMember";
-import type { LeadingSectors } from "../../api/generated/LeadingSectors";
+import type { LeadingSectorStars } from "../../api/generated/LeadingSectorStars";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
 import { rateFill, rateSide } from "../../lib/heat/colors";
 import { fitTileText, rateSlotOf, type TextWidth, type TileTextSizes } from "../../lib/heat/tileFit";
@@ -11,7 +10,8 @@ import { TipRow, TipTitle } from "../overlay/TipContent";
 import { usePointerTip } from "../overlay/usePointerTip";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { arrange } from "./arrange";
-import { cardRows, koreanMonthDay, type NewsGroup, sectorTraded, shownMembers, slippedFromHigh, STAR_QUESTIONS } from "./leadingSectors";
+import { cardRows, koreanMonthDay, type NewsGroup, sectorTraded, type ShownDay, shownMembers, type ShownSector, slippedFromHigh, STAR_QUESTIONS } from "./leadingSectors";
+import { SectorNewsLine } from "./SectorNews";
 import { SectorStars, Star } from "./SectorStars";
 import { ThemeWatchButton, useThemeWatchContextMenu } from "./ThemeWatchMenu";
 import { DEFAULT_RANGE } from "./settings";
@@ -94,11 +94,9 @@ function MemberTiles({ members }: { members: readonly LeadingSectorMember[] }) {
   );
 }
 
-const SectorTraded = ({ sector }: { sector: LeadingSector }) => <span className="hm-lead-traded">{formatKrwCompact(sectorTraded(sector), "short")}</span>;
+const SectorTraded = ({ sector }: { sector: ShownSector }) => <span className="hm-lead-traded">{formatKrwCompact(sectorTraded(sector), "short")}</span>;
 
-const Summary = ({ sector }: { sector: LeadingSector }) => <p className="hm-lead-summary"><a href={sector.article.url} target="_blank" rel="noopener noreferrer">{sector.summary}</a></p>;
-
-function SectorCard({ sector, selected, onSelect }: { sector: LeadingSector; selected: boolean; onSelect(name: string): void }) {
+function SectorCard({ sector, selected, onSelect }: { sector: ShownSector; selected: boolean; onSelect(name: string): void }) {
   const members = useMemo(() => shownMembers(sector.members), [sector.members]);
   const selectFromCard = (event: MouseEvent<HTMLElement>) => {
     const target = event.target as Element;
@@ -110,10 +108,10 @@ function SectorCard({ sector, selected, onSelect }: { sector: LeadingSector; sel
         <h2 className="hm-lead-name page-part-title">
           <button type="button" aria-pressed={selected} onClick={() => onSelect(sector.name)}>{sector.name}</button>
         </h2>
-        <SectorStars name={sector.name} stars={sector.stars} />
+        {sector.stars !== null && <SectorStars name={sector.name} stars={sector.stars} />}
         <SectorTraded sector={sector} />
       </header>
-      <Summary sector={sector} />
+      <SectorNewsLine sector={sector} />
       <MemberTiles members={members} />
     </section>
   );
@@ -123,7 +121,7 @@ const barShare = (rate: number) => ({ "--bar-share": Math.min(Math.max(rate, 0) 
 
 const strongestFirst = (members: readonly LeadingSectorMember[]) => [...members].sort((a, b) => b.changeRate - a.changeRate);
 
-const packOf = ({ name, members }: LeadingSector): SymbolPack => ({ name, codes: strongestFirst(members).map((member) => member.symbol) });
+const packOf = ({ name, members }: ShownSector): SymbolPack => ({ name, codes: strongestFirst(members).map((member) => member.symbol) });
 
 function MemberBars({ members }: { members: readonly LeadingSectorMember[] }) {
   const send = useSendSymbol();
@@ -165,25 +163,31 @@ function MemberBars({ members }: { members: readonly LeadingSectorMember[] }) {
   );
 }
 
-function SectorDetail({ sector }: { sector: LeadingSector }) {
+function StarReasons({ stars }: { stars: LeadingSectorStars }) {
+  return (
+    <ul className="hm-lead-why-list" aria-label="호재의 별">
+      {STAR_QUESTIONS.map(([key, label]) => (
+        <li key={key} data-met={stars[key].met ? "" : undefined}>
+          <Star filled={stars[key].met} />
+          <b>{label}</b>
+          <span>{stars[key].reason}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function SectorDetail({ sector }: { sector: ShownSector }) {
   return (
     <section className="hm-theme-detail hm-lead-detail" aria-label={`${sector.name} 목록`}>
       <header className="hm-theme-head">
         <h2 className="hm-theme-title page-section-title">{sector.name}</h2>
-        {slippedFromHigh(sector.members) && <span className="hm-lead-slipped">고가에서 밀림</span>}
+        {sector.stars !== null && slippedFromHigh(sector.members) && <span className="hm-lead-slipped">고가에서 밀림</span>}
         <SectorTraded sector={sector} />
       </header>
-      <Summary sector={sector} />
+      <SectorNewsLine sector={sector} />
       <ThemeWatchButton pack={packOf(sector)} />
-      <ul className="hm-lead-why-list" aria-label="호재의 별">
-        {STAR_QUESTIONS.map(([key, label]) => (
-          <li key={key} data-met={sector.stars[key].met ? "" : undefined}>
-            <Star filled={sector.stars[key].met} />
-            <b>{label}</b>
-            <span>{sector.stars[key].reason}</span>
-          </li>
-        ))}
-      </ul>
+      {sector.stars !== null && <StarReasons stars={sector.stars} />}
       <MemberBars members={sector.members} />
     </section>
   );
@@ -241,14 +245,14 @@ export function LeadingSectorsBoard({ groups }: { groups: readonly NewsGroup[] }
   );
 }
 
-export function LeadingSectorsOverview({ answer }: { answer: LeadingSectors }) {
-  const day = answer.latest;
-  if (day === null || day.sectors.length === 0) return null;
+export function LeadingSectorsOverview({ day }: { day: ShownDay }) {
+  const count = day.groups.reduce((sum, group) => sum + group.sectors.length, 0);
+  if (count === 0) return null;
   return (
     <section className="hm-overview" aria-label="주도섹터 요약">
       <div className="hm-overview-stats">
-        <span>{koreanMonthDay(day.date)}{!answer.isToday && " 분석"}</span>
-        <span>{day.sectors.length}개 섹터</span>
+        <span>{koreanMonthDay(day.date)}{!day.isToday && " 분석"}</span>
+        <span>{count}개 섹터</span>
       </div>
     </section>
   );

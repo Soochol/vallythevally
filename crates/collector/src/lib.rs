@@ -11,6 +11,7 @@ pub mod fs_util;
 pub mod history;
 pub mod keys;
 pub mod kst;
+pub mod leading_sectors;
 pub mod logo;
 pub mod market_calendar;
 pub mod parse;

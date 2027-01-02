@@ -64,8 +64,10 @@ const LINES: WatchDayPage = {
 const ALL_STARS = Object.fromEntries(["recent", "settled", "direct", "money", "newMarket"].map((key) => [key, { met: true, reason: "이유" }])) as never;
 
 const SECTORS: LeadingSectors = {
+  today: TODAY,
   isToday: true,
   isShownDay: true,
+  intraday: null,
   latest: {
     date: TODAY,
     asOf: AT_09_41,
