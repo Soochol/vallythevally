@@ -65,7 +65,7 @@ test("차트가 아닌 페이지의 제목에는 종목이 들어가지 않는�
   await page.goto("/");
   await expect(page.getByTestId("topbar-clock")).toBeVisible();
   await page.clock.fastForward(2000);
-  expect(await page.title()).toBe("retrading");
+  expect(await page.title()).toBe("retrading – 주가가 왜 움직였는지 보여 주는 국내 주식 차트");
 });
 
 test("인터넷이 끊기면 파비콘에 점이 생기고 돌아오면 사라진다", async ({ page, scenario, context }) => {
