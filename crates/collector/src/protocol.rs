@@ -370,10 +370,11 @@ pub enum Command {
     Lanes {
         lanes: Vec<QueryLane>,
     },
+    Renew,
     Shutdown,
 }
 
-const COMMAND_NAMES: [&str; 6] = ["token", "assign", "register", "unregister", "lanes", "shutdown"];
+const COMMAND_NAMES: [&str; 7] = ["token", "assign", "register", "unregister", "lanes", "renew", "shutdown"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -473,6 +474,9 @@ pub enum Event {
     Source(SourceLine),
     HubTap(HubTapLine),
     QuoteLag(QuoteLagMinute),
+    FeedLate {
+        behind_secs: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -692,6 +696,7 @@ mod tests {
             Event::Source(SourceLine { phase: SourcePhase::Up, since: 1_800_000_000, lanes_down: 0, next_probe: None }),
             Event::HubTap(HubTapLine { connected: true, sent: 12, dropped: 3, dropped_idle: 400 }),
             Event::QuoteLag(QuoteLagMinute { minute: 29_975_040, books: 9_000, median_secs: 15, max_secs: 37 }),
+            Event::FeedLate { behind_secs: 7 },
         ];
         for event in events {
             assert_eq!(parse_event(&encode_line(&event)).unwrap(), event);
@@ -763,6 +768,7 @@ mod tests {
         assert!(matches!(parse_command(r#"{"v":2,"cmd":"shutdown","extra":1}"#), Ok(Command::Shutdown)));
         assert!(matches!(parse_command(r#"{"v":2,"cmd":"register","id":"r","items":["005930"],"types":["zz"]}"#), Err(ProtocolError::Invalid { .. })));
         assert_eq!(parse_command(r#"{"v":2,"cmd":"shutdown"}"#), Ok(Command::Shutdown));
+        assert_eq!(parse_command(&encode_line(&Command::Renew)), Ok(Command::Renew));
     }
 
     #[test]

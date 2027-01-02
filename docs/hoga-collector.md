@@ -197,7 +197,7 @@ data/hoga/calendar/
 
 ### 사건 기록 `plan/<YYYYMMDD>.events.jsonl`
 
-사건 하나가 한 줄이고 데이터 폴더의 계획 파일 옆에 덧붙는다.
+사건 하나가 한 줄이고 데이터 폴더의 계획 파일 옆에 덧붙는다. `feed_renewed`는 시세가 밀려 그 키의 연결을 다시 이은 기록이고, `behind_secs`는 그때 밀려 있던 초다([ADR 0165](adr/0165-a-late-server-feed-is-reconnected-one-key-at-a-time-and-its-gap-starts-at-the-last-book.md)).
 
 ## 공용 자료 자식과 일 실행기
 

@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
 use crate::shared::TapParseStats;
-use super::lag::{LATE_SECS, QuoteLagMeter};
+use super::lag::{LATE_SECS, LateWatch, QuoteLagMeter};
 use super::read::{mentions_quote_type, read_books};
 use super::state::{Applied, LiveQuotes};
 use crate::collect::link::Events;
@@ -350,6 +350,7 @@ struct Aggregator {
     stats: Arc<QuoteStats>,
     parse_stats: Arc<TapParseStats>,
     lag: QuoteLagMeter,
+    late: LateWatch,
     events: Events,
 }
 
@@ -376,6 +377,7 @@ async fn run(
         stats,
         parse_stats,
         lag: QuoteLagMeter::starting_at(now_ms),
+        late: LateWatch::default(),
         events,
     };
     aggregator.open_day(KstTime::from_unix_ms(now_ms).date).await;
@@ -432,6 +434,7 @@ impl Aggregator {
             self.now_sec = 0;
             self.down_since = None;
             self.pending_gaps.clear();
+            self.late = LateWatch::default();
             self.published_sealed_minute = None;
             self.as_of_ms = recv_ms;
             self.open_day(kst.date).await;
@@ -450,9 +453,11 @@ impl Aggregator {
         };
         let stats = &self.stats;
         self.parse_stats.lane_parses.fetch_add(1, Ordering::Relaxed);
-        let lag = &mut self.lag;
+        let (lag, late) = (&mut self.lag, &mut self.late);
+        let mut late_behind_secs = None;
         let read = read_books(frame.text.as_str(), |code, row| {
             lag.note(received_sec, row.sec);
+            late_behind_secs = late.note(frame.recv_ms, received_sec, row.sec).or(late_behind_secs);
             match day.take(code, row) {
                 Applied::Counted => QuoteStats::add(&stats.books, 1),
                 Applied::TooLate => QuoteStats::add(&stats.too_late, 1),
@@ -461,6 +466,9 @@ impl Aggregator {
         match read {
             Ok(reading) => QuoteStats::add(&stats.skipped, reading.skipped),
             Err(_) => QuoteStats::add(&stats.unreadable, 1),
+        }
+        if let Some(behind_secs) = late_behind_secs {
+            self.events.feed_late(behind_secs);
         }
     }
 
@@ -480,8 +488,9 @@ impl Aggregator {
     async fn take_link(&mut self, change: LinkChange) {
         let kst = self.ensure_day(change.recv_ms).await;
         let sec = kst.ms_of_day / 1000;
+        let lost_from_sec = self.late.take_lost_from_sec();
         if !change.live {
-            self.down_since.get_or_insert(sec);
+            self.down_since.get_or_insert(lost_from_sec.unwrap_or(sec));
             return;
         }
         if let Some(from_sec) = self.down_since.take()

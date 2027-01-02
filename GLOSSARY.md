@@ -444,7 +444,7 @@ _Avoid_: 관리자 API, 어드민 엔드포인트
 _Avoid_: 접속 로그, 방문 통계
 
 **시세 지연**:
-키움이 호가에 적은 시각과 그 호가를 받은 시각의 차이. 초 단위다. 서버는 연결마다 1분의 중간값과 최댓값을 30일 동안 두고, 사용자 PC의 값은 그 PC에만 둔다. 받던 실시간이 끊긴 **실시간 멈춤**과 구별한다([ADR 0158](docs/adr/0158-feed-lag-is-the-gap-between-the-quote-time-and-its-arrival-kept-as-minute-values.md)).
+키움이 호가에 적은 시각과 그 호가를 받은 시각의 차이. 초 단위다. 서버는 연결마다 1분의 중간값과 최댓값을 30일 동안 두고, 사용자 PC의 값은 그 PC에만 둔다. 5초 이상인 채 이어지면 그 연결을 다시 잇는다([ADR 0165](docs/adr/0165-a-late-server-feed-is-reconnected-one-key-at-a-time-and-its-gap-starts-at-the-last-book.md)). 받던 실시간이 끊긴 **실시간 멈춤**과 구별한다([ADR 0158](docs/adr/0158-feed-lag-is-the-gap-between-the-quote-time-and-its-arrival-kept-as-minute-values.md)).
 _Avoid_: 랙, 딜레이, 끊김
 
 **운영자 역할**:

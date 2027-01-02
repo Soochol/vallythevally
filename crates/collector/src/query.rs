@@ -335,7 +335,7 @@ pub async fn run_query(parts: QueryParts) -> Result<(), String> {
                 }
                 jobs = Some(assignment);
             }
-            Some(Ok(Command::Token { .. } | Command::Register(_) | Command::Unregister(_))) => {
+            Some(Ok(Command::Token { .. } | Command::Register(_) | Command::Unregister(_) | Command::Renew)) => {
                 tracing::warn!("조회 풀 자식은 차선과 배정 명령만 받습니다");
             }
         }

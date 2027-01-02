@@ -136,6 +136,10 @@ impl Events {
         self.emit(Event::QuoteLag(minute));
     }
 
+    pub fn feed_late(&self, behind_secs: u32) {
+        self.emit(Event::FeedLate { behind_secs });
+    }
+
     pub fn heartbeat(&self, frames: u64, bytes: u64, state: SessionState) {
         if let Some(channel) = &self.channel {
             let guard = channel.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

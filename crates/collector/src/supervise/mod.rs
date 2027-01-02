@@ -26,6 +26,7 @@ mod handoff;
 mod journal;
 mod process;
 mod query;
+mod renewal;
 mod restart_window;
 mod schedule;
 mod settings;

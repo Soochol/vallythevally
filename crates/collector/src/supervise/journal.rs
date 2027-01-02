@@ -26,6 +26,7 @@ pub enum JournalEvent {
     ChildRejected { key: KeyName, reason: String },
     Restart { key: KeyName, restart: u32, delay_secs: u64 },
     KeyStopped { key: KeyName, reason: String },
+    FeedRenewed { key: KeyName, behind_secs: u32 },
     Handoff {
         from: KeyName,
         to: KeyName,

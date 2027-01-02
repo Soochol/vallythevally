@@ -147,6 +147,7 @@ enum End {
     Transport(String),
     ControlTimeout(WsControl),
     TokenGone,
+    Late,
 }
 
 impl fmt::Display for End {
@@ -158,6 +159,7 @@ impl fmt::Display for End {
             End::Transport(error) => write!(formatter, "WebSocket 전송 오류: {error}"),
             End::ControlTimeout(control) => write!(formatter, "{} 응답이 시간 안에 오지 않았습니다", control.trnm()),
             End::TokenGone => formatter.write_str("LOGIN에 쓸 토큰이 없습니다"),
+            End::Late => formatter.write_str("시세가 밀려 다시 연결합니다"),
         }
     }
 }
@@ -590,7 +592,7 @@ impl Session {
                     if let Err(exit) = self.mark_down(&end.to_string()) {
                         return exit;
                     }
-                    if self.live_since.is_some_and(|since| since.elapsed() >= self.timings.stable_after) {
+                    if matches!(end, End::Late) || self.live_since.is_some_and(|since| since.elapsed() >= self.timings.stable_after) {
                         self.attempt = 0;
                     }
                     self.retry_later();
@@ -642,7 +644,7 @@ impl Session {
                     *slot = Some(Credential { token, generation });
                 }
             }
-            Command::Assign { .. } | Command::Lanes { .. } => {}
+            Command::Assign { .. } | Command::Lanes { .. } | Command::Renew => {}
             Command::Register(registration) => {
                 let chunks = self.registry.add(Chunk::split(&registration));
                 self.queue_ops(OpKind::Register, chunks);
@@ -679,6 +681,7 @@ impl Session {
         self.announce_live_if_ready()?;
         loop {
             match self.recv(conn, None).await? {
+                Wake::Command(Command::Renew) if self.live => return Err(End::Late.into()),
                 Wake::Command(command) => {
                     self.take_command(command)?;
                     self.drain_queue(conn).await?;
