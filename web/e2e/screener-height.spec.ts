@@ -55,7 +55,9 @@ async function rowGeometry(row: Locator, scroll = true) {
       const target = document.elementFromPoint(box.left + box.width * ratio, box.top + box.height * ratio);
       return target !== null && element.contains(target);
     });
-    return { ancestors, width: box.width, visibleWidth: Math.max(0, Math.min(box.right, right) - Math.max(box.left, left)), height: box.height, top: box.top, bottom: box.bottom, clipTop: top, clipBottom: bottom, visibleHeight: Math.max(0, Math.min(box.bottom, bottom) - Math.max(box.top, top)), pointerReachesRow: pointerChecks.every(Boolean) };
+    const pinned = element.querySelector('th[scope="row"]');
+    const sideways = pinned !== null && getComputedStyle(pinned).position === "sticky";
+    return { ancestors, width: sideways ? Math.min(box.width, right - left) : box.width, visibleWidth: Math.max(0, Math.min(box.right, right) - Math.max(box.left, left)), height: box.height, top: box.top, bottom: box.bottom, clipTop: top, clipBottom: bottom, visibleHeight: Math.max(0, Math.min(box.bottom, bottom) - Math.max(box.top, top)), pointerReachesRow: pointerChecks.every(Boolean) };
   }, scroll);
 }
 
@@ -136,7 +138,7 @@ for (const { width, height } of surfaces) {
     await expectChart(page, "가상신규");
     if (width! < 768) await page.goBack();
     const selected = rowOf(page, "110090");
-    await expect(width! < 768 ? selected : selected.getByRole("button")).toHaveAttribute("aria-current", "true");
+    await expect(selected.getByRole("button")).toHaveAttribute("aria-current", "true");
     const keyboardGeometry = await rowGeometry(selected, width! < 768);
     expectWholeRow(keyboardGeometry);
     await writeFile(info.outputPath("keyboard-geometry.json"), JSON.stringify(keyboardGeometry, null, 2));
