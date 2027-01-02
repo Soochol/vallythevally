@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -53,6 +54,8 @@ def server_host():
 
 
 def ssh(*words):
+    if os.environ.get("RETRADING_ON_SERVER"):
+        return ["sh", "-c", " ".join(words)]
     return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=30", server_host(), *words]
 
 

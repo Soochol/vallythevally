@@ -26,6 +26,10 @@ class Unready(Exception):
     pass
 
 
+class Closed(Unready):
+    pass
+
+
 def clock(seconds):
     return datetime.datetime.fromtimestamp(seconds, KST).strftime("%H:%M")
 
@@ -245,8 +249,9 @@ def overnight_news(port, since, day, last):
 def collect(request):
     day, slot, port, last = request["date"], request["slot"], request["port"], request["last"]
     events = calendar(day)
-    if slot != "06" and (reason := closed_reason(day, events)):
-        raise Unready(f"{day}은 거래일이 아닙니다: {reason}")
+    reason = closed_reason(day, events)
+    if slot != "06" and reason:
+        raise Closed(f"{day}은 거래일이 아닙니다: {reason}")
     db = sqlite3.connect(f"file:{SHARED / 'history/history.db'}?mode=ro", uri=True)
     themes = [{"name": theme["name"], "symbols": theme["symbols"]} for theme in json.loads((SHARED / "recommended-themes.json").read_text())["themes"]]
     codes = sorted({code for theme in themes for code in theme["symbols"]})
@@ -256,7 +261,7 @@ def collect(request):
     source = {
         "date": day, "slot": slot, "previous": previous, "days": days, "themes": themes, "calendar": events,
         "names": {code: names.get(code, code) for code in codes}, "series": series, "indexPath": index_path,
-        "overview": {"previous": overview(previous)},
+        "overview": {"previous": overview(previous)}, "closed": reason,
     }
     if slot == "06":
         source["news"] = overnight_news(port, max(f"{previous} 20:00", request.get("since", "")), day, last)
@@ -287,7 +292,7 @@ def main():
     try:
         answer = article_bodies(request) if "articles" in request else symbol_news(request) if "symbols" in request else collect(request)
     except Unready as reason:
-        answer = {"failed": str(reason)}
+        answer = {"failed": str(reason), "closed": isinstance(reason, Closed)}
     print(json.dumps(answer, ensure_ascii=False))
 
 

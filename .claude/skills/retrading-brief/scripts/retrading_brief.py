@@ -29,6 +29,10 @@ HEADINGS = {
 }
 
 
+class NothingToWrite(SystemExit):
+    pass
+
+
 def kept(args, name):
     return KEPT / args.date / args.slot / name
 
@@ -43,7 +47,7 @@ def on_server(program, sent, *words, failure):
 def from_server(request):
     answer = on_server("remote_brief_reader.py", request, failure="서버에서 자료를 읽지 못했습니다")
     if answer.get("failed"):
-        raise SystemExit(answer["failed"])
+        raise (NothingToWrite if answer.get("closed") else SystemExit)(answer["failed"])
     return answer
 
 
@@ -98,6 +102,10 @@ def read_abroad(source, model, wanted):
     return picked, spent
 
 
+def night_before(date):
+    return (datetime.strptime(date, "%Y-%m-%d") - timedelta(days=1)).date().isoformat()
+
+
 def prepare(args):
     if too_early(args.date, args.slot, datetime.now(KST)):
         raise SystemExit(f"{args.date} {args.slot}:00 시황은 {READY_FROM[args.slot]}부터 쓸 수 있습니다")
@@ -110,6 +118,8 @@ def prepare(args):
             source["us"] = us_market.read(args.date)
         except us_market.UsMarketFailed as failure:
             raise SystemExit(str(failure)) from failure
+        if source["closed"] and source["us"]["session"] != night_before(args.date):
+            raise NothingToWrite(f"{args.date}은 우리 시장도 간밤의 미국장도 쉬었습니다")
     news = source.pop("news")
     prices = brief_facts.Prices(source)
     surged = [prices.names[code] for code, _ in brief_facts.surged_stocks(prices, prices.days[-1])] if args.slot == "16" else []
@@ -191,10 +201,15 @@ def publish(args):
     print(f"올린 시황: {written}")
 
 
+def withdraw(args):
+    done = on_server("remote_brief_withdrawer.py", {"date": args.date, "slot": args.slot}, SERVED_SHARED_DIR, failure="서버에서 내리지 못했습니다")["withdrawn"]
+    print(f"내린 시황: {done}" if done else "올라가 있는 시황이 없습니다")
+
+
 def parser():
     top = argparse.ArgumentParser(prog="retrading_brief.py")
     commands = top.add_subparsers(dest="command", required=True)
-    for name, run in (("prepare", prepare), ("propose", propose), ("show", show), ("publish", publish)):
+    for name, run in (("prepare", prepare), ("propose", propose), ("show", show), ("publish", publish), ("withdraw", withdraw)):
         command = commands.add_parser(name)
         command.add_argument("slot", choices=brief_writer.SLOTS)
         command.add_argument("--date", default=datetime.now(KST).date().isoformat())
