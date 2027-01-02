@@ -5,11 +5,9 @@ import { symbolLogos } from "../../stores/symbolLogos";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import {
   ConsensusDots,
-  DirectionBar,
   HorizontalCandle,
   MatrixCell,
   MatrixGrid,
-  MiniHeatmap,
   PHONE_DENSITY_HEIGHT,
   PHONE_VIRTUAL_MAX_ROWS,
   PhoneStockRow,
@@ -19,7 +17,6 @@ import {
   PriceText,
   RateBadge,
   SectionTabs,
-  Sparkline,
   SymbolName,
   VirtualList,
 } from "./index";
@@ -30,19 +27,17 @@ interface SampleRow {
   readonly price: string;
   readonly rate: string;
   readonly direction: "up" | "down" | "flat";
-  readonly series: readonly number[];
 }
 
 const SAMPLE_ROWS: readonly SampleRow[] = [
-  { code: "000660", name: "SK하이닉스", price: "214,500", rate: "+1.66%", direction: "up", series: [210000, 212000, 214500] },
-  { code: "035420", name: "NAVER", price: "198,700", rate: "−1.44%", direction: "down", series: [201600, 199800, 198700] },
+  { code: "000660", name: "SK하이닉스", price: "214,500", rate: "+1.66%", direction: "up" },
+  { code: "035420", name: "NAVER", price: "198,700", rate: "−1.44%", direction: "down" },
 ];
 
-const COLUMNS: readonly [PhoneTableColumn<SampleRow, "name" | "price" | "rate" | "spark">, ...PhoneTableColumn<SampleRow, "name" | "price" | "rate" | "spark">[]] = [
+const COLUMNS: readonly [PhoneTableColumn<SampleRow, "name" | "price" | "rate">, ...PhoneTableColumn<SampleRow, "name" | "price" | "rate">[]] = [
   { key: "name", label: "종목", sortable: true, render: (row) => <SymbolName name={row.name} /> },
   { key: "price", label: "현재가", numeric: true, sortable: true, render: (row) => <PriceText>{row.price}</PriceText> },
   { key: "rate", label: "등락", numeric: true, sortable: true, render: (row) => <RateBadge direction={row.direction}>{row.rate}</RateBadge> },
-  { key: "spark", label: "오늘", align: "center", render: (row) => <Sparkline values={row.series} prevClose={row.series[0]} /> },
 ];
 
 beforeEach(() => {
@@ -57,7 +52,7 @@ afterEach(() => {
 
 describe("PhoneTable", () => {
   it("첫 열 고정 표와 정렬·행 선택·밀도·기존 listRow 부품을 연결한다", () => {
-    const onSort = vi.fn<(next: PhoneTableSort<"name" | "price" | "rate" | "spark">) => void>();
+    const onSort = vi.fn<(next: PhoneTableSort<"name" | "price" | "rate">) => void>();
     const onRow = vi.fn<(row: SampleRow) => void>();
     const { container, rerender } = render(
       <PhoneTable
@@ -90,9 +85,6 @@ describe("PhoneTable", () => {
     expect(onRow).toHaveBeenCalledTimes(2);
     expect(onRow).toHaveBeenLastCalledWith(SAMPLE_ROWS[1]);
 
-    const svgs = container.querySelectorAll("tbody tr svg.phone-spark");
-    expect(svgs).toHaveLength(2);
-
     rerender(
       <PhoneTable
         columns={COLUMNS}
@@ -120,20 +112,9 @@ describe("PhoneTable", () => {
 });
 
 describe("시각화 부품", () => {
-  it("Sparkline은 줄마다 SVG 하나와 전일 종가 기준 점선을 그린다", () => {
-    const { container } = render(<Sparkline values={[10, 12, 15]} prevClose={11} filled label="오늘 흐름" />);
-    const svgs = container.querySelectorAll("svg");
-    expect(svgs).toHaveLength(1);
-    expect(svgs[0]!.getAttribute("data-direction")).toBe("up");
-    expect(svgs[0]!.querySelector("line.phone-spark-base")).toBeTruthy();
-    expect(svgs[0]!.querySelector("polygon.phone-spark-fill")).toBeTruthy();
-    expect(svgs[0]!.querySelector("polyline.phone-spark-line")).toBeTruthy();
-  });
-
-  it("DirectionBar와 ConsensusDots가 방향과 접근성 요약을 제공한다", () => {
+  it("ConsensusDots가 방향과 접근성 요약을 제공한다", () => {
     const { container } = render(
       <>
-        <DirectionBar value={-35} maxAbs={100} label="외국인 순매도" />
         <ConsensusDots
           axes={[
             { key: "whale", label: "고래", direction: "up", strength: 0.9 },
@@ -142,70 +123,8 @@ describe("시각화 부품", () => {
         />
       </>,
     );
-    const bar = screen.getByRole("img", { name: "외국인 순매도" });
-    expect(bar.getAttribute("data-direction")).toBe("down");
     expect(container.querySelectorAll(".phone-consensus-dot")).toHaveLength(5);
     expect(screen.getByRole("img", { name: /합의 5점 매수 1 · 매도 1/ })).toBeTruthy();
-  });
-
-  it("MiniHeatmap은 캔버스 한 장으로 그리고 클릭한 타일을 알려 준다", () => {
-    const fillRect = vi.fn();
-    const fillText = vi.fn();
-    const clearRect = vi.fn();
-    const setTransform = vi.fn();
-    const save = vi.fn();
-    const restore = vi.fn();
-    const measureText = vi.fn((text: string) => ({ width: text.length * 7 }));
-    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-      () =>
-        ({
-          fillRect,
-          fillText,
-          clearRect,
-          setTransform,
-          save,
-          restore,
-          measureText,
-          fillStyle: "",
-          font: "",
-          globalAlpha: 1,
-          textBaseline: "top",
-        }) as unknown as CanvasRenderingContext2D,
-    );
-
-    const onSelect = vi.fn();
-    const { container } = render(
-      <MiniHeatmap
-        width={200}
-        height={40}
-        variant="strip"
-        tiles={[
-          { id: "semi", label: "반도체", weight: 50, changeRate: 2.2 },
-          { id: "ship", label: "조선", weight: 50, changeRate: -1.8 },
-        ]}
-        onSelect={onSelect}
-      />,
-    );
-
-    const canvases = container.querySelectorAll("canvas");
-    expect(canvases).toHaveLength(1);
-    expect(fillRect).toHaveBeenCalled();
-
-    const canvas = canvases[0]!;
-    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
-      x: 0,
-      y: 0,
-      top: 0,
-      left: 0,
-      right: 200,
-      bottom: 40,
-      width: 200,
-      height: 40,
-      toJSON: () => ({}),
-    });
-    fireEvent.click(canvas, { clientX: 160, clientY: 20 });
-    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "ship" }));
-    getContext.mockRestore();
   });
 
   it("MatrixGrid와 MatrixCell이 교차 칸과 클릭 동작을 그린다", () => {

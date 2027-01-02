@@ -1,7 +1,7 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
-import { direction, formatPercent } from "../../lib/format";
-import { DIRECTION_TEXT, stripSignPrefix } from "../list/listRow";
+import { formatPercent } from "../../lib/format";
+import { DIRECTION_TEXT } from "../list/listRow";
 import { ExpectedMark } from "../phone-ui/PhoneStockRow";
 import { useGroupSummary } from "../watch/groupSummary";
 import { MemoRow } from "../watch/MemoRow";
@@ -16,20 +16,12 @@ export interface PhoneWatchMemoRowProps {
   readonly onStep: (step: -1 | 1) => void;
 }
 
-function formatGroupAvgRate(avgRate: number): string {
-  const dir = direction(avgRate);
-  const magnitude = stripSignPrefix(formatPercent(avgRate));
-  if (dir === "up") return `▲ ${magnitude}`;
-  if (dir === "down") return `▼ ${magnitude}`;
-  return magnitude;
-}
-
 function AverageRate({ codes }: { readonly codes: readonly SymbolCode[] }) {
   const summary = useGroupSummary(codes);
   if (summary.avgChangeRate === null) return null;
   return (
     <span aria-hidden="true" className={`phone-watch-memo-rate num ${DIRECTION_TEXT[summary.direction]}`}>
-      {formatGroupAvgRate(summary.avgChangeRate)}
+      {formatPercent(summary.avgChangeRate)}
       {summary.expected && <ExpectedMark />}
     </span>
   );

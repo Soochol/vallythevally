@@ -53,7 +53,7 @@ const currentTab = () =>
 const meRows = () =>
   within(screen.getByRole("navigation", { name: "내 것" }))
     .getAllByRole("button")
-    .map((button) => button.textContent);
+    .map((button) => button.querySelector(".phone-me-menu-label")?.textContent ?? button.textContent);
 
 function LocationProbe() {
   const loc = useLocation();

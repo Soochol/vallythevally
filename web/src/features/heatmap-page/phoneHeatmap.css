@@ -231,8 +231,8 @@
 }
 
 .phone-hm-list-wrap {
-  padding: 0 var(--s3) var(--s4);
   min-width: 0;
+  padding: 0 0 var(--s4);
 }
 
 .phone-hm-list-wrap[data-stale="true"] {
@@ -240,6 +240,7 @@
 }
 
 .phone-hm-list-wrap .hm-list-groups {
+  flex-direction: column;
   padding: 0;
   gap: 0;
 }
@@ -250,77 +251,158 @@
   background: transparent;
 }
 
-.phone-hm-list-wrap .hm-list-group + .hm-list-group {
-  margin-top: var(--s3);
+.phone-hm-head thead th {
+  position: static;
 }
 
-.hm-list-item + .hm-list-item > .hm-list-phone-row {
-  border-top: 1px solid var(--line-subtle);
-}
 .hm-list-phone-row {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
+  position: relative;
   min-width: 0;
 }
 
 .hm-list-phone-stock {
-  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 70px 64px;
+  align-items: center;
+  gap: var(--s1);
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 0 var(--s4);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-m);
+  text-align: right;
+  cursor: pointer;
+}
+
+.hm-list-phone-row[data-more] > .hm-list-phone-stock {
+  padding-right: calc(var(--s2) + var(--touch-min));
+}
+
+.hm-list-phone-row > .hm-list-row-more {
+  position: absolute;
+  top: 0;
+  right: var(--s2);
+}
+
+.hm-list-phone-stock:active {
+  background: var(--raised);
+}
+
+.hm-list-phone-name {
   min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.phone-hm-list-wrap .hm-list-phone-stock {
+  grid-template-columns: minmax(0, 1fr) 76px 68px calc(92px - var(--s4));
+  gap: 0;
+  padding: 0 var(--s4);
+  color: var(--text-2);
+}
+
+.phone-hm-list-wrap .hm-list-phone-name {
+  padding-left: var(--s3);
+  font-weight: 400;
+}
+
+.phone-hm-list-wrap .hm-list-phone-price {
+  display: none;
+}
+
+.phone-hm-list-wrap .hm-list-phone-traded {
+  grid-column: 4;
+}
+
+.phone-hm-list-wrap .phone-hm-unit {
+  display: none;
+}
+
+.phone-hm-list-wrap .hm-list-phone-row > .hm-list-row-more {
+  right: calc(92px + 12px);
 }
 
 .hm-phone-group-bar {
   display: flex;
   align-items: center;
-  gap: var(--s1);
-  min-height: var(--touch-min);
   min-width: 0;
+  min-height: var(--touch-min);
+}
+
+.hm-phone-group-bar .hm-list-rename {
+  margin: 0 var(--s4);
 }
 
 .hm-phone-group-toggle {
-  display: flex;
+  display: grid;
   flex: 1 1 0;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: var(--s0);
+  grid-template-columns: minmax(0, 1fr) 76px 68px calc(92px - var(--s4));
+  align-items: center;
   min-width: 0;
   min-height: var(--touch-min);
-  padding: var(--s1) 0;
+  padding: 0 var(--s4);
   border: 0;
-  border-radius: var(--r-s);
   background: transparent;
   color: var(--text);
-  text-align: left;
+  font-size: var(--fs-m);
+  text-align: right;
   cursor: pointer;
 }
 
 .hm-phone-group-toggle:active {
-  background: var(--hover);
+  background: var(--raised);
 }
 
 .hm-phone-group-title {
+  min-width: 0;
   margin: 0;
-  max-width: 100%;
   overflow: hidden;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--fs-m);
   font-weight: 600;
   color: var(--text);
-  line-height: 1.25;
 }
 
-.hm-phone-group-summary {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--fs-xs);
-  font-weight: 400;
+.hm-phone-group-total {
   color: var(--text-3);
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
+}
+
+.hm-phone-group-traded {
+  color: var(--text-2);
+}
+
+.hm-phone-group-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s2);
+  padding: 0 var(--s4) var(--s1);
+}
+
+.hm-phone-group-add {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--touch-min);
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: 22px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-s);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.phone-hm-list-wrap .hm-list-head-more {
+  border-radius: 22px;
 }
 
 .phone-hm-zoom-bar {
@@ -503,4 +585,8 @@
 .phone-hm-add-body {
   width: 100%;
   padding: var(--s1) 0 0;
+}
+
+.phone-hm-head {
+  --strip-cover: var(--bg);
 }

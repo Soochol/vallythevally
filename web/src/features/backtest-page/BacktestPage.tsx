@@ -409,15 +409,12 @@ export function BacktestPage() {
         stale={stale}
         diagnostics={diagnostics}
         verdictReport={verdictReport}
-        curves={curves}
-        focus={focus}
         windows={windows}
         runs={runs}
         minute={minute}
         pinnable={pinnable}
         canUndo={history.length > 0}
         candidatesState={candidatesState}
-        onFocus={setFocus}
         origin={origin}
         onPickSource={pick}
         onUndo={undo}

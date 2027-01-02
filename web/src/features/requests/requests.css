@@ -525,4 +525,33 @@
     top: 0;
     right: 0;
   }
+
+  .rq-phone-view .rq-bubble {
+    padding: var(--s1) var(--s3);
+    border-radius: 16px;
+  }
+
+  .rq-phone-view .rq-bubble p {
+    font-size: var(--fs-m);
+  }
+
+  .rq-phone-view .rq-ph-send {
+    gap: var(--s1);
+    margin: var(--s2) var(--s3);
+    padding: var(--s1);
+    border-radius: 27px;
+    background: color-mix(in srgb, var(--text) 5%, var(--overlay));
+  }
+
+  html:root .rq-phone-view .rq-ph-send .rq-ph-input {
+    border: 0;
+    border-radius: var(--r-round);
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .rq-phone-view .rq-ph-send .btn-primary {
+    border-radius: var(--r-round);
+    padding-inline: var(--s4);
+  }
 }

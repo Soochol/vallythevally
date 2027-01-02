@@ -41,137 +41,70 @@
     min-width: 0;
   }
 
-  .phone-bt-verdict-box {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s0);
-    min-width: 0;
-  }
-
-  .phone-bt-verdict-top {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-    min-width: 0;
-  }
-
-  .phone-bt-verdict-text {
-    margin: 0;
-    font-size: var(--fs-l);
-    font-weight: 600;
-    line-height: 1.25;
-    color: var(--text);
-    min-width: 0;
-  }
-
-  .phone-bt-verdict-sub {
-    margin: 0;
-    font-size: var(--fs-s);
-    line-height: 1.3;
-    color: var(--text-3);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .phone-bt-dot {
-    display: inline-block;
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: var(--r-round);
-    background: var(--text-3);
-  }
-
-  .phone-bt-dot[data-tone="ok"] {
-    background: var(--success);
-  }
-
-  .phone-bt-dot[data-tone="warn"] {
-    background: var(--warning);
-  }
-
-  .phone-bt-dot[data-tone="bad"] {
-    background: var(--danger);
-  }
-
   .phone-bt-kpis {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--s1);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--s5);
     margin: 0;
+    padding: 0 var(--s1);
   }
 
   .phone-bt-kpi {
     display: flex;
-    flex-direction: column;
-    gap: var(--s0);
-    padding: var(--s2);
-    border-radius: var(--r-m);
-    background: var(--surface);
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+    min-height: 40px;
     min-width: 0;
+    white-space: nowrap;
   }
 
   .phone-bt-kpi dt {
-    font-size: var(--fs-xs);
-    font-weight: 500;
-    color: var(--text-3);
-    white-space: nowrap;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-s);
+    color: var(--text-3);
   }
 
   .phone-bt-kpi dd {
+    flex: none;
     margin: 0;
     font-size: var(--fs-m);
     font-weight: 600;
-    color: var(--text);
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
-  .phone-bt-kpi dd[data-dir="up"] {
+  .phone-bt-kpi dd[data-dir="up"],
+  .phone-bt-tone[data-dir="up"] {
     color: var(--up);
   }
 
-  .phone-bt-kpi dd[data-dir="down"] {
+  .phone-bt-kpi dd[data-dir="down"],
+  .phone-bt-tone[data-dir="down"] {
     color: var(--down);
   }
 
-  .phone-bt-equity-card {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s1);
-    padding: var(--s2) var(--s3);
-    border-radius: var(--r-l);
-    background: var(--surface);
+  .phone-bt-table-sec {
     min-width: 0;
-    overflow: hidden;
   }
 
-  .phone-bt-equity-card .bt-chart-caption,
-  .phone-bt-equity-card .bt-chart-tools,
-  .phone-bt-equity-card .bt-episodes,
-  .phone-bt-equity-card .bt-drawdown {
-    display: none;
+  .phone-bt-table-sec .phone-table-wrap,
+  .phone-bt-trades .phone-table-wrap {
+    max-width: none;
+    margin-inline: calc(-1 * var(--s3));
   }
 
-  .phone-bt-equity-card .bt-plot-row:nth-of-type(2) {
-    display: none;
+  .phone-bt-sec-top {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: var(--touch-min);
   }
 
-  .phone-bt-equity-card .bt-equity {
-    height: 140px;
-  }
-
-  .phone-bt-bench-line {
-    margin: 0;
-    font-size: var(--fs-xs);
-    color: var(--text-3);
-    font-variant-numeric: tabular-nums;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .phone-bt-sec-top .phone-bt-opt-btn {
+    margin-left: auto;
   }
 
   .phone-bt-sec-title {
@@ -181,48 +114,30 @@
     color: var(--text-3);
   }
 
-  .phone-bt-checks {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s1);
+  .phone-bt-body > .phone-bt-caption,
+  .phone-bt-sec-top {
+    padding-inline: var(--s1);
   }
 
-  .phone-bt-check-row {
-    display: flex;
-    align-items: center;
-    gap: var(--s2);
-    width: 100%;
-    min-height: var(--touch-min);
-    padding: 0 var(--s3);
-    border: 0;
-    border-radius: var(--r-m);
-    background: var(--surface);
-    color: var(--text);
-    font-size: var(--fs-b);
-    text-align: left;
-    cursor: pointer;
+  .phone-bt-faint {
+    color: var(--text-3);
   }
 
-  .phone-bt-check-row:active {
-    background: var(--raised);
-  }
-
-  .phone-bt-check-name {
-    flex: 1 1 0;
-    min-width: 0;
-    font-weight: 500;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .phone-bt-check-val {
-    flex: none;
-    font-size: var(--fs-s);
+  .phone-bt-result {
     font-weight: 600;
     color: var(--text-2);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+  }
+
+  .phone-bt-result[data-tone="ok"] {
+    color: var(--success);
+  }
+
+  .phone-bt-result[data-tone="warn"] {
+    color: var(--warning);
+  }
+
+  .phone-bt-result[data-tone="bad"] {
+    color: var(--danger);
   }
 
   .phone-bt-action-row {
@@ -291,79 +206,10 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .phone-bt-trade-list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s1);
-  }
-
-  .phone-bt-trade-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s2);
-    width: 100%;
-    min-height: 52px;
-    padding: var(--s2) var(--s3);
-    border: 0;
-    border-radius: var(--r-m);
-    background: var(--surface);
-    color: var(--text);
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .phone-bt-trade-row:active {
-    background: var(--raised);
-  }
-
-  .phone-bt-trade-left {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s0);
-    min-width: 0;
-    flex: 1 1 0;
-  }
-
-  .phone-bt-trade-name {
-    font-size: var(--fs-m);
-    font-weight: 600;
-    color: var(--text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .phone-bt-trade-sub {
-    font-size: var(--fs-s);
-    color: var(--text-3);
-    font-variant-numeric: tabular-nums;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .phone-bt-trade-ret {
-    flex: none;
-    font-size: var(--fs-m);
-    font-weight: 600;
-    color: var(--text-2);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-
-  .phone-bt-trade-ret[data-dir="up"] {
-    color: var(--up);
-  }
-
-  .phone-bt-trade-ret[data-dir="down"] {
-    color: var(--down);
-  }
-
   .phone-bt-code {
     margin: 0;
     padding: var(--s3);
-    border-radius: var(--r-l);
+    border-radius: 24px;
     background: var(--surface);
     color: var(--text);
     font-family: var(--font-mono);
@@ -432,7 +278,7 @@
     min-height: var(--touch-min);
     padding: 0 var(--s4);
     border: 0;
-    border-radius: var(--r-m);
+    border-radius: var(--r-round);
     background: var(--accent);
     color: var(--accent-ink);
     font-size: var(--fs-m);

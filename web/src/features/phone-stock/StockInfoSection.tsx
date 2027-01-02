@@ -3,20 +3,27 @@ import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
 import { fetchNewsArticle, fetchNewsList } from "../../api/directNews";
 import type { Fundamentals } from "../../api/generated/Fundamentals";
 import type { NewsItem } from "../../api/generated/NewsItem";
+import { fetchBarsPage } from "../../api/bars";
+import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { useFundamentals } from "../../api/queries";
+import { useFundamentals, useSymbolInfo } from "../../api/queries";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { kstDateOf } from "../../chart/barJump";
 import { formatPrice } from "../../lib/format";
-import { isIndexCode } from "../../lib/symbol";
+import { kstIsoDate } from "../../lib/kst";
+import { isEtfOrEtn, isIndexCode, isStockCode } from "../../lib/symbol";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon } from "../../ui/icons";
+import { StockPageLink } from "../page-rail/StockPageLink";
 import { formatNewsTime } from "../news/newsModel";
 import { type SafeNewsNode, sanitizeNewsHtml } from "../news/sanitizeNewsHtml";
-import { EmptyState, ErrorState, Skeleton } from "../phone-ui";
+import { EmptyState, ErrorState, MissingValue, PercentValue, PhoneTable, Skeleton } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { BeforeConnectCard } from "../status/BeforeConnectCard";
-import { yearRangeStoryOf } from "./flowStory";
+
+const YEAR_BARS = 250;
+const YEAR_WIDTH = { price: 80, date: 76, difference: 112 } as const;
+const NEWS_TIME_WIDTH = 72;
 
 function formatCapWon(won: number | null): string {
   if (won === null || !Number.isFinite(won)) return "—";
@@ -142,9 +149,7 @@ function StockInfoContent({
   const newsItems = newsQuery.data?.ok ? newsQuery.data.data.items : [];
   const newsFailed = newsQuery.isError || (newsQuery.data !== undefined && !newsQuery.data.ok && !newsQuery.data.cancelled);
 
-  const high52w = fundamentals.data?.high52w ?? null;
-  const low52w = fundamentals.data?.low52w ?? null;
-  const yearRange = yearRangeStoryOf(high52w, low52w, currentPrice);
+  const info = useSymbolInfo(code).data;
 
   return (
     <div className="phone-stock-info-scroll" data-testid="phone-stock-info">
@@ -153,19 +158,17 @@ function StockInfoContent({
           <Skeleton label="핵심 재무 불러오는 중" shape="row" rows={4} />
         ) : (
           <>
-            {yearRange !== null && <h2 className="phone-lead">{yearRange.lead}</h2>}
-            <div className="phone-stock-52w" data-testid="phone-stock-52w-bar">
-              <div className="phone-stock-52w-track" aria-hidden="true">
-                {yearRange !== null && <span className="phone-stock-52w-marker" style={{ left: `${yearRange.percent}%` }} />}
-              </div>
-              <div className="phone-stock-52w-labels num">
-                <span>{low52w !== null ? `52주 최저 ${formatPrice(low52w, false)}` : "52주 최저 —"}</span>
-                <span>{high52w !== null ? `최고 ${formatPrice(high52w, false)}` : "최고 —"}</span>
-              </div>
-            </div>
+            <YearRangeTable
+              code={code}
+              info={info}
+              facts={fundamentals.data}
+              currentPrice={currentPrice}
+              liveActive={liveActive}
+            />
             <FundamentalsGrid data={fundamentals.data} />
           </>
         )}
+        {info !== undefined && isStockCode(info.code) && !isEtfOrEtn(info.kind) && <StockPageLink code={code} className="phone-stock-story-link" />}
       </section>
 
       <section
@@ -184,27 +187,104 @@ function StockInfoContent({
         ) : newsItems.length === 0 ? (
           <EmptyState kind="none" title="오늘 등록된 뉴스가 없습니다" />
         ) : (
-          <div className="phone-stock-news-list">
-            {newsItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="phone-stock-news-row"
-                onClick={() => setSelectedNews(item)}
-              >
-                <b className="phone-stock-news-title">{item.title}</b>
-                <small className="num phone-stock-news-meta">
-                  {`${item.pressName} ${formatNewsTime(item.time)}`}
-                </small>
-              </button>
-            ))}
-          </div>
+          <PhoneTable<NewsItem>
+            flow
+            density="compact"
+            ariaLabel="뉴스 목록"
+            rows={newsItems}
+            getRowKey={(item) => item.id}
+            onRowClick={setSelectedNews}
+            columns={[
+              { key: "title", label: "제목", render: (item) => <span className="phone-stock-news-title">{item.title}</span> },
+              {
+                key: "time",
+                label: "시각",
+                numeric: true,
+                width: NEWS_TIME_WIDTH,
+                render: (item) => <span className="text-text-3">{formatNewsTime(item.time)}</span>,
+              },
+            ]}
+          />
         )}
       </section>
 
       {selectedNews !== null && (
         <NewsArticleDialog item={selectedNews} onClose={() => setSelectedNews(null)} />
       )}
+    </div>
+  );
+}
+
+interface YearEdge {
+  readonly key: "high" | "low";
+  readonly label: string;
+  readonly price: number | null;
+  readonly date: string | null;
+}
+
+function YearRangeTable({
+  code,
+  info,
+  facts,
+  currentPrice,
+  liveActive,
+}: {
+  readonly code: SymbolCode;
+  readonly info: SymbolInfo | undefined;
+  readonly facts: Fundamentals | undefined;
+  readonly currentPrice: number | null;
+  readonly liveActive: boolean;
+}) {
+  const venue = info?.nxtEnabled ? "combined" : "krx";
+  const days = useQuery({
+    queryKey: ["phone-stock", "year-bars", code, venue],
+    queryFn: async ({ signal }) => {
+      const page = await fetchBarsPage({ symbol: code, venue, period: "D", limit: YEAR_BARS }, signal);
+      return page.current === null ? page.bars : [...page.bars, page.current];
+    },
+    enabled: liveActive && info !== undefined,
+    staleTime: 60_000,
+  }).data;
+  const edgeOf = (key: YearEdge["key"], label: string, price: number | null): YearEdge => {
+    const bar = price === null ? undefined : days?.findLast((day) => (key === "high" ? day.h : day.l) === price);
+    return { key, label, price, date: bar === undefined ? null : kstIsoDate(bar.t).slice(2).replaceAll("-", ".") };
+  };
+
+  return (
+    <div data-testid="phone-stock-52w">
+      <PhoneTable<YearEdge>
+        flow
+        density="compact"
+        ariaLabel="52주 최고와 최저"
+        rows={[edgeOf("high", "최고", facts?.high52w ?? null), edgeOf("low", "최저", facts?.low52w ?? null)]}
+        getRowKey={(edge) => edge.key}
+        columns={[
+          { key: "name", label: "52주", render: (edge) => edge.label },
+          {
+            key: "price",
+            label: "가격",
+            numeric: true,
+            width: YEAR_WIDTH.price,
+            render: (edge) => (edge.price === null ? <MissingValue /> : formatPrice(edge.price, false)),
+          },
+          {
+            key: "date",
+            label: "날짜",
+            numeric: true,
+            width: YEAR_WIDTH.date,
+            render: (edge) => (edge.date === null ? <MissingValue /> : <span className="text-text-3">{edge.date}</span>),
+          },
+          {
+            key: "gap",
+            label: "지금과 차이",
+            numeric: true,
+            width: YEAR_WIDTH.difference,
+            render: (edge) => (
+              <PercentValue value={edge.price === null || currentPrice === null || edge.price <= 0 ? null : (currentPrice / edge.price - 1) * 100} />
+            ),
+          },
+        ]}
+      />
     </div>
   );
 }

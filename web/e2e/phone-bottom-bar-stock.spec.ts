@@ -525,7 +525,7 @@ test("AC4·AC5 탭 전환은 히스토리를 덮어써 뒤로 1번에 이전 화
   await page.goto("/?screen=watch");
   const watch = page.locator("[data-phone-pane='watch']");
   await expect(watch).toBeVisible();
-  await watch.locator(`li[data-code="${CODE}"] [data-main]`).click();
+  await watch.locator(`tr[data-code="${CODE}"] [data-main]`).click();
   await expect(page).toHaveURL(/screen=stock&code=005930/);
 
   const bottomBar = page.getByTestId("phone-bottom-bar");
@@ -622,13 +622,12 @@ test("호가 탭의 체결 칸을 누르면 네 열 체결 목록이 열린다",
   await expect(trades.locator("[data-trade-row]").first()).toContainText("만");
 });
 
-test("AC8 수급 탭은 5축 요약·거래원·일별 투자자를 한 화면에 그린다", async ({ page, scenario }) => {
+test("AC8 수급 탭은 5축 표·거래원·일별 투자자를 한 화면에 그린다", async ({ page, scenario }) => {
   seedStockApi(scenario, CODE, 70_000);
 
   await page.goto(`/?screen=stock&code=${CODE}&section=flow`);
   const flow = page.getByTestId("phone-stock-flow");
   await expect(flow).toBeVisible();
-  await expect(flow.getByTestId("phone-stock-flow-summary")).toContainText("다섯 가운데");
   await expect(flow.locator("[data-flow-axis]")).toHaveCount(5);
 
   const brokers = flow.getByTestId("phone-stock-flow-brokers");
@@ -638,7 +637,8 @@ test("AC8 수급 탭은 5축 요약·거래원·일별 투자자를 한 화면�
 
   const investors = flow.getByTestId("phone-stock-flow-investors");
   await expect(investors).toBeVisible();
-  await expect(investors.locator("tbody tr")).toHaveCount(2);
+  await expect(investors.locator("tbody tr")).toHaveCount(3);
+  await expect(investors).toContainText("2일 합계");
   await expect(investors).toContainText("11/09");
 });
 

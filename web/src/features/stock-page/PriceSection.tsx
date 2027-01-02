@@ -7,8 +7,11 @@ import { toneOf } from "../market-page/marketFormat";
 import { TipNote, TipRow, TipText, TipTitle } from "../overlay/TipContent";
 import { usePointerTip } from "../overlay/usePointerTip";
 import { formatSignedWon } from "../symbol-card/symbolCardModel";
+import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { Segmented } from "../ui/Segmented";
 import { dateTicks } from "./marketModel";
+import { unitOf } from "./periodEnds";
+import { EventTable, PriceTable } from "./PriceTables";
 import { type DayClose, datedName, daysInRange, type PickedPoint, PRICE_RANGES, type PriceRangeId, showsEvents, sourceName, storyMarks, yearBands, type YearProfits } from "./stockPageModel";
 
 const NARROW_WIDTH = 600;
@@ -156,18 +159,28 @@ function hintOf(range: PriceRangeId, profits: YearProfits, hasEvents: boolean, i
 
 export function PriceSection({ days, events, picked, profits, range, onRange, section, ...plot }: Props) {
   const stage = useRef<HTMLDivElement>(null);
-  const { w: width } = useElementSize(stage);
+  const tabled = useMediaQuery(PHONE_QUERY);
+  const { w: width } = useElementSize(stage, !tabled);
   const shown = useMemo(() => daysInRange(days, range), [days, range]);
   const withEvents = showsEvents(range);
+  const partial = withEvents ? null : profits.partial;
   return (
     <section ref={section} className="stock-price" aria-label="주가">
       <div className="stock-price-head">
-        <p className="stock-note">{hintOf(range, profits, events.length > 0, picked !== null)}</p>
+        {!tabled ? <p className="stock-note">{hintOf(range, profits, events.length > 0, picked !== null)}</p>
+          : partial !== null && <p className="stock-note">{partial.year}년 영업이익은 {partial.quarter}분기까지입니다</p>}
         <Segmented label="주가 기간" size="sm" value={range} onChange={onRange} options={PRICE_RANGES.map(({ id, label }) => ({ value: id, label }))} />
       </div>
-      <div ref={stage} className="stock-plot">
-        {width > 0 && shown.length > 1 && <PricePlot {...plot} days={shown} width={width} events={withEvents ? events : []} picked={withEvents ? picked : null} profits={withEvents ? null : profits} />}
-      </div>
+      {tabled ? shown.length > 1 && (
+        <>
+          <PriceTable days={days} shown={shown} unit={unitOf(range)} profits={withEvents ? null : profits} />
+          {withEvents && <EventTable days={shown} marks={storyMarks(shown, events, picked)} sourceNames={plot.sourceNames} />}
+        </>
+      ) : (
+        <div ref={stage} className="stock-plot">
+          {width > 0 && shown.length > 1 && <PricePlot {...plot} days={shown} width={width} events={withEvents ? events : []} picked={withEvents ? picked : null} profits={withEvents ? null : profits} />}
+        </div>
+      )}
     </section>
   );
 }

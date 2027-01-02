@@ -1,10 +1,12 @@
 import { useMemo, useRef, useState } from "react";
 import type { CompanyInventory } from "../../api/generated/CompanyInventory";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { Select } from "../menu/Select";
 import { EmptyState, Skeleton } from "../overlay/State";
 import { Segmented } from "../ui/Segmented";
 import { FigureBars, FigureStage } from "./FigurePlot";
+import { FigureTable, InventoryTable, PeerTimesTable, ValuationTable } from "./FigureTables";
 import { type CompanyBook, FIGURE_NOTES, type FigureKey, figuresHeadline, formatFigure, formatTimes, newestQuarter, PAIRS, periodName, type PerShareStep, QUESTIONS, ROW_NAMES, type RowKey, type Span, spansOf, type ValuationKey, type ValuationDay, valuationDays, valuationSummary, yearBefore } from "./figuresModel";
 import { InventoryBars } from "./InventoryBars";
 import { inventoryNote, inventoryQuarters, segmentChoices, shownParts, WHOLE_COMPANY } from "./inventoryModel";
@@ -63,6 +65,7 @@ export function FiguresSection({ code, book, inventories, isPending, steps, days
   const [range, setRange] = useState<ValuationRange>("5y");
   const [segment, setSegment] = useState(WHOLE_COMPANY);
   const figureTop = useRef<HTMLDivElement>(null);
+  const tabled = useMediaQuery(PHONE_QUERY);
   const valued = useMemo(() => ({ per: valuationDays(days, steps, "per"), pbr: valuationDays(days, steps, "pbr") }), [days, steps]);
   const newestPeriod = newestQuarter(book);
   const newest = newestPeriod === undefined ? null : periodName(newestPeriod);
@@ -111,14 +114,27 @@ export function FiguresSection({ code, book, inventories, isPending, steps, days
     return times === null || times <= 0 ? [] : [{ name: peer.name, times, isSelf: peer.code === code }];
   }).toSorted((a, b) => b.times - a.times);
 
+  const waiting = facts.isPending ? <Skeleton label="테마 종목을 불러오는 중" shape="chart" minHeight={430} />
+    : peerTimes.length === 0 ? <EmptyState title="견줄 종목이 없습니다">테마 종목의 값을 받지 못했습니다.</EmptyState>
+    : null;
+  const table = inventory !== null ? <InventoryTable quarters={inventory} label={shownSegment.label} />
+    : !isValuation(shown) ? <FigureTable book={book} span={shownSpan} figure={shown} />
+    : !showsTheme ? <ValuationTable valuation={shown} days={valuedDays} range={range} />
+    : waiting ?? <PeerTimesTable valuation={shown} peers={peerTimes} />;
+  const plot = (width: number) => (inventory !== null ? <InventoryBars quarters={inventory} label={shownSegment.label} width={width} />
+    : !isValuation(shown) ? <FigureBars book={book} span={shownSpan} figure={shown} width={width} />
+    : !showsTheme ? <ValuationPlot valuation={shown} days={valuedDays} range={range} width={width} />
+    : waiting ?? <PeerTimesPlot valuation={shown} peers={peerTimes} width={width} />);
+  const repeatsShown = shown === "inventory" || (isValuation(shown) && !showsTheme);
+
   return (
     <section className="page-section stock-section" aria-label="기본적 지표" id="stock-figures">
-      <SectionHead name="기본적 지표" headline={figuresHeadline(book)} />
+      <SectionHead name="기본적 지표" headline={tabled ? null : figuresHeadline(book)} />
       <div ref={figureTop} className="stock-figure-bar">
         <p className="stock-figure-name" data-testid="stock-figure-name">
           <b>{ROW_NAMES[shown]}</b>
-          {inventory !== null && shownParts(inventory).map(({ key, name }) => <span key={key} data-part={key}>{name}</span>)}
-          {pair?.names.map((name, index) => <span key={name} data-tone-of={index === 0 ? "first" : "second"}>{name}</span>)}
+          {!tabled && inventory !== null && shownParts(inventory).map(({ key, name }) => <span key={key} data-part={key}>{name}</span>)}
+          {!tabled && pair?.names.map((name, index) => <span key={name} data-tone-of={index === 0 ? "first" : "second"}>{name}</span>)}
         </p>
         <div className="stock-figure-controls">
           {inventory !== null && segments.length > 0 && <Select<string> label="재고를 볼 부문" className="page-select" value={shownSegment.value} options={segments} onChange={setSegment} />}
@@ -127,16 +143,9 @@ export function FiguresSection({ code, book, inventories, isPending, steps, days
           {spans.length > 1 && <Segmented label="분기와 연간" size="sm" value={shownSpan} onChange={(next) => setSpan(next)} options={SPANS} />}
         </div>
       </div>
-      <FigureStage>
-        {(width) => inventory !== null ? <InventoryBars quarters={inventory} label={shownSegment.label} width={width} />
-          : !isValuation(shown) ? <FigureBars book={book} span={shownSpan} figure={shown} width={width} />
-          : !showsTheme ? <ValuationPlot valuation={shown} days={valuedDays} range={range} width={width} />
-          : facts.isPending ? <Skeleton label="테마 종목을 불러오는 중" shape="chart" minHeight={430} />
-          : peerTimes.length === 0 ? <EmptyState title="견줄 종목이 없습니다">테마 종목의 값을 받지 못했습니다.</EmptyState>
-          : <PeerTimesPlot valuation={shown} peers={peerTimes} width={width} />}
-      </FigureStage>
-      <p className="stock-figure-note">{note}</p>
-      <p className="stock-note">{newest !== null && `${newest} 기준입니다. `}줄을 누르면 위 그래프가 바뀝니다</p>
+      {tabled ? <div className="stock-figure-table">{table}</div> : <FigureStage>{plot}</FigureStage>}
+      {!(tabled && repeatsShown) && <p className="stock-figure-note">{note}</p>}
+      <p className="stock-note">{newest !== null && `${newest} 기준입니다. `}줄을 누르면 위 {tabled ? "표" : "그래프"}가 바뀝니다</p>
       <div className="stock-questions">
         {groups.map(({ title, rows }) => (
           <div key={title}>

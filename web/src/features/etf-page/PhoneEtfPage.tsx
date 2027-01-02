@@ -7,7 +7,6 @@ import { PhoneEtfView } from "./PhoneEtfView";
 import {
   type AccumulationUrlState,
   type DrilldownFrom,
-  type FlowUrlState,
   type HistoryUrlState,
   type HoldingsUrlState,
   type ListUrlState,
@@ -16,7 +15,6 @@ import {
   type SharesUrlState,
   type SimilarUrlState,
   parseAccumulationState,
-  parseFlowState,
   parseHistoryState,
   parseHoldingsState,
   parseListState,
@@ -25,7 +23,6 @@ import {
   parseSharesState,
   parseSimilarState,
   writeAccumulationState,
-  writeFlowState,
   writeHistoryState,
   writeHoldingsState,
   writeListState,
@@ -63,7 +60,7 @@ export function PhoneEtfPage() {
   const [params, setParams] = useSearchParams();
   const [basketNotice, setBasketNotice] = useState<string | null>(null);
   const code = params.get("code");
-  const rawTab = params.get("tab");
+  const rawTab = params.get("tab") === "flows" ? "list" : params.get("tab");
   const rawBasket = params.get("basket");
   const rawQ = params.get("q");
   const rawStyle = params.get("style");
@@ -84,7 +81,6 @@ export function PhoneEtfPage() {
   const rawKind = params.get("kind");
   const rawRange = params.get("range");
   const rawDays = params.get("days");
-  const rawOv = params.get("ov");
   const rawCmp = params.get("cmp");
   const rawView = params.get("view");
   const rawStock = params.get("stock");
@@ -99,16 +95,12 @@ export function PhoneEtfPage() {
     () => parseAccumulationState(params),
     [rawDir, rawWin, rawScope, rawF, rawSel, rawN, rawSc, rawZ, rawOrder],
   );
-  const flowState = useMemo(
-    () => parseFlowState(params),
-    [rawWin, rawDir, rawScope, rawF, rawOrder],
-  );
   const holdingsState = useMemo(() => parseHoldingsState(params), [rawLens, rawOrder]);
   const historyState = useMemo(
     () => parseHistoryState(params),
     [rawPair, rawXray, rawKind, rawRange, rawOrder],
   );
-  const sharesState = useMemo(() => parseSharesState(params), [rawDays, rawOv, rawOrder]);
+  const sharesState = useMemo(() => parseSharesState(params), [rawDays]);
   const overlapState = useMemo(
     () => parseOverlapState(params, basket),
     [rawCmp, rawView, basket],
@@ -127,7 +119,6 @@ export function PhoneEtfPage() {
     activeBasket: readonly string[],
     overrides?: {
       accumulation?: AccumulationUrlState;
-      flows?: FlowUrlState;
       holdings?: HoldingsUrlState;
       history?: HistoryUrlState;
       shares?: SharesUrlState;
@@ -138,8 +129,6 @@ export function PhoneEtfPage() {
   ) => {
     if (tab === "accumulation") {
       writeAccumulationState(query, overrides?.accumulation ?? accumulationState);
-    } else if (tab === "flows") {
-      writeFlowState(query, overrides?.flows ?? flowState);
     } else if (tab === "holdings") {
       writeHoldingsState(query, overrides?.holdings ?? holdingsState);
     } else if (tab === "history") {
@@ -233,7 +222,6 @@ export function PhoneEtfPage() {
       basketNotice={basketNotice}
       listState={listState}
       accumulationState={accumulationState}
-      flowState={flowState}
       holdingsState={holdingsState}
       historyState={historyState}
       sharesState={sharesState}
@@ -243,7 +231,6 @@ export function PhoneEtfPage() {
       drillBack={drillBack}
       onListChange={(next) => replaceCondition(buildQuery({ list: next }))}
       onAccumulationChange={(next) => replaceCondition(buildQuery({ overrides: { accumulation: next } }))}
-      onFlowChange={(next) => replaceCondition(buildQuery({ overrides: { flows: next } }))}
       onHistoryChange={(next) => replaceCondition(buildQuery({ overrides: { history: next } }))}
       onSharesChange={(next) => replaceCondition(buildQuery({ overrides: { shares: next } }))}
       onOverlapChange={(next) => replaceCondition(buildQuery({ overrides: { overlap: next } }))}
@@ -256,9 +243,6 @@ export function PhoneEtfPage() {
       }
       onOpenFund={(fundCode: string, tab: PhoneEtfFundTabId = "holdings") =>
         pushNavigation(buildQuery({ code: fundCode, tab, keepTabParams: false }), currentOrigin())
-      }
-      onOpenShares={(fundCode: string) =>
-        pushNavigation(buildQuery({ code: fundCode, tab: "shares", keepTabParams: false }), currentOrigin())
       }
       onOpenSimilar={(fundCode: string) =>
         pushNavigation(buildQuery({ code: fundCode, tab: "similar", keepTabParams: false }), currentOrigin())

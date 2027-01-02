@@ -115,8 +115,10 @@ function CalendarBody({ events }: { readonly events: readonly MarketCalendarEven
             <button type="button" className="icon-btn" aria-label={`다음 ${unit}`} disabled={!canGoOn} onClick={() => step(1)}><ChevronRightIcon size={14} /></button>
           </div>
           <button type="button" className="btn" onClick={() => pick(nextWeekday(today))}>오늘</button>
-          <Segmented<CalendarFilter> label="일정 종류" mode="pressed" size="sm" value={choice.kind} options={KINDS} onChange={(kind) => setChoice({ ...choice, kind })} />
+          <div className="cal-filters">
+            <Segmented<CalendarFilter> label="일정 종류" mode="pressed" size="sm" value={choice.kind} options={KINDS} onChange={(kind) => setChoice({ ...choice, kind })} />
           <button type="button" className="btn" aria-pressed={choice.importantOnly} onClick={() => setChoice({ ...choice, importantOnly: !choice.importantOnly })}>중요한 것만</button>
+          </div>
         </div>
       </PageFloat>
       <section className="cal-main" aria-label={title}>

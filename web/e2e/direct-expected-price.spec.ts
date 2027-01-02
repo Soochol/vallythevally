@@ -178,7 +178,7 @@ test.describe("휴대폰의 장 시작 동시호가", () => {
     };
     await openList("다른 목록");
     await expect(phone.row).toHaveCount(0);
-    await expect(page.locator(`li[data-code="${BALANCE_HOLDING}"] .phone-stock-row-price`)).toHaveText("35,400");
+    await expect(page.locator(`tr[data-code="${BALANCE_HOLDING}"] [data-stock-price]`)).toHaveText("35,400");
     await openList("기본");
     await expect(phone.price).toBeVisible();
     await expect(phone.row).not.toContainText("885억");

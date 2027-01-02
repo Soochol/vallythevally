@@ -2,24 +2,26 @@ import { SlidingPlate } from "../overlay/PagePlate";
 import { useMemo, useRef, useState } from "react";
 import { useEtfChanges, useEtfFund, useEtfHistory, useEtfShares } from "../../api/etf";
 import type { EtfChangeRow } from "../../api/generated/EtfChangeRow";
+import type { EtfFundDetail } from "../../api/generated/EtfFundDetail";
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
 import { ApiRequestError } from "../../api/http";
 import { toward } from "../../lib/josa";
-import { ChevronIcon, CloseIcon, MoreIcon } from "../../ui/icons";
+import { ChevronIcon, ChevronLeftIcon, CloseIcon, MoreIcon } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
 import { PhoneHeaderPortal } from "../phone-shell/headerPortal";
 import { PhoneViewChoice } from "../phone-shell/PhoneViewChoice";
+import { type PhoneViews, usePhoneViews } from "../phone-shell/phoneViews";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneEtfFundTabId, PhoneEtfTabId } from "../phone-shell/routes";
 import { AccumulationTab } from "./AccumulationTab";
 import { Failure, Loading, Notice } from "./EtfStates";
-import { FlowTab } from "./FlowTab";
 import { HistoryTab } from "./HistoryTab";
 import { catalogFreshness, fundFreshness } from "./holdingsFreshness";
 import { HoldingsTable } from "./HoldingsTable";
 import { OverlapTab } from "./OverlapTab";
+import { PhoneFundList } from "./PhoneFundList";
 import { ReverseTab } from "./ReverseTab";
 import { SharesTab, toSharesDays } from "./SharesTab";
 import { SimilarTab } from "./SimilarTab";
@@ -29,18 +31,19 @@ import {
   type FundFilter,
   type DrillBackAction,
   type FundSort,
-  type RailMetric,
   type TabId,
   filterFunds,
+  formatAumWon,
+  formatFlowWon,
+  flowDirectionOf,
   issuersOf,
-  railMetricOf,
   rankHoldings,
   sortFunds,
 } from "./etfModel";
+import { MissingValue } from "../phone-ui";
 import {
   DEFAULT_LIST_STATE,
   type AccumulationUrlState,
-  type FlowUrlState,
   type HistoryUrlState,
   type HoldingsUrlState,
   type ListUrlState,
@@ -52,8 +55,7 @@ import {
 import "./phoneEtf.css";
 
 const PHONE_ETF_MARKET_ITEMS: readonly { readonly value: PhoneEtfTabId; readonly label: string }[] = [
-  { value: "list", label: "목록" },
-  { value: "flows", label: "자금 흐름" },
+  { value: "list", label: "상품" },
   { value: "accumulation", label: "함께 산 종목" },
 ];
 
@@ -73,6 +75,8 @@ type PhoneEtfSheet = "sort" | "market-more" | "fund-more" | null;
 type PhoneMarketView = PhoneEtfTabId | "overlap" | "reverse";
 type PhoneFundView = PhoneEtfFundTabId | "similar" | "reverse";
 
+const NO_MARKET_VIEW_ROW: PhoneViews = { label: "ETF 상품", items: [], activeId: "", onSelect: () => {} };
+
 export interface PhoneEtfViewProps {
   readonly funds: readonly EtfFundSummary[] | null;
   readonly fundsError: boolean;
@@ -84,7 +88,6 @@ export interface PhoneEtfViewProps {
   readonly basketNotice: string | null;
   readonly listState: ListUrlState;
   readonly accumulationState: AccumulationUrlState;
-  readonly flowState: FlowUrlState;
   readonly holdingsState: HoldingsUrlState;
   readonly historyState: HistoryUrlState;
   readonly sharesState: SharesUrlState;
@@ -94,7 +97,6 @@ export interface PhoneEtfViewProps {
   readonly drillBack: DrillBackAction | null;
   readonly onListChange: (next: ListUrlState) => void;
   readonly onAccumulationChange: (next: AccumulationUrlState) => void;
-  readonly onFlowChange: (next: FlowUrlState) => void;
   readonly onHistoryChange: (next: HistoryUrlState) => void;
   readonly onSharesChange: (next: SharesUrlState) => void;
   readonly onOverlapChange: (next: OverlapUrlState) => void;
@@ -102,7 +104,6 @@ export interface PhoneEtfViewProps {
   readonly onNavigateMarketTab: (tab: PhoneEtfTabId) => void;
   readonly onNavigateFundTab: (code: string, tab: PhoneEtfFundTabId) => void;
   readonly onOpenFund: (code: string, tab?: PhoneEtfFundTabId) => void;
-  readonly onOpenShares: (code: string) => void;
   readonly onOpenSimilar: (code: string) => void;
   readonly onOpenOverlap: () => void;
   readonly onOpenReverse: (stockCode: string | null, fundCode: string | null, originTab?: TabId) => void;
@@ -124,24 +125,29 @@ function sortLabelOf(sort: FundSort): string {
   return SORT_CHOICES.find((item) => item.value === sort)?.label ?? "이름순";
 }
 
-function PhoneMetricDisplay({ metric }: { readonly metric: RailMetric }) {
-  if (metric.kind === "flow") {
-    return (
-      <span className="phone-etf-row-val" data-direction={metric.direction}>
-        {metric.text}
-      </span>
-    );
-  }
-  if (metric.kind === "activity") {
-    return (
-      <span className="phone-etf-row-val">
-        {metric.buys > 0 && <span className="etf-act-up">▲{metric.buys}</span>}
-        {metric.sells > 0 && <span className="etf-act-down">▼{metric.sells}</span>}
-        {metric.buys === 0 && metric.sells === 0 && <span className="etf-muted">-</span>}
-      </span>
-    );
-  }
-  return <span className="phone-etf-row-val">{metric.text}</span>;
+const shownOrMissing = (text: string) => (text === "-" ? <MissingValue /> : text);
+
+function FundSummaryNumbers({ fund, top5Pct }: { readonly fund: EtfFundDetail["fund"]; readonly top5Pct: number }) {
+  return (
+    <dl className="phone-etf-kv" data-columns="2" aria-label="상품 요약">
+      <div>
+        <dt>순자산</dt>
+        <dd>{shownOrMissing(formatAumWon(fund.latestAumWon))}</dd>
+      </div>
+      <div>
+        <dt>5일 유입</dt>
+        <dd data-direction={flowDirectionOf(fund.netFlow5dWon)}>{shownOrMissing(formatFlowWon(fund.netFlow5dWon, true))}</dd>
+      </div>
+      <div>
+        <dt>상위 5종목</dt>
+        <dd>{top5Pct}%</dd>
+      </div>
+      <div>
+        <dt>종목 수</dt>
+        <dd>{fund.holdingsCount}종목</dd>
+      </div>
+    </dl>
+  );
 }
 
 function PhoneHoldingsPane({
@@ -177,43 +183,16 @@ function PhoneHoldingsPane({
     );
   }
 
-  const top5 = ranked.slice(0, 5);
-  const top5SumBps = top5.reduce((sum, item) => sum + item.holding.weightBps, 0);
-  const totalBps = Math.max(1, ranked.reduce((sum, item) => sum + item.holding.weightBps, 0));
-  const restBps = Math.max(0, totalBps - top5SumBps);
-  const top5Pct = Math.round(top5SumBps / 100);
+  const top5SumBps = ranked.slice(0, 5).reduce((sum, item) => sum + item.holding.weightBps, 0);
 
   return (
     <>
-      {holdings.length > 0 && (
-        <section className="phone-etf-card" aria-label="구성 비중 요약">
-          <div className="phone-etf-stack-bar" aria-hidden="true">
-            {top5.map((item, idx) => (
-              <i
-                key={item.holding.code}
-                className="phone-etf-stack-seg"
-                data-rank={String(idx)}
-                style={{ width: `${(item.holding.weightBps / totalBps) * 100}%` }}
-              />
-            ))}
-            {restBps > 0 && (
-              <i
-                className="phone-etf-stack-seg"
-                data-rank="rest"
-                style={{ width: `${(restBps / totalBps) * 100}%` }}
-              />
-            )}
-          </div>
-          <p className="phone-etf-summary-line">
-            상위 {Math.min(5, holdings.length)}종목이 <strong>{top5Pct}%</strong>, 모두 {holdings.length}종목
-          </p>
-        </section>
-      )}
-      <section className="phone-etf-card" aria-label="구성 종목">
+      <FundSummaryNumbers fund={detail.data.fund} top5Pct={Math.round(top5SumBps / 100)} />
+      <section className="phone-etf-section" aria-label="구성 종목">
         <HoldingsTable
           ranked={ranked}
           changesByCode={changesByCode}
-          sort={state.order}
+          initialSort={state.order}
           onReverseStock={onOpenReverse}
         />
       </section>
@@ -232,7 +211,6 @@ export function PhoneEtfView({
   basketNotice,
   listState,
   accumulationState,
-  flowState,
   holdingsState,
   historyState,
   sharesState,
@@ -242,7 +220,6 @@ export function PhoneEtfView({
   drillBack,
   onListChange,
   onAccumulationChange,
-  onFlowChange,
   onHistoryChange,
   onSharesChange,
   onOverlapChange,
@@ -250,7 +227,6 @@ export function PhoneEtfView({
   onNavigateMarketTab,
   onNavigateFundTab,
   onOpenFund,
-  onOpenShares,
   onOpenSimilar,
   onOpenOverlap,
   onOpenReverse,
@@ -279,7 +255,7 @@ export function PhoneEtfView({
     | { readonly mode: "market"; readonly view: PhoneMarketView }
     | { readonly mode: "fund"; readonly view: PhoneFundView; readonly fundCode: string }
   >(() => {
-    if (rawTab === "list" || rawTab === "flows" || rawTab === "accumulation" || rawTab === "overlap") {
+    if (rawTab === "list" || rawTab === "accumulation" || rawTab === "overlap") {
       return { mode: "market", view: rawTab };
     }
     if (rawTab === "reverse") {
@@ -309,7 +285,7 @@ export function PhoneEtfView({
     queryInput.trim() !== "" ||
     listState.filter.style !== "all" ||
     listState.filter.issuer !== null ||
-    listState.sort !== "name";
+    listState.sort !== DEFAULT_LIST_STATE.sort;
 
   const holdings = selectedFund ? fundFreshness(selectedFund.status) : catalogFreshness(funds ?? []);
   const statusSlot =
@@ -339,16 +315,8 @@ export function PhoneEtfView({
     scrollRef.current?.scrollTo({ top: 0 });
   };
 
-  const handleOpenSharesFromFlow = (fundCode: string) => {
-    setEtfFundTab("shares");
-    onOpenShares(fundCode);
-    scrollRef.current?.scrollTo({ top: 0 });
-  };
-
   const activeMarketTab: PhoneEtfTabId =
-    resolved.mode === "market" && (resolved.view === "flows" || resolved.view === "accumulation")
-      ? resolved.view
-      : "list";
+    resolved.mode === "market" && resolved.view === "accumulation" ? "accumulation" : "list";
   const activeFundTab: PhoneEtfFundTabId =
     resolved.mode === "fund" && (resolved.view === "holdings" || resolved.view === "history" || resolved.view === "shares")
       ? resolved.view
@@ -373,6 +341,8 @@ export function PhoneEtfView({
         : resolved.mode === "market" && (resolved.view === "reverse" || resolved.view === "overlap")
           ? { label: "목록", onBack: () => handleSelectMarketTab("list") }
           : null;
+
+  usePhoneViews(resolved.mode === "fund" ? NO_MARKET_VIEW_ROW : null);
 
   const missingFund =
     resolved.mode === "fund" &&
@@ -409,11 +379,21 @@ export function PhoneEtfView({
         <PhoneHeaderPortal
           owner="etf-fund"
           titleSlot={
-            <div className="phone-etf-fund-title">
+            <div className="phone-etf-fund-head">
+              <button
+                type="button"
+                className="phone-shell-icon-btn"
+                aria-label="뒤로"
+                onClick={fallbackDrillBack?.onBack ?? (() => handleSelectMarketTab("list"))}
+              >
+                <ChevronLeftIcon size={18} />
+              </button>
+              <div className="phone-etf-fund-title">
               <h1 className="phone-etf-fund-name" data-testid="phone-etf-fund-name">
                 {fundDisplayName}
               </h1>
               {fundSubline !== "" && <span className="phone-etf-fund-sub">{fundSubline}</span>}
+              </div>
             </div>
           }
           actions={
@@ -538,46 +518,14 @@ export function PhoneEtfView({
                     )}
                   </div>
                 ) : (
-                  <ul className="phone-etf-list" aria-label="ETF 목록">
-                    {shownFunds.map((fund) => {
-                      const metric = railMetricOf(fund, listState.sort);
-                      return (
-                        <li key={fund.code}>
-                          <button
-                            type="button"
-                            className="phone-etf-row-btn"
-                            data-code={fund.code}
-                            onClick={() => handleOpenFundFromMarket(fund.code)}
-                          >
-                            <span className="phone-etf-badge-circle" aria-hidden="true">
-                              {fund.name.slice(0, 1)}
-                            </span>
-                            <span className="phone-etf-row-main">
-                              <span className="phone-etf-row-title">{fund.name}</span>
-                              <span className="phone-etf-row-sub">
-                                <span>
-                                  {fund.issuer} · {fund.style === "active" ? "액티브" : "패시브"}
-                                </span>
-                              </span>
-                            </span>
-                            <span className="phone-etf-row-side">
-                              <PhoneMetricDisplay metric={metric} />
-                              <span className="phone-etf-row-note">{fund.holdingsCount}종목</span>
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <PhoneFundList
+                    funds={shownFunds}
+                    sort={listState.sort}
+                    onSort={(sort) => onListChange({ ...listState, filter: activeFilter, sort })}
+                    onOpen={handleOpenFundFromMarket}
+                  />
                 )}
               </>
-            ) : resolved.view === "flows" ? (
-              <FlowTab
-                state={flowState}
-                onChange={onFlowChange}
-                onOpenShares={handleOpenSharesFromFlow}
-                onOpenAccumulation={() => handleSelectMarketTab("accumulation")}
-              />
             ) : resolved.view === "accumulation" ? (
               <AccumulationTab
                 state={accumulationState}
@@ -636,7 +584,7 @@ export function PhoneEtfView({
               code={resolved.fundCode}
               state={sharesState}
               onChange={onSharesChange}
-              onOpenFlows={() => handleSelectMarketTab("flows")}
+              onOpenList={() => handleSelectMarketTab("list")}
               onOpenHistory={() => handleSelectFundTab("history")}
             />
           ) : resolved.view === "similar" ? (

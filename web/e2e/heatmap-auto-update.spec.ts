@@ -619,6 +619,7 @@ test("휴대폰에서 종목 한 장이 덮는 동안 자동 업데이트 확인
   });
   await page.goto("/heatmap?view=list");
   await pollSaved(() => env.state.catalogGets).toBeGreaterThanOrEqual(1);
+  await page.locator(".hm-phone-group-toggle").first().click();
   await page.locator(".hm-list-phone-stock").first().click();
   await expect(page.getByTestId("phone-stock-sheet")).toHaveAttribute("data-phase", "open");
   const covered = env.state.catalogGets;

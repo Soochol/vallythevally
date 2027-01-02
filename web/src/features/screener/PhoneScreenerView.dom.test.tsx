@@ -181,7 +181,7 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("3-choice top chooser, single-line condition summary, PhoneStockRow rendering, and options sheet", async () => {
+test("3-choice top chooser, single-line condition summary, table rendering, and options sheet", async () => {
   const { onOpenStock } = setupPhoneScreener();
 
   await screen.findByText("삼성전자");
@@ -197,9 +197,8 @@ test("3-choice top chooser, single-line condition summary, PhoneStockRow renderi
   expect(summaryBtn.textContent).toContain("60일 고가 돌파, 거래대금 500억 이상");
   expect(summaryBtn.textContent).toContain("2종목");
 
-  const samsungRow = document.querySelector<HTMLButtonElement>('button[data-row="005930"]')!;
-  expect(samsungRow.classList.contains("phone-stock-row")).toBe(true);
-  fireEvent.click(samsungRow);
+  const samsungRow = document.querySelector<HTMLElement>('tr[data-row="005930"]')!;
+  fireEvent.click(samsungRow.querySelector("button")!);
   expect(onOpenStock).toHaveBeenCalledWith(
     "005930",
     expect.objectContaining({

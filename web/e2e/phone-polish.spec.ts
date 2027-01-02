@@ -1,5 +1,5 @@
 import { undoLatestToast } from "./fixtures/toasts";
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { contrastOf, contrastRatio, inkAndFill, over, resolveColors } from "./contrast";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
@@ -14,20 +14,6 @@ function seedWatchlist(scenario: Scenario, symbols = ["005930", "000660", "03542
     revision: current.revision + 1,
     lists: current.lists.map((list, index) => (index === 0 ? { ...list, symbols, groups: [] } : list)),
   });
-}
-
-async function dispatchPointerDrag(locator: Locator, dx: number, dy: number, steps = 4): Promise<void> {
-  await locator.evaluate((el, { deltaX, deltaY, stepCount }) => {
-    const rect = el.getBoundingClientRect();
-    const startX = rect.left + rect.width / 2;
-    const startY = rect.top + rect.height / 2;
-    el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", button: 0, buttons: 1, clientX: startX, clientY: startY }));
-    for (let i = 1; i <= stepCount; i++) {
-      const ratio = i / stepCount;
-      el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", button: 0, buttons: 1, clientX: startX + deltaX * ratio, clientY: startY + deltaY * ratio }));
-    }
-    el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", button: 0, buttons: 0, clientX: startX + deltaX, clientY: startY + deltaY }));
-  }, { deltaX: dx, deltaY: dy, stepCount: steps });
 }
 
 function sampleBook(code: string, base: number): OrderBook {
@@ -51,40 +37,34 @@ async function openWatchlist(page: Page) {
   return section;
 }
 
-test("관심종목 줄은 세로 스크롤을 방해하지 않고 왼쪽 밀기로 빼기를 열며 줄 메뉴의 관심종목에서 빼기를 유지한다", async ({ page, scenario }) => {
+test("관심종목 표는 옆으로 밀어 수급 열을 보이고 종목명 열을 고정하며 줄 메뉴의 관심종목에서 빼기를 유지한다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   await page.goto("/");
   const watch = await openWatchlist(page);
-  const firstRow = watch.locator('li[data-code="005930"]');
-  const surface = firstRow.locator("[data-swipe-surface]");
+  const firstRow = watch.locator('tr[data-code="005930"]');
 
-  expect(await surface.evaluate((el) => getComputedStyle(el).touchAction)).toBe("pan-y");
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
   await expectTextSizes(page);
 
-  await dispatchPointerDrag(surface, -4, -60);
-  await expect(firstRow.locator("[data-swipe-remove]")).toHaveCount(0);
-
-  await dispatchPointerDrag(surface, -72, 2);
-  const removeBtn = firstRow.getByRole("button", { name: "삼성전자 빼기", exact: true });
-  await expect(removeBtn).toBeVisible();
-  const box = (await removeBtn.boundingBox())!;
-  expect(box.width).toBeGreaterThanOrEqual(44);
-  expect(box.height).toBeGreaterThanOrEqual(52);
-  await expectTouchTargets(page);
+  const scroller = watch.locator(".phone-watch-scroll");
+  await expect(watch.locator("th[data-col='tradedValue']")).toBeInViewport({ ratio: 1 });
+  await expect(watch.locator("th[data-col='volume']")).not.toBeInViewport();
+  const nameBefore = (await firstRow.locator("[data-main]").boundingBox())!.x;
+  await scroller.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  await expect(watch.locator("th[data-col='volume']")).toBeInViewport({ ratio: 1 });
+  expect((await firstRow.locator("[data-main]").boundingBox())!.x).toBeCloseTo(nameBefore, 0);
   await expectNoHorizontalScroll(page);
-
-  await removeBtn.click();
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["000660", "035420"]);
-  await undoLatestToast(page);
-  await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "000660", "035420"]);
 
   const mainBtn = firstRow.locator("[data-main]");
   await mainBtn.focus();
   await mainBtn.press("Shift+F10");
   await page.getByRole("menu", { name: "삼성전자 행 동작" }).getByRole("menuitem", { name: /^관심종목에서 빼기/ }).click();
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["000660", "035420"]);
+  await undoLatestToast(page);
+  await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "000660", "035420"]);
 });
 
 test("관심종목 편집 모드는 끌기 손잡이 하나로 순서를 바꾸고 위·아래·지우기 단추를 없앤다", async ({ page, scenario }) => {
@@ -104,7 +84,7 @@ test("관심종목 편집 모드는 끌기 손잡이 하나로 순서를 바꾸�
   expect(handleBox.height).toBeGreaterThanOrEqual(44);
   expect(await handle.evaluate((el) => getComputedStyle(el).touchAction)).toBe("none");
 
-  const firstRowBox = (await watch.locator('li[data-code="005930"]').boundingBox())!;
+  const firstRowBox = (await watch.locator('tr[data-code="005930"]').boundingBox())!;
   const targetY = firstRowBox.y + firstRowBox.height / 2;
   await handle.evaluate((el, destY) => {
     const rect = el.getBoundingClientRect();
@@ -173,14 +153,7 @@ test("다크·화이트 두 테마에서 새 휴대폰 요소의 대비가 기�
     const tabContrast = await contrastOf(page, await inkAndFill(activeTab), bgColor);
     expect(tabContrast[0], `${theme} active tab`).toBeGreaterThanOrEqual(4.5);
 
-    const firstRow = watchSection.locator('li[data-code="005930"]');
-    await dispatchPointerDrag(firstRow.locator("[data-swipe-surface]"), -72, 2);
-    const removeBtn = firstRow.getByRole("button", { name: "삼성전자 빼기", exact: true });
-    await expect(removeBtn).toBeVisible();
-    const removeContrast = await contrastOf(page, await inkAndFill(removeBtn), bgColor);
-    expect(removeContrast[0], `${theme} swipe remove`).toBeGreaterThanOrEqual(4.5);
-    await dispatchPointerDrag(firstRow.locator("[data-swipe-surface]"), 72, 0);
-
+    const firstRow = watchSection.locator('tr[data-code="005930"]');
     await firstRow.locator("[data-main]").click();
     await expect(page).toHaveURL(/screen=stock/);
     const bottomTabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });

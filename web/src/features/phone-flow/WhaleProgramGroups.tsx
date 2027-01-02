@@ -1,18 +1,34 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { DirectionBar, EmptyState } from "../phone-ui";
+import { EmptyState, PhoneTable, type PhoneTableSort } from "../phone-ui";
+import { useWatchlistUnread, WatchlistUnread } from "../watch/WatchlistUnread";
 import {
   buildWhaleProgramGroups,
-  formatSignedPairEok,
+  type ScatterQuadrant,
   type WhaleProgramPairInput,
+  type WhaleProgramPairItem,
 } from "./flowModel";
-import { useWatchlistUnread, WatchlistUnread } from "../watch/WatchlistUnread";
+import { sortByValue } from "../../lib/sortByValue";
+import { FlowValue } from "./FlowValue";
 
 export interface WhaleProgramGroupsProps {
   readonly items: readonly WhaleProgramPairInput[];
   readonly hasWatchlist: boolean;
   readonly onSelectSymbol: (symbol: SymbolCode) => void;
 }
+
+type PairColumnKey = "name" | "whale" | "program" | "sum";
+
+type PairTableRow =
+  | { readonly kind: "group"; readonly id: ScatterQuadrant; readonly label: string }
+  | { readonly kind: "item"; readonly item: WhaleProgramPairItem };
+
+const PAIR_SORT_VALUE: Readonly<Record<PairColumnKey, (item: WhaleProgramPairItem) => number | string>> = {
+  name: (item) => item.name,
+  whale: (item) => item.whaleNetMillionWon,
+  program: (item) => item.programNetMillionWon,
+  sum: (item) => item.whaleNetMillionWon + item.programNetMillionWon,
+};
 
 export const WhaleProgramGroups = memo(function WhaleProgramGroups({
   items,
@@ -21,6 +37,17 @@ export const WhaleProgramGroups = memo(function WhaleProgramGroups({
 }: WhaleProgramGroupsProps) {
   const model = useMemo(() => buildWhaleProgramGroups(items), [items]);
   const unread = useWatchlistUnread();
+  const [sort, setSort] = useState<PhoneTableSort<PairColumnKey> | null>(null);
+  const rows = useMemo<readonly PairTableRow[]>(
+    () =>
+      model.groups.flatMap((group): PairTableRow[] => [
+        { kind: "group", id: group.id, label: group.label },
+        ...(sort === null ? group.items : sortByValue(group.items, sort.direction, PAIR_SORT_VALUE[sort.key])).map(
+          (item): PairTableRow => ({ kind: "item", item }),
+        ),
+      ]),
+    [model.groups, sort],
+  );
 
   return (
     <section
@@ -42,60 +69,60 @@ export const WhaleProgramGroups = memo(function WhaleProgramGroups({
           </p>
         </EmptyState>
       ) : (
-        <div className="phone-flow-groups-stack">
-          {model.groups.map((group) => (
-            <div key={group.id} className="phone-flow-group-block" data-group-section={group.id}>
-              <h3 className="phone-flow-group-title" data-tone={group.tone}>
-                {group.label}
-              </h3>
-              <ul className="phone-flow-pair-list">
-                {group.items.map((item) => (
-                  <li key={item.symbol}>
-                    <button
-                      type="button"
-                      className="phone-flow-pair-row num"
-                      data-group={group.id}
-                      data-symbol={item.symbol}
-                      onClick={() => onSelectSymbol(item.symbol)}
-                    >
-                      <span className="phone-flow-pair-name" data-symbol-name="">
-                        {item.name}
-                      </span>
-                      <span className="phone-flow-pair-bars" aria-hidden="true">
-                        <DirectionBar
-                          value={item.whaleNetMillionWon}
-                          maxAbs={model.maxAbsMillionWon}
-                          width="100%"
-                          className="phone-flow-pair-bar"
-                        />
-                        <DirectionBar
-                          value={item.programNetMillionWon}
-                          maxAbs={model.maxAbsMillionWon}
-                          width="100%"
-                          className="phone-flow-pair-bar"
-                        />
-                      </span>
-                      <span className="phone-flow-pair-vals">
-                        <span className="phone-flow-pair-line">
-                          <span className="phone-flow-pair-tag">고래</span>
-                          <span className="phone-flow-pair-num" data-tone={item.whaleDirection}>
-                            {formatSignedPairEok(item.whaleNetEok)}
-                          </span>
-                        </span>
-                        <span className="phone-flow-pair-line">
-                          <span className="phone-flow-pair-tag">프로그램</span>
-                          <span className="phone-flow-pair-num" data-tone={item.programDirection}>
-                            {formatSignedPairEok(item.programNetEok)}
-                          </span>
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
+        <PhoneTable<PairTableRow, PairColumnKey>
+          flow
+          density="compact"
+          ariaLabel="고래 프로그램 비교 표"
+          rows={rows}
+          getRowKey={(row) => (row.kind === "group" ? row.id : row.item.symbol)}
+          rowKind={(row) => (row.kind === "group" ? "group" : undefined)}
+          rowData={(row): Readonly<Record<`data-${string}`, string>> =>
+            row.kind === "group" ? {} : { "data-symbol": row.item.symbol, "data-group": row.item.quadrant }
+          }
+          sort={sort}
+          onSortChange={setSort}
+          onRowClick={(row) => {
+            if (row.kind === "item") onSelectSymbol(row.item.symbol);
+          }}
+          columns={[
+            {
+              key: "name",
+              label: "종목",
+              sortable: true,
+              defaultSort: "asc",
+              render: (row) => (
+                <span className="phone-flow-name" data-symbol-name={row.kind === "item" ? "" : undefined}>
+                  {row.kind === "group" ? row.label : row.item.name}
+                </span>
+              ),
+            },
+            {
+              key: "whale",
+              label: "고래 억",
+              numeric: true,
+              sortable: true,
+              width: 70,
+              render: (row) => (row.kind === "item" ? <FlowValue value={row.item.whaleNetEok} digits={1} /> : null),
+            },
+            {
+              key: "program",
+              label: "프로그램 억",
+              numeric: true,
+              sortable: true,
+              width: 86,
+              render: (row) => (row.kind === "item" ? <FlowValue value={row.item.programNetEok} digits={1} /> : null),
+            },
+            {
+              key: "sum",
+              label: "합계 억",
+              numeric: true,
+              sortable: true,
+              width: 78,
+              render: (row) =>
+                row.kind === "item" ? <FlowValue value={row.item.whaleNetEok + row.item.programNetEok} digits={1} /> : null,
+            },
+          ]}
+        />
       )}
     </section>
   );

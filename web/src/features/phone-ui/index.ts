@@ -17,12 +17,6 @@ export {
   type SpoofingCostTier,
 } from "./consensusModel";
 export {
-  computeDirectionBarSpan,
-  DirectionBar,
-  type DirectionBarProps,
-  type DirectionBarSpan,
-} from "./DirectionBar";
-export {
   computeHorizontalCandleGeometry,
   extractHorizontalCandle,
   HorizontalCandle,
@@ -37,16 +31,6 @@ export {
   type MatrixGridProps,
   matrixTintPercent,
 } from "./MatrixCell";
-export {
-  findMiniMapTileAt,
-  layoutMiniMapTiles,
-  MiniHeatmap,
-  type MiniHeatmapProps,
-  type MiniHeatmapVariant,
-  type PlacedMiniMapTile,
-  tileDirection,
-  tileIntensity,
-} from "./MiniHeatmap";
 export {
   formatStockRowTradeAmount,
   ExpectedMark,
@@ -65,21 +49,22 @@ export {
   SectionTabs,
   type SectionTabsProps,
 } from "./SectionTabs";
-export { PhoneRankRow, type PhoneRankRowProps, type RankFigure } from "./PhoneRankRow";
 export {
-  buildSparklineGeometry,
-  Sparkline,
-  type SparklineGeometry,
-  type SparklineProps,
-} from "./Sparkline";
+  MissingValue,
+  PercentValue,
+  PHONE_COLUMN_WIDTH,
+  type StockCellProps,
+  StockPriceCell,
+  StockRateCell,
+  TableValue,
+} from "./StockCells";
+export { PhoneRankRow, type PhoneRankRowProps, type RankFigure } from "./PhoneRankRow";
 export {
   type ConsensusAxisKey,
   type ConsensusAxisPoint,
-  type MiniMapTile,
   PHONE_DENSITY_HEIGHT,
   PHONE_DENSITY_LABELS,
   PHONE_MAX_QUOTE_SUBSCRIPTIONS,
-  PHONE_SPARKLINE_REFRESH_MS,
   PHONE_VIRTUAL_MAX_ROWS,
   PHONE_VIRTUAL_OVERSCAN,
   type PhoneDensity,

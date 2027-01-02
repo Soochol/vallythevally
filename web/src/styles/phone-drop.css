@@ -22,7 +22,7 @@
   html:root :is(.phone-etf-chip-btn, .phone-mk-pill, .phone-jrn-opt-btn, .phone-bt-opt-btn, .phone-mk-sheet-opt, .phone-stock-ma-chip, .mk-rrg-filter-btn, .phone-scr-chip) { min-height:var(--touch-min); padding-inline:var(--s3); border:3px solid transparent; border-radius:22px; background:var(--accent-soft) padding-box; box-shadow:none; color:var(--text-2); font-weight:500; }
   html:root :is(.phone-etf-chip-btn, .phone-mk-pill, .phone-jrn-opt-btn, .phone-bt-opt-btn, .phone-mk-sheet-opt, .phone-stock-ma-chip, .mk-rrg-filter-btn, .phone-scr-chip)[aria-pressed=true] { background-color:var(--accent); color:var(--accent-ink); }
   html:root :is(.phone-etf-chip-btn, .phone-mk-pill, .phone-jrn-opt-btn, .phone-bt-opt-btn, .phone-mk-sheet-opt, .phone-stock-ma-chip, .mk-rrg-filter-btn, .phone-scr-chip)[aria-pressed=true] * { color:inherit; }
-  html:root :is(.phone-etf-chip-scroll, .phone-mk-pills, .phone-jrn-chip-wrap, .phone-bt-chip-wrap, .phone-mk-sheet-grid, .phone-jrn-tf-row) { gap:0; }
+  html:root :is(.phone-etf-chip-scroll, .phone-mk-pills, .phone-jrn-chip-wrap, .phone-bt-chip-wrap, .phone-mk-sheet-grid) { gap:0; }
   html:root :is(.ui-chip, .bt-example, .sentence-token, .phone-mk-period-btn, .phone-board-vote-btn, .phone-stock-switch-search-btn, .phone-jrn-reset-btn, .phone-bt-sec-btn, .find-target) { border-color:transparent; border-radius:22px; background-color:var(--accent-soft); box-shadow:none; font-weight:500; }
   html:root .ui-chip:not([data-tone])[aria-pressed=true] { background-color:var(--accent); color:var(--accent-ink); }
   html:root .ui-chip:not([data-tone])[aria-pressed=true] * { color:inherit; }
@@ -31,19 +31,18 @@
   html:root .btn:not(.btn-primary, .btn-danger, .btn-ghost) { background:var(--accent-soft); }
   html:root :is(.icon-btn, .phone-shell-icon-btn, .phone-stock-icon-btn, .phone-watch-edit-btn, .hm-list-head-more, .hm-list-row-more, .phone-find-clear) { border-color:transparent; border-radius:50%; }
 
-  html:root :is(.ui-field, .phone-etf-search-input, .phone-scr-search-input, .phone-scr-meta-input, .bt-speech-input, .phone-board-comment-input, .phone-find-field) { border-color:transparent; border-radius:26px; background:var(--accent-soft); box-shadow:none; }
-  html:root :is(.ui-field, .phone-etf-search-input, .phone-scr-search-input, .phone-scr-meta-input, .bt-speech-input, .phone-board-comment-input) { padding-inline-start:var(--s4); }
+  html:root :is(.ui-field, .phone-etf-search-input, .phone-scr-search-input, .bt-speech-input, .phone-board-comment-input, .phone-find-field) { border-color:transparent; border-radius:26px; background:var(--accent-soft); box-shadow:none; }
+  html:root :is(.ui-field, .phone-etf-search-input, .phone-scr-search-input, .bt-speech-input, .phone-board-comment-input) { padding-inline-start:var(--s4); }
   html:root textarea.ui-field { border-radius:20px; padding-block:var(--s3); }
   html:root .ui-field[aria-invalid=true] { border-color:var(--warning); }
 
-  html:root :is(.phone-me-profile, .phone-etf-card, .phone-flow-card, .phone-mk-card, .phone-mk-panel, .phone-mk-breadth-card, .phone-mk-featured-card, .phone-mk-index-strip, .phone-jrn-bar-card, .jrn-psec, .mk-card, .phone-bt-equity-card, .phone-bt-candidates-card, .phone-bt-param-card) { border:0; border-radius:24px; box-shadow:none; }
-  html:root :is(.phone-mk-index-strip, .mk-rrg-plot-wrap, .phone-jrn-chart-box, .phone-watch-map-wrap .phone-minimap) { overflow:hidden; }
-  html:root :is(.mk-rrg-plot-wrap, .phone-jrn-chart-box, .jrn-chart-box, .phone-minimap, .phone-mk-index-row) { border:0; border-radius:20px; }
-  html:root :is(.phone-mk-kv-btn, .phone-mk-kv-item, .phone-board-sym-card, .phone-etf-kpi, .phone-bt-kpi, .phone-bt-trade-stat, .phone-jrn-kpi-card, .phone-jrn-detail-stat, .hm-sheet-metrics > div) { border:0; border-radius:18px; }
-  html:root :is(.phone-menu-sheet, .ui-dialog) :is(.phone-jrn-detail-stat, .hm-sheet-metrics > div) { background:var(--accent-soft); }
-  html:root .phone-etf-stack-bar { border-radius:14px; overflow:hidden; }
-  html:root :is(.phone-etf-row-btn, .phone-etf-holding-btn, .phone-etf-diverge-row, .phone-jrn-trade-row, .phone-bt-check-row, .phone-bt-trade-row) { border:0; border-radius:20px; background:none; }
-  html:root :is(.phone-etf-row-btn, .phone-etf-holding-btn, .phone-etf-diverge-row, .phone-jrn-trade-row, .phone-bt-check-row, .phone-bt-trade-row, .phone-me-group > .phone-me-row):active { background:var(--accent-soft); }
+  html:root :is(.phone-me-profile, .phone-etf-card, .phone-flow-card, .phone-mk-card, .phone-mk-panel, .phone-mk-breadth-card, .phone-mk-featured-card, .phone-mk-index-strip, .jrn-psec, .mk-card, .phone-bt-candidates-card, .phone-bt-param-card) { border:0; border-radius:24px; box-shadow:none; }
+  html:root :is(.phone-mk-index-strip, .mk-rrg-plot-wrap) { overflow:hidden; }
+  html:root :is(.mk-rrg-plot-wrap, .jrn-chart-box, .phone-mk-index-row) { border:0; border-radius:20px; }
+  html:root :is(.phone-mk-kv-btn, .phone-mk-kv-item, .phone-board-sym-card, .phone-bt-kpi, .phone-bt-trade-stat, .hm-sheet-metrics > div) { border:0; border-radius:18px; }
+  html:root :is(.phone-menu-sheet, .ui-dialog) :is(.hm-sheet-metrics > div) { background:var(--accent-soft); }
+  html:root :is(.phone-etf-row-btn, .phone-bt-trade-row) { border:0; border-radius:20px; background:none; }
+  html:root :is(.phone-etf-row-btn, .phone-bt-trade-row, .phone-me-group > .phone-me-row):active { background:var(--accent-soft); }
   html:root :is(.phone-me-menu-row, .phone-rank-row, .phone-stock-row, .phone-scr-li, .phone-scr-kind-btn, .phone-etf-sheet-item, .phone-bt-sheet-item, .phone-hm-sheet-action, .phone-board-sheet-item, .phone-stock-switch-row, .phone-stock-ind-row, .phone-jrn-switch-row, .mk-rrg-row, .sys-row-button, .ops-row) { border-radius:20px; }
   html:root :is(.phone-etf-sheet-item, .phone-bt-sheet-item, .phone-hm-sheet-action, .phone-board-sheet-item, .phone-stock-switch-row) { padding-inline:var(--s3); }
   html:root .phone-bt-sheet-item:not([aria-current=true]) { background:none; }
@@ -52,6 +51,8 @@
   html:root .phone-me-group > .phone-me-row { border-radius:20px; background:none; }
   html:root .phone-me-group > :is(.phone-me-group-label, .phone-me-group-note) { padding:var(--s2) var(--s3) var(--s1); }
   html:root .hm-tile { border-radius:16px; }
+
+  html:root .phone-table .ui-badge { border-radius:var(--r-round); }
 
   html:root .ui-menu { padding:var(--menu-drop-pad); border:0; border-radius:27px; background:var(--menu-drop-bg); box-shadow:var(--shadow-context); transform-origin:85% 0; animation:context-drop var(--dur-drop-open) var(--ease-drop-open); }
   html:root .ui-menu > .pop-frame > .pop-frame-body { padding:0; }
@@ -69,7 +70,7 @@
   html:root .ui-dialog .btn-danger { background:var(--menu-danger-bg); color:var(--menu-danger-ink); }
   html:root .ui-dialog .btn-danger:disabled { background:var(--accent-soft); color:var(--text-off); }
 
-  html:root .phone-stage:has(> .phone-tab-bar) :is(.phone-shell-scroll, .phone-flow-scroll, .phone-watch-scroll, .phone-watch-map-wrap, .phone-scr-scroll, .phone-table-wrap-fill, .phone-vlist, .rq-ph-body, .page-stage > .page-frame) { padding-bottom:var(--phone-float-room); }
+  html:root .phone-stage:has(> .phone-tab-bar) :is(.phone-shell-scroll, .phone-flow-scroll, .phone-watch-scroll, .phone-scr-scroll, .phone-scr-rows, .phone-table-wrap-fill, .phone-vlist, .rq-ph-body, .page-stage > .page-frame) { padding-bottom:var(--phone-float-room); }
   html:root .phone-stage .phone-shell-scroll:has(~ .phone-find-dock, ~ .phone-board-comment-bar, ~ .phone-etf-basket-strip) { padding-bottom:var(--s2); }
   html:root .phone-stage:has(> .phone-tab-bar) :is(.ch-send, .phone-board-comment-bar, .phone-find-search:not([data-keyboard=open]) .phone-find-dock) { margin-bottom:calc(var(--phone-float-room) - var(--s3)); }
   html:root .phone-stage > .phone-save-band:has(+ .phone-tab-bar) { margin-bottom:var(--phone-float-room); }
@@ -94,8 +95,6 @@
   html:root .home-lead-login { border-radius:28px; }
   html:root :is(.landing-sheet-google, .landing-sheet-naver) { border-radius:24px; }
   html:root .phone-menu-sheet :is(thead, thead tr, thead th) { --colhead-bg:transparent; position:static; background:none; }
-  html:root .phone-watch-sheet-seg.ui-seg { grid-template-columns:repeat(3, minmax(0, 1fr)); }
-  html:root .phone-watch-sheet-seg.ui-seg:has(> .page-plate)::before { content:""; }
   html:root [data-command-frame] [role=option] { border-radius:20px; }
 }
 

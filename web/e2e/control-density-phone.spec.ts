@@ -200,29 +200,19 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("nano 밀도가 저장되어 있어도 폰 관심종목 보기 메뉴와 보기 설정 시트 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 관심종목 더 보기 메뉴 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     await openPhoneWithNano(page, "/?tab=watch");
 
-    await page.getByTestId("phone-watch-view-btn").click();
-    const viewMenu = page.getByRole("menu", { name: "보기와 편집" });
-    await expect(viewMenu).toBeVisible();
-    await expect(viewMenu.getByRole("menuitemradio")).toHaveCount(3);
-    await expect(viewMenu.getByRole("menuitem")).toHaveCount(1);
-    await expectTouchTargets(page);
-    await page.keyboard.press("Escape");
-    await expect(viewMenu).toHaveCount(0);
-
-    await page.getByRole("button", { name: "보기 설정", exact: true }).click();
-    const sheet = page.getByTestId("phone-watch-settings-sheet");
-    await expect(sheet).toBeVisible();
-    const segRadius = await sheet.locator(".phone-watch-sheet-seg").evaluate((seg) => {
-      const selected = seg.querySelector<HTMLElement>('.ui-seg-item[aria-checked="true"]') ?? seg.querySelector<HTMLElement>(".ui-seg-item")!;
-      return getComputedStyle(selected).borderTopLeftRadius;
-    });
-    expect(segRadius).toBe("19px");
+    await page.getByTestId("phone-watch-more-btn").click();
+    const menu = page.getByRole("menu", { name: "관심종목 메뉴" });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole("menuitem")).toHaveCount(1);
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(8);
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
   });
 
   test("nano 밀도가 저장되어 있어도 폰 조건검색 열 설정 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {

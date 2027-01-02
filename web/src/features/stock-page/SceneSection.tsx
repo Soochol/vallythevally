@@ -2,6 +2,7 @@ import { type MouseEvent, type PointerEvent, useMemo, useRef, useState } from "r
 import type { Market } from "../../api/generated/Market";
 import type { StockStory } from "../../api/generated/StockStory";
 import { formatPercent, formatPrice } from "../../lib/format";
+import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { useElementSize } from "../heatmap-page/useElementSize";
 import { toneOf } from "../market-page/marketFormat";
 import { TipRow, TipTitle } from "../overlay/TipContent";
@@ -12,6 +13,7 @@ import { dateTicks, INDEX_CODE } from "./marketModel";
 import { type QuarterSpan, quartersOf, quarterSpans, SCENE_SPANS, type Scene, scenePeriod, scenePriceNote, sceneProfit, type SceneSpan, type SceneWindow, sceneWindow } from "./sceneModel";
 import { type DayClose, datedName, type QuarterValue } from "./stockPageModel";
 import { StorySources } from "./StorySources";
+import { QuarterTable, SceneTable } from "./StoryTables";
 import { useIndexCloses, useInvestorYear } from "./useStockPageData";
 
 const NARROW_WIDTH = 700;
@@ -125,6 +127,7 @@ interface Props {
   readonly market: Market;
   readonly days: readonly DayClose[];
   readonly profits: readonly QuarterValue[];
+  readonly revenues: readonly QuarterValue[];
 }
 
 function SceneText({ story, scene, number, period, profit, priceNote }: { readonly story: StockStory; readonly scene: Scene; readonly number: number; readonly period: string; readonly profit: ReturnType<typeof sceneProfit>; readonly priceNote: string }) {
@@ -146,9 +149,26 @@ function SceneText({ story, scene, number, period, profit, priceNote }: { readon
   );
 }
 
-export function SceneSection({ story, market, days, profits }: Props) {
+function ToldScene({ story, scene }: { readonly story: StockStory; readonly scene: Scene }) {
+  const { title, happened, thought, sources } = scene.text;
+  return (
+    <div className="stock-scene" data-told data-testid="stock-scene" aria-live="polite">
+      <div>
+        <h3 className="stock-scene-title">{title}</h3>
+        <StorySources story={story} ids={sources} />
+      </div>
+      <dl>
+        <div><dt>생긴 일</dt><dd>{happened}</dd></div>
+        <div><dt>시장의 생각</dt><dd data-strong>{thought}</dd></div>
+      </dl>
+    </div>
+  );
+}
+
+export function SceneSection({ story, market, days, profits, revenues }: Props) {
+  const tabled = useMediaQuery(PHONE_QUERY);
   const stage = useRef<HTMLDivElement>(null);
-  const { w: width } = useElementSize(stage);
+  const { w: width } = useElementSize(stage, !tabled);
   const [wanted, setWanted] = useState<SceneSpan>("year");
   const [at, setAt] = useState(0);
   const windows = useMemo(() => ({ year: sceneWindow(days, story.yearScenes, story.date), "five-years": sceneWindow(days, story.fiveYearScenes, story.date) }), [days, story]);
@@ -168,18 +188,28 @@ export function SceneSection({ story, market, days, profits }: Props) {
       <div className="stock-figure-bar">
         <h2 className="page-section-title">{label} 동안 무슨 일이 있었나</h2>
         <div className="stock-figure-controls">
-          <div className="stock-scene-steps">
+          {!tabled && <div className="stock-scene-steps">
             <button type="button" className="btn" aria-disabled={spot === 0} onClick={() => setAt(Math.max(0, spot - 1))}>이전</button>
             <span>{spot + 1} / {shown.scenes.length}</span>
             <button type="button" className="btn" aria-disabled={spot === shown.scenes.length - 1} onClick={() => setAt(Math.min(shown.scenes.length - 1, spot + 1))}>다음</button>
-          </div>
+          </div>}
           {spans.length > 1 && <Segmented label="흐름 기간" size="sm" value={span} onChange={(next) => { setWanted(next); setAt(0); }} options={spans} />}
         </div>
       </div>
-      <div ref={stage} className="stock-plot" style={{ minHeight: 330 }}>
-        {width > 0 && <ScenePlot shown={shown} at={spot} onPick={setAt} quarters={quarters} lit={lit} span={span} width={width} />}
-      </div>
-      <SceneText story={story} scene={scene} number={spot + 1} period={scenePeriod(shown, scene, span)} profit={sceneProfit(lit, profits)} priceNote={scenePriceNote(shown, scene, market, index, investors)} />
+      {tabled ? (
+        <>
+          <SceneTable shown={shown} span={span} at={spot} investors={investors} onPick={setAt} />
+          <ToldScene story={story} scene={scene} />
+          <QuarterTable profits={profits} revenues={revenues} />
+        </>
+      ) : (
+        <>
+          <div ref={stage} className="stock-plot" style={{ minHeight: 330 }}>
+            {width > 0 && <ScenePlot shown={shown} at={spot} onPick={setAt} quarters={quarters} lit={lit} span={span} width={width} />}
+          </div>
+          <SceneText story={story} scene={scene} number={spot + 1} period={scenePeriod(shown, scene, span)} profit={sceneProfit(lit, profits)} priceNote={scenePriceNote(shown, scene, market, index, investors)} />
+        </>
+      )}
     </section>
   );
 }

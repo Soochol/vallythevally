@@ -1,14 +1,7 @@
 import type { BarField } from "../../api/generated/BarField";
 import type { ExcludeKind } from "../../api/generated/ExcludeKind";
-import type { KstDate } from "../../api/generated/KstDate";
 import type { Market } from "../../api/generated/Market";
-import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
-import type { ScreenerRow } from "../../api/generated/ScreenerRow";
-import {
-  formatMillionWonCompact,
-  formatSignedMillionWonCompact,
-} from "../../lib/format";
 import {
   BAND_LABEL,
   dayLabel,
@@ -19,12 +12,9 @@ import {
   FIELD_LABEL,
   formatKstHm,
   isBarKind,
-  isMinutePeriod,
-  isRankColumn,
   MA_ORDER_LABEL,
   MARKET_LABEL,
   marketsInOrder,
-  matchedDateText,
   NEW_HIGH_NAME,
   NEW_LOW_NAME,
   PERIOD_NAME,
@@ -33,9 +23,6 @@ import {
   QUOTE_WALL_SIDE_LABEL,
   QUOTE_WALL_TEST_LABEL,
   RANK_LABEL,
-  rankOf,
-  SCREENER_COLUMN_LABEL,
-  type ScreenerExtraColumn,
   SIDE_LABEL,
   UNIT,
 } from "../../lib/screener";
@@ -263,59 +250,6 @@ export function formatExcludeSummary(exclude: readonly ExcludeKind[]): string {
     return ordered.map((kind) => EXCLUDE_LABEL[kind]).join(", ");
   }
   return `${EXCLUDE_LABEL[ordered[0]!]}, ${EXCLUDE_LABEL[ordered[1]!]} 외 ${ordered.length - 2}`;
-}
-
-export function formatScreenerRowSubtext(
-  row: ScreenerRow,
-  screen: Screen,
-  activeExtra: readonly ScreenerExtraColumn[],
-  asOf: KstDate,
-): string | null {
-  const parts: string[] = [];
-  for (const col of activeExtra) {
-    if (isRankColumn(col)) {
-      const rank = rankOf(row, col);
-      if (rank !== undefined) {
-        parts.push(`${SCREENER_COLUMN_LABEL[col]} ${rank.toLocaleString("ko-KR")}위`);
-      }
-      continue;
-    }
-    if (col === "tradedMillionWon") {
-      if (row.tradedMillionWon !== undefined) {
-        parts.push(`거래대금 ${formatMillionWonCompact(row.tradedMillionWon)}`);
-      }
-      continue;
-    }
-    if (col === "programNetMillionWon") {
-      if (row.programNetMillionWon !== undefined) {
-        parts.push(`프로그램 ${formatSignedMillionWonCompact(row.programNetMillionWon)}`);
-      }
-      continue;
-    }
-    if (col === "whaleNetMillionWon") {
-      if (row.whaleNetMillionWon !== undefined) {
-        parts.push(`고래 ${formatSignedMillionWonCompact(row.whaleNetMillionWon)}`);
-      }
-      continue;
-    }
-    if (col === "viCount") {
-      if (row.viCount !== undefined) {
-        parts.push(`VI ${row.viCount.toLocaleString("ko-KR")}회`);
-      }
-      continue;
-    }
-    if (col === "matchedDate") {
-      const matched = matchedDateText(screen, row, asOf);
-      const prefix = screen.conditions.some((c) => "period" in c && isMinutePeriod(c.period)) ? "기준 봉" : "기준일";
-      parts.push(`${prefix} ${matched.text}`);
-    }
-  }
-
-  if (parts.length > 0) return parts.join(" · ");
-  if (row.tradedMillionWon !== undefined) {
-    return `거래대금 ${formatMillionWonCompact(row.tradedMillionWon)}`;
-  }
-  return null;
 }
 
 export function formatResultTimestamp(result: ScreenerResult): string {

@@ -129,7 +129,7 @@ const OLD_ADDRESSES: readonly (readonly [string, readonly Screen[]])[] = [
       { address: "/market?section=rotation", tab: "시장", view: "업종", pane: "page-market" },
       { address: "/market?view=disclosures", tab: "시장", view: "등락", pane: "page-market" },
       { address: "/heatmap?view=list", tab: "시장", view: "히트맵", pane: "page-heatmap" },
-      { address: "/etf?code=444200", tab: "시장", view: "ETF", pane: "page-etf" },
+      { address: "/etf?code=444200", tab: "시장", pane: "page-etf" },
     ],
   ],
   [
@@ -209,7 +209,7 @@ test("순위 본문은 손가락을 따라 움직이고 이름 줄 표시가 함
   await page.goto("/?screen=rank&section=tradeAmount");
   const current = pagerPage(page, "rank", "tradeAmount");
   const next = pagerPage(page, "rank", "gainers");
-  await expect(current.locator(".phone-rank-row").first()).toBeVisible();
+  await expect(current.locator("[data-rank-symbol]").first()).toBeVisible();
   const following = phoneView(page, "상승");
   const resting = await following.evaluate(colorOf);
   expect(await phoneView(page, "거래대금").evaluate(colorOf)).not.toBe(resting);
@@ -250,7 +250,7 @@ test("관심 본문을 옆으로 밀어도 목록은 바뀌지 않는다", async
     })),
   });
   await page.goto("/?screen=watch");
-  await expect(page.locator("li[data-code='005930']")).toBeVisible();
+  await expect(page.locator("tr[data-code='005930']")).toBeVisible();
 
   await swipe(page, [340, 600], [40, 604]);
   await swipe(page, [40, 600], [340, 604]);
@@ -262,7 +262,7 @@ test("세로로 먼저 움직인 손가락과 첫 보기의 바깥쪽 밀기는 
   serveRankings(scenario);
   await page.goto("/?screen=rank&section=tradeAmount");
   const current = pagerPage(page, "rank", "tradeAmount");
-  await expect(current.locator(".phone-rank-row").first()).toBeVisible();
+  await expect(current.locator("[data-rank-symbol]").first()).toBeVisible();
 
   const vertical = await touch(page, 300, 600);
   await vertical.move(280, 420);
@@ -333,7 +333,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       };
     });
     await page.goto("/?screen=rank&section=tradeAmount");
-    await expect(pagerPage(page, "rank", "tradeAmount").locator(".phone-rank-row").first()).toBeVisible();
+    await expect(pagerPage(page, "rank", "tradeAmount").locator("[data-rank-symbol]").first()).toBeVisible();
 
     await swipe(page, [340, 420], [60, 420]);
     await expect(page).toHaveURL(/section=gainers/);
@@ -381,7 +381,7 @@ test("방문한 시장·순위 보기는 다른 칸으로 가면 주기 조회�
   });
 
   await page.goto("/?screen=rank&section=tradeAmount");
-  await expect(page.locator(".phone-rank-row").first()).toBeVisible();
+  await expect(page.locator("[data-rank-symbol]").first()).toBeVisible();
   const whileRanking = polled.length;
   await page.clock.fastForward("03:00");
   await expect.poll(() => polled.length).toBeGreaterThan(whileRanking);

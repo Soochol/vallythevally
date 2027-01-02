@@ -159,15 +159,23 @@
 @media (width < 62rem) { .stock-questions { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (width < 39rem) { .stock-questions { grid-template-columns: minmax(0, 1fr); } }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
-  .stock-page { --stock-top-room: 88px; }
+  .stock-page { --stock-top-room: 106px; }
   .stock-nav { width: 100%; margin-inline: calc(var(--s2) * -1); }
-  .stock-figure-note { min-height: 6.8em; }
-  .stock-figure-bar:has(.stock-figure-name) { align-content: start; min-height: 76px; }
-  .stock-compare ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .stock-compare strong { font-size: var(--fs-l); }
+  .stock-nav button { min-height: var(--touch-min); border-radius: var(--r-round); }
+  .stock-sources button { display: inline-flex; align-items: center; min-height: var(--touch-min); }
+  .stock-figure-bar:has(.stock-figure-name) { align-content: center; min-height: 76px; }
+  .stock-figure-table { min-height: 400px; }
+  .stock-events { display: grid; gap: var(--s3); }
+  .stock-event-told { display: grid; gap: var(--s2); color: var(--text-2); font-size: var(--fs-m); line-height: 1.6; }
+  .stock-page .phone-table tbody tr[data-lit="false"] { opacity: 0.45; }
   .stock-page { gap: var(--s5); padding: var(--s3) var(--s2) var(--s5); }
   .stock-scene { min-height: 420px; }
+  .stock-scene[data-told] { min-height: 0; }
+  .stock-page .phone-table-wrap { margin-inline: calc(var(--s2) * -1); max-width: none; }
+  .stock-page .phone-table :is(th, td):first-child { padding-left: var(--s2); }
+  .stock-page .phone-table :is(th, td):last-child { padding-right: var(--s2); }
+  .stock-quarters { display: grid; gap: var(--s2); }
   .stock-scene dl > div, .stock-open dl > div { grid-template-columns: 84px minmax(0, 1fr); }
-  .stock-scene, .stock-open li, .stock-two, .stock-watch, .stock-compare, .stock-investors { grid-template-columns: minmax(0, 1fr); }
+  .stock-scene, .stock-open li, .stock-watch { grid-template-columns: minmax(0, 1fr); }
   .stock-page :is(.page-section-title, .page-part-title) { margin: 0; font-size: var(--fs-l); font-weight: 600; }
 }

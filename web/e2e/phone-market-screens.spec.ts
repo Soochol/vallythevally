@@ -190,7 +190,7 @@ async function openMatrixScreen(page: Page, scenario: Scenario, screen: MatrixSc
       return;
     case "heatmap":
       seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
-      await page.goto("/heatmap");
+      await page.goto("/heatmap?view=board");
       await expect(page.getByTestId("phone-heatmap-screen")).toBeVisible();
       await expect(page.locator(".hm-tile").first()).toBeVisible();
       return;
@@ -208,19 +208,19 @@ async function openMatrixScreen(page: Page, scenario: Scenario, screen: MatrixSc
     case "etf":
       await page.goto("/etf");
       await expect(page.getByTestId("phone-etf-screen")).toHaveAttribute("data-etf-mode", "market");
-      await expect(page.getByRole("list", { name: "ETF 목록" })).toBeVisible();
+      await expect(page.getByRole("table", { name: "ETF 목록" })).toBeVisible();
       return;
     case "etf-fund":
       await page.goto("/etf?code=444200");
       await expect(page.getByTestId("phone-etf-screen")).toHaveAttribute("data-etf-mode", "fund");
-      await expect(page.getByRole("list", { name: "구성 종목 목록" })).toBeVisible();
+      await expect(page.getByRole("table", { name: "구성 종목 목록" })).toBeVisible();
       return;
     case "screener":
       seedScreenerSample(scenario);
       await page.goto("/");
       await openPhonePlace(page, "조건검색");
       await expect(page.locator("aside[aria-label='조건검색']")).toBeVisible();
-      await expect(page.locator("button.phone-stock-row[data-row]").first()).toBeVisible();
+      await expect(page.locator("[data-phone-screener-table] tr[data-row]").first()).toBeVisible();
       return;
   }
 }
@@ -248,8 +248,8 @@ test("AC1: 여섯 화면의 이름 줄과 보기 고르기를 확인하고 중�
 
   await page.goto("/heatmap");
   await expect(phoneChoice(page, "히트맵 보기").getByRole("radio")).toHaveText([
-    "지도",
     "목록",
+    "지도",
     "주도섹터",
   ]);
   await expect(page.getByRole("tablist")).toHaveCount(1);
@@ -265,8 +265,7 @@ test("AC1: 여섯 화면의 이름 줄과 보기 고르기를 확인하고 중�
 
   await page.goto("/etf");
   await expect(phoneChoice(page, "ETF 보기").getByRole("radio")).toHaveText([
-    "목록",
-    "자금 흐름",
+    "상품",
     "함께 산 종목",
   ]);
   await expect(page.locator(".etf-scope-bar")).toHaveCount(0);
@@ -279,7 +278,8 @@ test("AC1: 여섯 화면의 이름 줄과 보기 고르기를 확인하고 중�
     "좌수 · 자금",
   ]);
   await expect(page.locator(".etf-scope-bar")).toHaveCount(0);
-  await expect(page.getByRole("tablist")).toHaveCount(1);
+  await expect(page.getByRole("tablist")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "뒤로", exact: true })).toBeVisible();
 
   await page.goto("/");
   await openPhonePlace(page, "조건검색");
@@ -353,7 +353,7 @@ test("AC2·AC3: 시장은 고른 칸만 보이고 등락 분포 눈금 글자가
 
 test("AC4·AC5: 히트맵 첫 타일이 보기 고르기 아래 82px 안에서 시작하고 늦은 자료의 시각과 상태가 한 번만 띄어 나온다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=board");
   const firstTile = page.locator(".hm-tile").first();
   await expect(firstTile).toBeVisible();
   await maybeShot(page, "heatmap-board.png");
@@ -364,7 +364,7 @@ test("AC4·AC5: 히트맵 첫 타일이 보기 고르기 아래 82px 안에서 �
   expect(firstTileY - (chooser.y + chooser.height)).toBeLessThanOrEqual(82);
 
   await phoneChoice(page, "히트맵 보기").getByRole("radio", { name: "목록", exact: true }).click();
-  await expect(page.locator(".phone-stock-row").first()).toBeVisible();
+  await expect(page.locator(".hm-phone-group-toggle").first()).toBeVisible();
   await maybeShot(page, "heatmap-list.png");
 
   const delayedAt = kstSeconds("12:54:00");
@@ -402,8 +402,8 @@ test("AC6: 시장 수급에 거래원·마지막 본 종목 자료가 없고 고
   await expect(groups).toContainText("둘 다 매수");
   await expect(groups).toContainText("엇갈림");
   await expect(groups).toContainText("둘 다 매도");
-  await expect(groups.locator('[data-symbol="000660"]')).toContainText("+31.0억");
-  await expect(groups.locator('[data-symbol="035420"]')).toContainText("−28.0억");
+  await expect(groups.locator('[data-symbol="000660"]')).toContainText("+31.0");
+  await expect(groups.locator('[data-symbol="035420"]')).toContainText("−28.0");
   await maybeShot(page, "flow-whale.png");
 
   const tabs = phoneChoice(page, "수급 보기");
@@ -424,28 +424,30 @@ test("AC6: 시장 수급에 거래원·마지막 본 종목 자료가 없고 고
 
 test("AC7: ETF 상품에서 종목 줄을 누르면 담은 다른 ETF가 나오고 역추적 단추와 마우스 문구가 없다", async ({ page }) => {
   await page.goto("/etf");
-  await expect(page.getByRole("list", { name: "ETF 목록" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "ETF 목록" })).toBeVisible();
   await maybeShot(page, "etf-list.png");
 
-  await phoneChoice(page, "ETF 보기").getByRole("radio", { name: "자금 흐름", exact: true }).click();
-  await expect(page.getByTestId("phone-etf-screen")).toHaveAttribute("data-etf-tab", "flows");
+  await page.goto("/etf?tab=flows");
+  await expect(page.getByTestId("phone-etf-screen")).toHaveAttribute("data-etf-tab", "list");
+  await expect(page.getByRole("table", { name: "ETF 목록" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: /5일 유입/ })).toHaveAttribute("aria-sort", "descending");
   expect(await page.getByTestId("phone-etf-screen").innerText()).not.toContain("행 클릭");
   await maybeShot(page, "etf-flows.png");
 
   await phoneChoice(page, "ETF 보기").getByRole("radio", { name: "함께 산 종목", exact: true }).click();
-  await expect(page.getByRole("list", { name: /여러 ETF가 함께/ })).toBeVisible();
+  await expect(page.getByRole("table", { name: /여러 ETF가 함께/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /역추적/ })).toHaveCount(0);
   await maybeShot(page, "etf-acc.png");
 
   await page.goto("/etf?code=444200");
-  await expect(page.getByRole("list", { name: "구성 종목 목록" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "구성 종목 목록" })).toBeVisible();
   await expect(page.getByRole("button", { name: /역추적/ })).toHaveCount(0);
   const fundText = await page.getByTestId("phone-etf-screen").innerText();
   expect(fundText).not.toContain("행 클릭");
   expect(fundText).not.toContain("올리면");
   await maybeShot(page, "etf-fund-holdings.png");
 
-  await page.locator(".phone-etf-holding-btn").filter({ hasText: "삼성전자" }).click();
+  await page.getByRole("table", { name: "구성 종목 목록" }).getByRole("button", { name: /삼성전자/ }).click();
   const reverseList = page.getByRole("list", { name: "담은 ETF 목록" });
   await expect(reverseList).toBeVisible();
   await expect(reverseList).toContainText("KODEX 반도체");
@@ -473,7 +475,7 @@ test("AC8: 조건검색 결과 위 한 줄 조건과 단일 조건 시트 편집
   await expect(summary).toBeVisible();
   await expect(summary).toContainText("60일");
   await expect(summary).toContainText("거래대금");
-  await expect(page.locator("button.phone-stock-row[data-row]").first()).toBeVisible();
+  await expect(page.locator("[data-phone-screener-table] tr[data-row]").first()).toBeVisible();
   await maybeShot(page, "screener-results.png");
 
   await phoneChoice(page, "조건검색 보기").getByRole("radio", { name: "조건", exact: true }).click();

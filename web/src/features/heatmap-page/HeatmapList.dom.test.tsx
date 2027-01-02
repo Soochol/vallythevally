@@ -139,7 +139,7 @@ describe("ThemeStage F9 태블릿 터치 메뉴 & F14 스택 순서", () => {
 });
 
 describe("휴대폰 히트맵 목록 & PhoneHeatmapView", () => {
-  test("휴대폰 HeatmapList는 PhoneStockRow(.phone-stock-row)와 형제 메뉴 버튼을 중첩 없이 렌더링한다", () => {
+  test("휴대폰 HeatmapList는 테마를 펼치면 종목 줄과 형제 메뉴 버튼을 중첩 없이 렌더링한다", () => {
     stubMedia((q) => q === PHONE_QUERY || q === TOUCH_QUERY);
     const removeSymbol = vi.fn();
     const client = new QueryClient();
@@ -159,7 +159,10 @@ describe("휴대폰 히트맵 목록 & PhoneHeatmapView", () => {
       </MemoryRouter>,
     );
 
-    const stockRow = container.querySelector(".phone-stock-row");
+    expect(container.querySelector(".hm-list-phone-stock")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^반도체/, expanded: false }));
+
+    const stockRow = container.querySelector(".hm-list-phone-stock");
     expect(stockRow).not.toBeNull();
     expect(stockRow?.textContent).toContain("삼성전자");
     expect(stockRow?.querySelector("button")).toBeNull();
@@ -233,9 +236,9 @@ describe("휴대폰 히트맵 목록 & PhoneHeatmapView", () => {
 
     const chooser = screen.getByRole("radiogroup", { name: "히트맵 보기" });
     const choices = within(chooser).getAllByRole("radio");
-    expect(choices.map((choice) => choice.textContent)).toEqual(["지도", "목록", "주도섹터"]);
-    expect(choices[0]?.getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(choices[1]!);
+    expect(choices.map((choice) => choice.textContent)).toEqual(["목록", "지도", "주도섹터"]);
+    expect(choices[1]?.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(choices[0]!);
     expect(onSelectView).toHaveBeenCalledWith("list");
 
     const status = screen.getByTestId("phone-heatmap-status");

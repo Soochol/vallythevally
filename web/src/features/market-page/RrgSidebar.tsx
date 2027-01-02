@@ -83,18 +83,18 @@ export function RrgSidebar({
             align="end"
             direction={sort.key === "rsRatio" ? sort.dir : null}
             onSort={() => onSort("rsRatio")}
-            buttonProps={{ "aria-label": "RS-Ratio", title: "RS-Ratio 기준 정렬" }}
+            buttonProps={{ "aria-label": "상대 강도", title: "상대 강도 기준 정렬" }}
           >
-            RS-R
+            상대 강도
           </SortHead>
           <SortHead
             cell="span"
             align="end"
             direction={sort.key === "rsMomentum" ? sort.dir : null}
             onSort={() => onSort("rsMomentum")}
-            buttonProps={{ "aria-label": "RS-Momentum", title: "RS-Momentum 기준 정렬" }}
+            buttonProps={{ "aria-label": "강도 변화", title: "강도 변화 기준 정렬" }}
           >
-            RS-M
+            강도 변화
           </SortHead>
           <SortHead
             cell="span"

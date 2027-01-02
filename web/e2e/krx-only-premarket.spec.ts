@@ -50,10 +50,10 @@ test.describe("휴대폰", () => {
     await page.goto("/?screen=watch");
     const section = page.locator("section[aria-label='관심종목']");
     await expect(section).toContainText("184,400");
-    await expect(section.getByRole("heading", { name: "1종목이 모두 올랐습니다" })).toBeVisible();
-    const row = section.locator(".phone-stock-row", { hasText: "삼성전자우" });
+    await expect(section.getByTestId("phone-rate-tally")).toHaveText("2종목 오름 1 내림 0 보합 0 값 없음 1");
+    const row = section.locator("tr", { hasText: "삼성전자우" });
     await expect(row).not.toContainText(/[—0-9]/);
-    await expectNameCentered(page, ".phone-stock-row:has-text('삼성전자우')");
+    await expectNameCentered(page, "section[aria-label='관심종목'] tr:has-text('삼성전자우')");
     await page.screenshot({ path: info.outputPath("phone.png") });
   });
 });

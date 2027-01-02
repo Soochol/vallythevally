@@ -4,12 +4,12 @@ import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewF
 import {
   buildBrokerMirrorRows,
   buildMarketRecentDays,
-  buildMarketTodayActorBars,
+  buildMarketActorRows,
   formatMarketDayShort,
 } from "./investorBrokerModel";
 
 describe("phone-flow market investors and broker mirror model", () => {
-  it("builds today market actor bars with institution detail subjects ordered like approved layout", () => {
+  it("builds today market actor rows with institution details under the institution row", () => {
     const flowCard: MarketOverviewFlowCard = {
       context: { market: "kospi", phase: "regular", receivedAt: 1_764_205_200, source: "kiwoom" },
       period: "5",
@@ -45,21 +45,21 @@ describe("phone-flow market investors and broker mirror model", () => {
       },
     };
 
-    const today = buildMarketTodayActorBars(flowCard);
-    expect(today.date).toBe("2026-11-09");
-    expect(today.bars.map((bar) => ({ subject: bar.subject, label: bar.label, eok: bar.eok, direction: bar.direction }))).toEqual([
-      { subject: "foreign", label: "외국인", eok: 2840, direction: "up" },
-      { subject: "program", label: "프로그램", eok: 1930, direction: "up" },
-      { subject: "pensionFund", label: "연기금등", eok: 410, direction: "up" },
-      { subject: "privateFund", label: "사모펀드", eok: 220, direction: "up" },
-      { subject: "investmentTrust", label: "투신", eok: -170, direction: "down" },
-      { subject: "financialInvestment", label: "금융투자", eok: -960, direction: "down" },
-      { subject: "otherFinancial", label: "기타금융", eok: -50, direction: "down" },
-      { subject: "individual", label: "개인", eok: -1690, direction: "down" },
+    const rows = buildMarketActorRows(flowCard, undefined);
+    expect(rows.map((row) => [row.label, row.kospiEok, row.partOfInstitution])).toEqual([
+      ["개인", -1690, false],
+      ["외국인", 2840, false],
+      ["기관", -650, false],
+      ["금융투자", -960, true],
+      ["투신", -170, true],
+      ["사모펀드", 220, true],
+      ["연기금등", 410, true],
+      ["기타금융", -50, true],
+      ["프로그램", 1930, false],
     ]);
   });
 
-  it("falls back to institution aggregate when institutionDetailEok is absent", () => {
+  it("falls back to institution aggregate when institutionDetailEok is absent and sums both markets", () => {
     const flowCard: MarketOverviewFlowCard = {
       context: { market: "kosdaq", phase: "regular", receivedAt: 1_764_205_200, source: "kiwoom" },
       period: "5",
@@ -75,12 +75,12 @@ describe("phone-flow market investors and broker mirror model", () => {
       },
     };
 
-    const today = buildMarketTodayActorBars(flowCard);
-    expect(today.bars.map((bar) => ({ subject: bar.subject, label: bar.label, eok: bar.eok }))).toEqual([
-      { subject: "foreign", label: "외국인", eok: -310 },
-      { subject: "program", label: "프로그램", eok: -100 },
-      { subject: "institution", label: "기관계", eok: -210 },
-      { subject: "individual", label: "개인", eok: 520 },
+    const rows = buildMarketActorRows(flowCard, flowCard);
+    expect(rows.map((row) => [row.label, row.kospiEok, row.sumEok])).toEqual([
+      ["개인", 520, 1040],
+      ["외국인", -310, -620],
+      ["기관", -210, -420],
+      ["프로그램", -100, -200],
     ]);
   });
 

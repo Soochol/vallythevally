@@ -28,15 +28,11 @@ import { ChartJumpChip } from "../workspace/ChartJumpChip";
 import type { StockSectionId } from "./store";
 
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
-const DIR_GLYPH = { up: "▲", down: "▼", flat: "" } as const;
 const SWIPE_THRESHOLD_PX = 48;
 
 export interface DayRange {
-  readonly open: number;
   readonly high: number;
   readonly low: number;
-  readonly price: number;
-  readonly prevClose: number | null;
 }
 
 export interface StockHeaderProps {
@@ -60,37 +56,18 @@ export interface StockHeaderProps {
   readonly onOpenSymbolSwitch: () => void;
 }
 
-function IntradayRangeBar({ range, isIndex }: { readonly range: DayRange; readonly isIndex: boolean }) {
-  const minVal = Math.min(range.low, range.open, range.price, range.prevClose ?? range.low);
-  const maxVal = Math.max(range.high, range.open, range.price, range.prevClose ?? range.high);
-  const span = maxVal - minVal;
-  const xOf = (value: number): number => {
-    if (span <= 0) return 48;
-    return 4 + ((value - minVal) / span) * 88;
-  };
-  const lowX = xOf(range.low);
-  const highX = xOf(range.high);
-  const openX = xOf(range.open);
-  const closeX = xOf(range.price);
-  const bodyLeft = Math.min(openX, closeX);
-  const bodyWidth = Math.max(2, Math.abs(closeX - openX));
-  const bodyColor = range.price > range.open ? "var(--up)" : range.price < range.open ? "var(--down)" : "var(--text-2)";
-  const prevX = range.prevClose !== null ? xOf(range.prevClose) : null;
-
+function DayRangeNumbers({ range, isIndex }: { readonly range: DayRange; readonly isIndex: boolean }) {
   return (
-    <div className="phone-stock-day-range num" data-testid="phone-stock-day-range">
-      <svg width="96" height="16" viewBox="0 0 96 16" aria-hidden="true" className="phone-stock-day-range-svg">
-        <line x1={lowX} y1="8" x2={highX} y2="8" stroke="var(--text-3)" strokeWidth="1.5" strokeLinecap="round" />
-        <rect x={bodyLeft} y="4" width={bodyWidth} height="8" rx="1" fill={bodyColor} />
-        {prevX !== null && (
-          <line x1={prevX} y1="2" x2={prevX} y2="14" stroke="var(--line-strong)" strokeWidth="1" />
-        )}
-      </svg>
-      <div className="phone-stock-day-range-labels">
-        <span>{formatPrice(range.low, isIndex)}</span>
-        <span>{formatPrice(range.high, isIndex)}</span>
+    <dl className="phone-stock-day-range num" data-testid="phone-stock-day-range">
+      <div>
+        <dt>고가</dt>
+        <dd>{formatPrice(range.high, isIndex)}</dd>
       </div>
-    </div>
+      <div>
+        <dt>저가</dt>
+        <dd>{formatPrice(range.low, isIndex)}</dd>
+      </div>
+    </dl>
   );
 }
 
@@ -192,7 +169,6 @@ export function StockHeader({
 
   const priceDir = headChange !== null ? direction(headChange) : headRate !== null ? direction(headRate) : "flat";
   const dirClass = DIR_CLASS[priceDir];
-  const glyph = DIR_GLYPH[priceDir];
   const showConnection = !publicMode && (connection.tone !== "mint" || connection.action !== null);
 
   useEffect(() => {
@@ -356,10 +332,7 @@ export function StockHeader({
                 {(headChange !== null || headRate !== null || barTime !== null) && (
                   <span data-testid="phone-stock-change" className={`num phone-stock-change ${dirClass}`}>
                     {headRate !== null && (
-                      <span>
-                        {glyph ? `${glyph} ` : ""}
-                        {formatPercent(headRate)}
-                      </span>
+                      <span>{formatPercent(headRate)}</span>
                     )}
                     {barTime !== null ? (
                       <span data-testid="phone-stock-bar-time" className="phone-stock-bar-time">{barTime}</span>
@@ -380,7 +353,7 @@ export function StockHeader({
             {showConnection ? (
               <ConnectionIndicator view={connection} brief className="phone-stock-conn-bar" />
             ) : (
-              activeSection !== "chart" && dayRange !== null && <IntradayRangeBar range={dayRange} isIndex={isIndex} />
+              activeSection !== "chart" && dayRange !== null && <DayRangeNumbers range={dayRange} isIndex={isIndex} />
             )}
           </div>
         </div>

@@ -1,56 +1,77 @@
-import { useMemo, useState } from "react";
-import type { Market } from "../../api/generated/Market";
+import { useEffect, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfos } from "../../api/queries";
+import { shownPriceOf } from "../../lib/expectedQuote";
+import { formatKstClock } from "../../lib/time";
 import { useMarketFlow, useMarketIntraday } from "../../session/marketOverview";
-import { signedEok, toneOf } from "../market-page/marketFormat";
+import { liveQuoteOf } from "../../stores/quoteBook";
+import { quoteBook } from "../../stores/realtime";
+import { useLiveQuote } from "../heatmap-page/useLiveQuote";
 import {
-  DirectionBar,
   EmptyState,
   ErrorState,
-  Segmented,
-  type SegmentedOption,
+  PHONE_COLUMN_WIDTH,
+  PhoneTable,
+  type PhoneTableSort,
   Skeleton,
-  Sparkline,
+  StockPriceCell,
+  StockRateCell,
 } from "../phone-ui";
 import { useOverviewOn } from "../status/marketFeed";
 import {
-  buildProgramOverview,
-  buildProgramSymbolBars,
-  formatSignedPairEok,
+  buildProgramKindRows,
+  buildProgramSymbolRows,
+  buildProgramTimeRows,
+  type ProgramKindRow,
+  type ProgramSymbolRow,
+  type ProgramTimeRow,
 } from "./flowModel";
+import { sortByValue } from "../../lib/sortByValue";
+import { FlowValue } from "./FlowValue";
 import { useWatchlistFlowData } from "./useWatchlistFlowData";
-
-const MARKET_OPTIONS: readonly SegmentedOption<Market>[] = [
-  { value: "kospi", label: "코스피" },
-  { value: "kosdaq", label: "코스닥" },
-];
-
-const SPARK_WIDTH = 358;
-const SPARK_HEIGHT = 104;
 
 export interface ProgramSectionProps {
   readonly live: boolean;
   readonly onOpenStock: (symbol: SymbolCode) => void;
 }
 
-function formatKpiEok(value: number | null): string {
-  if (value === null) return "—";
-  return signedEok(Math.round(value));
+type SymbolColumnKey = "name" | "price" | "changeRate" | "program";
+
+const MARKET_COLUMN_WIDTH = 82;
+
+function symbolSortValue(row: ProgramSymbolRow, key: SymbolColumnKey): number | string | null {
+  if (key === "name") return row.name;
+  if (key === "program") return row.netEok;
+  const shown = shownPriceOf(liveQuoteOf(quoteBook.get(row.symbol)));
+  return key === "price" ? shown.price : shown.changeRate;
+}
+
+function SymbolPrice({ code }: { readonly code: SymbolCode }) {
+  return <StockPriceCell code={code} quote={useLiveQuote(code)} />;
+}
+
+function SymbolRate({ code }: { readonly code: SymbolCode }) {
+  return <StockRateCell quote={useLiveQuote(code)} />;
 }
 
 export function ProgramSection({ live, onOpenStock }: ProgramSectionProps) {
-  const [market, setMarket] = useState<Market>("kospi");
   const flowOn = useOverviewOn("flow");
   const intradayOn = useOverviewOn("intradayFlow");
-  const marketFlow = useMarketFlow(market, "5", { enabled: live && flowOn });
-  const marketIntraday = useMarketIntraday(market, { enabled: live && intradayOn });
+  const kospiFlow = useMarketFlow("kospi", "5", { enabled: live && flowOn });
+  const kosdaqFlow = useMarketFlow("kosdaq", "5", { enabled: live && flowOn });
+  const kospiIntraday = useMarketIntraday("kospi", { enabled: live && intradayOn });
+  const kosdaqIntraday = useMarketIntraday("kosdaq", { enabled: live && intradayOn });
   const watchFlow = useWatchlistFlowData({ live, leaseQuotes: false });
 
-  const overview = useMemo(
-    () => buildProgramOverview(marketFlow.data, marketIntraday.data),
-    [marketFlow.data, marketIntraday.data],
+  const kindRows = useMemo(
+    () =>
+      buildProgramKindRows(
+        { flowCard: kospiFlow.data, intraday: kospiIntraday.data },
+        { flowCard: kosdaqFlow.data, intraday: kosdaqIntraday.data },
+      ),
+    [kospiFlow.data, kospiIntraday.data, kosdaqFlow.data, kosdaqIntraday.data],
   );
+  const timeRows = useMemo(() => buildProgramTimeRows(kospiIntraday.data), [kospiIntraday.data]);
 
   const symbolInfos = useSymbolInfos(watchFlow.symbols);
   const nameByCode = useMemo(() => {
@@ -67,110 +88,90 @@ export function ProgramSection({ live, onOpenStock }: ProgramSectionProps) {
     return map;
   }, [watchFlow.microBySymbol]);
 
-  const symbolBars = useMemo(
-    () =>
-      buildProgramSymbolBars(
-        watchFlow.symbols,
-        microProgramMap,
-        (code) => nameByCode.get(code) ?? code,
-      ),
+  const symbolRows = useMemo(
+    () => buildProgramSymbolRows(watchFlow.symbols, microProgramMap, (code) => nameByCode.get(code) ?? code),
     [watchFlow.symbols, microProgramMap, nameByCode],
   );
-
-  const maxAbsBar = useMemo(
-    () => Math.max(1, ...symbolBars.map((bar) => Math.abs(bar.netEok))),
-    [symbolBars],
+  const [sort, setSort] = useState<PhoneTableSort<SymbolColumnKey> | null>({ key: "program", direction: "desc" });
+  const shownSymbolRows = useMemo(
+    () =>
+      sort === null
+        ? symbolRows
+        : sortByValue(symbolRows, sort.direction, (row) => symbolSortValue(row, sort.key)),
+    [symbolRows, sort],
   );
 
-  const overviewPending = flowOn && marketFlow.isPending && overview.kpis.totalEok === null;
-  const overviewFailed = flowOn && marketFlow.isError && overview.kpis.totalEok === null;
+  const quoteCodes = useMemo(() => symbolRows.map((row) => row.symbol), [symbolRows]);
+  const quoteKey = quoteCodes.join(",");
+  useEffect(() => {
+    if (!live || quoteKey === "") return;
+    return quoteBook.lease(quoteKey.split(","));
+  }, [live, quoteKey]);
+
+  const hasKinds = kindRows.some((row) => row.sumEok !== null || row.kospiEok !== null || row.kosdaqEok !== null);
+  const overviewPending = flowOn && (kospiFlow.isPending || kosdaqFlow.isPending) && !hasKinds;
+  const overviewFailed = flowOn && (kospiFlow.isError || kosdaqFlow.isError) && !hasKinds;
 
   return (
     <div className="phone-flow-scroll" data-testid="flow-program-section">
-      <div className="phone-flow-market-switch">
-        <Segmented<Market>
-          label="시장 선택"
-          size="sm"
-          options={MARKET_OPTIONS}
-          value={market}
-          onChange={setMarket}
-        />
-      </div>
-
       <section className="phone-flow-card" aria-label="프로그램 누적">
         {!flowOn ? (
           <EmptyState kind="none" title="현재 연결에서는 시장 프로그램 집계를 볼 수 없습니다" />
         ) : overviewPending ? (
-          <Skeleton shape="chart" rows={2} label="프로그램 집계를 불러오는 중입니다" />
+          <Skeleton shape="row" rows={3} label="프로그램 집계를 불러오는 중입니다" />
         ) : overviewFailed ? (
           <ErrorState
             message="프로그램 집계를 불러오지 못했습니다"
             retry={() => {
-              void marketFlow.refetch();
-              void marketIntraday.refetch();
+              void kospiFlow.refetch();
+              void kosdaqFlow.refetch();
+              void kospiIntraday.refetch();
+              void kosdaqIntraday.refetch();
             }}
           />
         ) : (
           <div data-testid="flow-program-kpis">
-            <div className="phone-flow-program-top">
-              <span className="phone-flow-program-label">프로그램 누적</span>
-              <span className="phone-flow-program-total-group" data-kpi="total">
-                <span className="phone-flow-sub">전체</span>
-                <strong
-                  className="phone-flow-kv-val phone-flow-program-total num"
-                  data-tone={overview.kpis.totalEok === null ? "flat" : toneOf(overview.kpis.totalEok)}
-                >
-                  {formatKpiEok(overview.kpis.totalEok)}
-                </strong>
-              </span>
-            </div>
-
-            <div className="phone-flow-spark-host" data-testid="flow-program-line">
-              {overview.lineValues.length >= 2 ? (
-                <Sparkline
-                  values={overview.lineValues}
-                  prevClose={0}
-                  direction={overview.direction}
-                  width={SPARK_WIDTH}
-                  height={SPARK_HEIGHT}
-                  filled
-                  label="프로그램 누적 추이선"
-                  className="phone-flow-spark-svg"
-                />
-              ) : (
-                <EmptyState kind="waiting" title="오늘 프로그램 누적선을 기다리는 중입니다" />
-              )}
-            </div>
-
-            <div className="phone-flow-program-summary num">
-              <span className="phone-flow-program-metric" data-kpi="nonArbitrage">
-                <span className="phone-flow-kv-label">비차익</span>
-                <span
-                  className="phone-flow-kv-val"
-                  data-tone={
-                    overview.kpis.nonArbitrageEok === null
-                      ? "flat"
-                      : toneOf(overview.kpis.nonArbitrageEok)
-                  }
-                >
-                  {formatKpiEok(overview.kpis.nonArbitrageEok)}
-                </span>
-              </span>
-              <span className="phone-flow-program-metric" data-kpi="arbitrage">
-                <span className="phone-flow-kv-label">차익</span>
-                <span
-                  className="phone-flow-kv-val"
-                  data-tone={
-                    overview.kpis.arbitrageEok === null
-                      ? "flat"
-                      : toneOf(overview.kpis.arbitrageEok)
-                  }
-                >
-                  {formatKpiEok(overview.kpis.arbitrageEok)}
-                </span>
-              </span>
-            </div>
+            <PhoneTable<ProgramKindRow>
+              flow
+              density="compact"
+              ariaLabel="시장별 프로그램 순매수"
+              rows={kindRows}
+              getRowKey={(row) => row.kind}
+              rowData={(row) => ({ "data-kpi": row.kind })}
+              columns={[
+                { key: "kind", label: "구분", render: (row) => row.label },
+                { key: "kospi", label: "코스피 억", numeric: true, width: MARKET_COLUMN_WIDTH, render: (row) => <FlowValue value={row.kospiEok} /> },
+                { key: "kosdaq", label: "코스닥 억", numeric: true, width: MARKET_COLUMN_WIDTH, render: (row) => <FlowValue value={row.kosdaqEok} /> },
+                { key: "sum", label: "합계 억", numeric: true, width: MARKET_COLUMN_WIDTH, render: (row) => <FlowValue value={row.sumEok} /> },
+              ]}
+            />
           </div>
+        )}
+      </section>
+
+      <section className="phone-flow-card" aria-label="시각별 누적" data-testid="flow-program-times">
+        <div className="phone-flow-head">
+          <h2 className="phone-flow-heading">
+            <span>시각별 누적</span>
+            <span className="phone-flow-sub">코스피, 억 원</span>
+          </h2>
+        </div>
+        {timeRows.length === 0 ? (
+          <EmptyState kind="waiting" title="오늘 프로그램 누적을 기다리는 중입니다" />
+        ) : (
+          <PhoneTable<ProgramTimeRow>
+            flow
+            density="compact"
+            ariaLabel="시각별 프로그램 누적"
+            rows={timeRows}
+            getRowKey={(row) => String(row.at)}
+            columns={[
+              { key: "time", label: "시각", render: (row) => <span className="num">{formatKstClock(row.at)}</span> },
+              { key: "total", label: "전체", numeric: true, width: MARKET_COLUMN_WIDTH, render: (row) => <FlowValue value={row.totalEok} /> },
+              { key: "nonArbitrage", label: "비차익", numeric: true, width: MARKET_COLUMN_WIDTH, render: (row) => <FlowValue value={row.nonArbitrageEok} /> },
+              { key: "arbitrage", label: "차익", numeric: true, width: MARKET_COLUMN_WIDTH, render: (row) => <FlowValue value={row.arbitrageEok} /> },
+            ]}
+          />
         )}
       </section>
 
@@ -182,41 +183,42 @@ export function ProgramSection({ live, onOpenStock }: ProgramSectionProps) {
         <div className="phone-flow-head">
           <h2 className="phone-flow-heading">
             <span>종목별 순매수</span>
-            <span className="phone-flow-sub">관심종목, 억 원</span>
+            <span className="phone-flow-sub">관심종목</span>
           </h2>
         </div>
 
-        {symbolBars.length === 0 ? (
+        {symbolRows.length === 0 ? (
           <EmptyState kind="none" title="표시할 종목별 프로그램 자료가 없습니다">
-            <p>관심종목의 프로그램 순매수가 들어오면 방향 막대로 보입니다.</p>
+            <p>관심종목의 프로그램 순매수가 들어오면 표로 보입니다.</p>
           </EmptyState>
         ) : (
-          <ul className="phone-flow-bar-list">
-            {symbolBars.map((bar) => (
-              <li key={bar.symbol}>
-                <button
-                  type="button"
-                  className="phone-flow-bar-row"
-                  data-row={bar.symbol}
-                  data-symbol={bar.symbol}
-                  onClick={() => onOpenStock(bar.symbol)}
-                >
-                  <span className="phone-flow-bar-name" data-symbol-name="">
-                    {bar.name}
+          <PhoneTable<ProgramSymbolRow, SymbolColumnKey>
+            flow
+            density="compact"
+            ariaLabel="종목별 프로그램 순매수 표"
+            rows={shownSymbolRows}
+            getRowKey={(row) => row.symbol}
+            rowData={(row) => ({ "data-symbol": row.symbol })}
+            sort={sort}
+            onSortChange={setSort}
+            onRowClick={(row) => onOpenStock(row.symbol)}
+            columns={[
+              {
+                key: "name",
+                label: "종목",
+                sortable: true,
+                defaultSort: "asc",
+                render: (row) => (
+                  <span className="phone-flow-name" data-symbol-name="">
+                    {row.name}
                   </span>
-                  <DirectionBar
-                    value={bar.netEok}
-                    maxAbs={maxAbsBar}
-                    width="100%"
-                    label={`${bar.name} 프로그램 순매수 ${formatSignedPairEok(bar.netEok)}`}
-                  />
-                  <span className="phone-flow-bar-val num" data-tone={bar.direction}>
-                    {formatSignedPairEok(bar.netEok)}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+                ),
+              },
+              { key: "price", label: "현재가", numeric: true, sortable: true, width: PHONE_COLUMN_WIDTH.price, render: (row) => <SymbolPrice code={row.symbol} /> },
+              { key: "changeRate", label: "등락률", numeric: true, sortable: true, width: PHONE_COLUMN_WIDTH.rate, render: (row) => <SymbolRate code={row.symbol} /> },
+              { key: "program", label: "프로그램 억", numeric: true, sortable: true, width: 98, render: (row) => <FlowValue value={row.netEok} digits={1} /> },
+            ]}
+          />
         )}
       </section>
     </div>

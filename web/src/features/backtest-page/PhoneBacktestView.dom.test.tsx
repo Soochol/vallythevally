@@ -298,7 +298,7 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("폰 백테스트 결과 탭이 판정·4개 KPI·수익곡선·벤치마크·검증 6개를 보여주고 시트로 상세를 연다", async () => {
+test("폰 백테스트 결과 탭이 숫자 두 단·검증 6개 표를 보여주고 시트로 상세를 연다", async () => {
   const view = renderPhone(<BacktestPage />);
 
   await waitFor(() => expect(screen.getByTestId("phone-bt-verdict")).toBeTruthy());
@@ -309,8 +309,9 @@ test("폰 백테스트 결과 탭이 판정·4개 KPI·수익곡선·벤치마�
   expect(kpis.querySelector('[data-kpi="win"]')?.textContent).toContain("58%");
   expect(kpis.querySelector('[data-kpi="pf"]')?.textContent).toContain("1.75");
 
-  expect(screen.getByTestId("phone-bt-equity")).toBeTruthy();
-  expect(screen.getByTestId("phone-bt-bench-line").textContent).toContain("코스피");
+  expect(kpis.querySelector('[data-kpi="bench"]')?.textContent).toContain("코스피");
+  expect(screen.getByTestId("phone-bt-verdict").textContent).toMatch(/^6개 중 \d개 통과$/);
+  expect(screen.queryByRole("img", { name: "수익곡선" })).toBeNull();
 
   const checks = screen.getByTestId("phone-bt-checks");
   const checkButtons = within(checks).getAllByRole("button");
@@ -343,9 +344,10 @@ test("폰 백테스트 거래 탭에서 거래를 누르면 타점 상세 시트
 
   const rows = screen.getAllByTestId("phone-bt-trade-row");
   expect(rows).toHaveLength(2);
-  expect(rows[0]!.textContent).toContain("삼성전자");
+  expect(rows[0]!.textContent).toContain("SK하이닉스");
+  expect(rows[1]!.textContent).toContain("삼성전자");
 
-  fireEvent.click(rows[0]!);
+  fireEvent.click(within(rows[1]!).getByRole("button"));
   const tradeSheet = await screen.findByTestId("phone-bt-trade-sheet");
   expect(tradeSheet.textContent).toContain("삼성전자");
   expect(tradeSheet.textContent).toContain("2024-03-04");

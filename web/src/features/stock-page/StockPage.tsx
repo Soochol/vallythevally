@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { STOCK_PAGE } from "../page-rail/pages";
 import { PageFrame } from "../pages/PageFrame";
 import { useSendSymbol } from "../pages/sendSymbol";
+import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { yearRange } from "../symbol-card/symbolCardModel";
 import { useNewestPrice } from "../symbol-card/useNewestPrice";
 import { BandSection } from "./BandSection";
@@ -45,6 +46,7 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
   const { code, name } = info;
   const venue = info.nxtEnabled ? "combined" : "krx";
   const sendSymbol = useSendSymbol();
+  const tabled = useMediaQuery(PHONE_QUERY);
   const { price, rate } = useNewestPrice(code, venue, true);
   const [edition, setEdition] = useState<KstDate | null>(null);
   const answer = useStockStory(code, edition, true);
@@ -65,6 +67,7 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
   const isPast = story !== null && editions[0] !== undefined && story.date < editions[0].date;
   const quarters = quarterProfits(quarterly);
   const everyQuarter = useMemo(() => quarterValues(quarterly, "operating_income"), [quarterly]);
+  const revenues = useMemo(() => quarterValues(quarterly, "revenue"), [quarterly]);
   const profits = useMemo(() => yearProfits(annual, quarterly), [annual, quarterly]);
   const book = useMemo(() => companyBook(quarterly, annual, figures), [quarterly, annual, figures]);
   const steps = useMemo(() => perShareSteps(figures), [figures]);
@@ -114,11 +117,11 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
               </div>
             )}
             <h2 className="page-frame-title">{story?.title ?? "아직 쓴 이야기가 없습니다"}</h2>
-            <p className="stock-lead">{story?.lead ?? plainLead(place, quarters)}</p>
+            {!(tabled && story === null) && <p className="stock-lead">{story?.lead ?? plainLead(place, quarters)}</p>}
           </div>
         )}
 
-        {shownCloses.isPending ? <Skeleton label="주가를 불러오는 중" shape="chart" minHeight={300} /> : shownCloses.isError ? <ErrorState message="주가를 불러오지 못했습니다" retry={() => void shownCloses.refetch()} /> : shownCloses.data.length > 1 && (scened !== null ? <SceneSection key={scened.date} story={scened} market={info.market} days={shownCloses.data} profits={toldQuarters} /> : (
+        {shownCloses.isPending ? <Skeleton label="주가를 불러오는 중" shape="chart" minHeight={300} /> : shownCloses.isError ? <ErrorState message="주가를 불러오지 못했습니다" retry={() => void shownCloses.refetch()} /> : shownCloses.data.length > 1 && (scened !== null ? <SceneSection key={scened.date} story={scened} market={info.market} days={shownCloses.data} profits={toldQuarters} revenues={revenues} /> : (
           <PriceSection
             name={name}
             days={shownCloses.data}
@@ -135,7 +138,7 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
 
         {story !== null && (
           <div className="page-sections">
-            <NowSection story={story} days={told.data ?? NO_DAYS} profits={toldQuarters} />
+            <NowSection story={story} days={told.data ?? NO_DAYS} profits={toldQuarters} revenues={revenues} scened={scened !== null} />
             <OpenQuestions story={story} />
             <StoryReasons story={story} picked={picked} onPick={pick} />
             <StoryNext story={story} />

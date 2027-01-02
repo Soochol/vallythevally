@@ -10,25 +10,22 @@ import { AllFillsButton, type FillRequest } from "./AllFillsRequest";
 import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
 import {
   aggregateSummary,
-  dayShortLabel,
   formatCompactWon,
-  formatMinutes,
   formatPct,
   formatWon,
   isPeriodAtToday,
   resolveNote,
-  toneClass,
   tradePnl,
   tradeRetPct,
 } from "./journalEngine";
-import { SALE_STATUS_TEXT, salePnl, saleRetPct, salesMatchingFilters, type OpenSale, type SaleStatus } from "./realizedTrades";
+import { salePnl, saleRetPct, salesMatchingFilters, summaryWithSales, type OpenSale, type SaleStatus } from "./realizedTrades";
 import type { JournalPatternData } from "./journalPatternModel";
 import { PhoneJournalPatternSection } from "./PhoneJournalPatternSection";
 import { useJournalStore } from "./journalStore";
+import { ordinalOfDay } from "./symbolRows";
 import { useJournalTags } from "./journalTags";
 import { periodLabel as periodLabelOf } from "./pickedPeriod";
 import {
-  STYLE_SHORT,
   type JournalNote,
   type JournalPeriod,
   type JournalSummary,
@@ -36,12 +33,19 @@ import {
 } from "./journalTypes";
 import {
   formatHoldMinutes,
-  formatWhereWon,
-  formatWinRate,
   WHERE_SESSIONS,
   WHERE_STYLES,
 } from "./journalWhereModel";
 import { PeriodPnlSection } from "./PeriodPnlSection";
+import { PhoneJournalFold } from "./PhoneJournalFold";
+import {
+  PhoneJournalAxisTable,
+  PhoneJournalDays,
+  PhoneJournalTradeTable,
+  toneCssClass,
+  type PhoneJournalGroup,
+  type PhoneJournalRow,
+} from "./PhoneJournalTables";
 import {
   PhoneJournalFilterSheet,
   PhoneJournalPeriodSheet,
@@ -66,18 +70,9 @@ export type PhoneJournalSheet =
 const NO_SALES: readonly OpenSale[] = [];
 const unmatchedSale = (): SaleStatus => "unmatched";
 
-interface DayBarEntry {
+interface AnalyticsEntry {
   readonly day: string;
   readonly pnl: number;
-  readonly count: number;
-}
-
-interface HorizontalBarRow {
-  readonly id: number;
-  readonly label: string;
-  readonly sub: string;
-  readonly pnl: number;
-  readonly count: number;
 }
 
 export interface PhoneJournalViewProps {
@@ -120,17 +115,19 @@ export interface PhoneJournalViewProps {
   readonly forensicsLoading?: boolean;
 }
 
-function toneCssClass(value: number): string {
-  const tone = toneClass(value);
-  if (tone === "up") return "phone-jrn-tone-up";
-  if (tone === "dn") return "phone-jrn-tone-dn";
-  return "phone-jrn-tone-flat";
+function formatDayHeading(dayIso: string): string {
+  return `${Number(dayIso.slice(5, 7))}월 ${Number(dayIso.slice(8, 10))}일`;
 }
 
-function formatDayHeading(dayIso: string): string {
-  const month = Number(dayIso.slice(5, 7));
-  const day = Number(dayIso.slice(8, 10));
-  return `${month}월 ${day}일`;
+function groupOf(key: string, label: string, trades: readonly JournalTrade[], afterCost: boolean): PhoneJournalGroup {
+  let pnl = 0;
+  let wins = 0;
+  for (const trade of trades) {
+    const value = tradePnl(trade, afterCost);
+    pnl += value;
+    if (value > 0) wins += 1;
+  }
+  return { key, label, count: trades.length, wins, pnl };
 }
 
 export function PhoneJournalView({
@@ -195,7 +192,6 @@ export function PhoneJournalView({
   const sort = useJournalStore((s) => s.sort);
   const sortDir = useJournalStore((s) => s.sortDir);
   const quick = useJournalStore((s) => s.quick);
-  const tfOverride = useJournalStore((s) => s.tf);
   const demoMode = useJournalStore((s) => s.demoMode);
   const storeNotes = useJournalStore((s) => s.notes);
   const notes = notesOverride ?? storeNotes;
@@ -206,15 +202,12 @@ export function PhoneJournalView({
   const jumpToday = useJournalStore((s) => s.jumpToday);
   const toggleAfterCost = useJournalStore((s) => s.toggleAfterCost);
   const setFilter = useJournalStore((s) => s.setFilter);
-  const toggleFilter = useJournalStore((s) => s.toggleFilter);
   const clearFilter = useJournalStore((s) => s.clearFilter);
   const setSort = useJournalStore((s) => s.setSort);
   const resetSort = useJournalStore((s) => s.resetSort);
   const setQuick = useJournalStore((s) => s.setQuick);
   const selectTrade = useJournalStore((s) => s.selectTrade);
   const selectGroup = useJournalStore((s) => s.selectGroup);
-  const selection = useJournalStore((s) => s.selection);
-  const setTf = useJournalStore((s) => s.setTf);
   const setDemoMode = useJournalStore((s) => s.setDemoMode);
   const saveMemoStore = useJournalStore((s) => s.saveMemo);
   const toggleTradeTagStore = useJournalStore((s) => s.toggleTradeTag);
@@ -252,7 +245,7 @@ export function PhoneJournalView({
     return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], "ko"));
   }, [periodTrades, held.period, filters.sym, symbolNames]);
 
-  const { shownKeys, nameOf } = useJournalTags();
+  const { shownKeys } = useJournalTags();
   const availableTags = useMemo(() => {
     const set = new Set<string>(shownKeys);
     for (const trade of [...periodTrades, ...held.period]) {
@@ -265,28 +258,13 @@ export function PhoneJournalView({
   const allFilteredSales = useMemo(() => salesMatchingFilters(sales, filters, "all"), [sales, filters]);
   const shownSales = useMemo(() => salesMatchingFilters(sales, filters, quick), [sales, filters, quick]);
 
-  const dayBars = useMemo<readonly DayBarEntry[]>(() => {
-    const byDay = new Map<string, { pnl: number; count: number }>();
-    const add = (day: string, pnl: number) => {
-      const prev = byDay.get(day) ?? { pnl: 0, count: 0 };
-      byDay.set(day, { pnl: prev.pnl + pnl, count: prev.count + 1 });
-    };
+  const dayBars = useMemo<readonly AnalyticsEntry[]>(() => {
+    const byDay = new Map<string, number>();
+    const add = (day: string, pnl: number) => byDay.set(day, (byDay.get(day) ?? 0) + pnl);
     for (const trade of visibleList) add(trade.exitDay, tradePnl(trade, afterCost));
     for (const sale of shownSales) add(sale.day, salePnl(sale, afterCost));
-    return [...byDay.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([day, entry]) => ({ day, pnl: entry.pnl, count: entry.count }));
+    return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, pnl]) => ({ day, pnl }));
   }, [visibleList, shownSales, afterCost]);
-
-  const maxDayAbs = useMemo(
-    () => Math.max(1, ...dayBars.map((entry) => Math.abs(entry.pnl))),
-    [dayBars],
-  );
-
-  const spansMultiMonth = useMemo(() => {
-    if (dayBars.length < 2) return false;
-    return dayBars[0]!.day.slice(0, 7) !== dayBars[dayBars.length - 1]!.day.slice(0, 7);
-  }, [dayBars]);
 
   const sortedTrades = useMemo(() => {
     const copy = visibleList.slice();
@@ -298,7 +276,7 @@ export function PhoneJournalView({
         const diff = (tradeRetPct(a, afterCost) - tradeRetPct(b, afterCost)) * sortDir;
         if (diff !== 0) return diff;
       }
-      const timeDiff = (a.exitOrd - b.exitOrd) * sortDir;
+      const timeDiff = (a.entryOrd - b.entryOrd) * sortDir;
       return timeDiff !== 0 ? timeDiff : a.id.localeCompare(b.id);
     });
     return copy;
@@ -323,11 +301,12 @@ export function PhoneJournalView({
       .filter((sale) => effectiveSelectedDay === null || sale.day === effectiveSelectedDay)
       .map((sale) => ({ kind: "sale", day: sale.day, pnl: salePnl(sale, afterCost), ret: saleRetPct(sale, afterCost), sale }) as const);
     if (saleRows.length === 0) return tradeRows;
-    return [...tradeRows, ...saleRows].sort((a, b) => (sort === "time" ? a.day.localeCompare(b.day) : a[sort] - b[sort]) * sortDir);
+    const boughtAt = (row: (typeof tradeRows)[number] | (typeof saleRows)[number]) => (row.kind === "trade" ? row.trade.entryOrd : ordinalOfDay(row.day));
+    return [...tradeRows, ...saleRows].sort((a, b) => (sort === "time" ? boughtAt(a) - boughtAt(b) : a[sort] - b[sort]) * sortDir);
   }, [displayedTrades, shownSales, effectiveSelectedDay, sort, sortDir, afterCost]);
 
   const displayedHeld = useMemo(() => {
-    const value = (trade: JournalTrade) => (sort === "time" ? trade.exitOrd : sort === "pnl" ? tradePnl(trade, afterCost) : tradeRetPct(trade, afterCost));
+    const value = (trade: JournalTrade) => (sort === "time" ? trade.entryOrd : sort === "pnl" ? tradePnl(trade, afterCost) : tradeRetPct(trade, afterCost));
     return held.visible
       .filter((trade) => effectiveSelectedDay === null || trade.exitDay === effectiveSelectedDay)
       .sort((a, b) => (value(a) - value(b)) * sortDir);
@@ -345,51 +324,68 @@ export function PhoneJournalView({
     return total / filteredTrades.length;
   }, [filteredTrades]);
 
-  const whenRows = useMemo<readonly HorizontalBarRow[]>(() => {
-    const rows: HorizontalBarRow[] = [];
-    for (const session of WHERE_SESSIONS) {
-      const list = filteredTrades.filter((trade) => trade.entrySlot === session.idx);
-      if (list.length === 0) continue;
-      let pnl = 0;
-      let wins = 0;
-      for (const trade of list) {
-        const p = tradePnl(trade, afterCost);
-        pnl += p;
-        if (p > 0) wins += 1;
-      }
-      rows.push({
-        id: session.idx,
-        label: session.short,
-        sub: `${list.length}건 · ${formatWinRate((wins / list.length) * 100)}`,
-        pnl,
-        count: list.length,
-      });
-    }
-    return rows;
-  }, [filteredTrades, afterCost]);
+  const slotGroups = useMemo(
+    () =>
+      WHERE_SESSIONS.map((session) =>
+        groupOf(String(session.idx), session.short, filteredTrades.filter((trade) => trade.entrySlot === session.idx), afterCost),
+      ).filter((group) => group.count > 0),
+    [filteredTrades, afterCost],
+  );
 
-  const styleRows = useMemo<readonly HorizontalBarRow[]>(() => {
-    return WHERE_STYLES.map((style) => {
-      const list = filteredTrades.filter((trade) => trade.styleIdx === style.idx);
-      let pnl = 0;
-      let wins = 0;
-      for (const trade of list) {
-        const p = tradePnl(trade, afterCost);
-        pnl += p;
-        if (p > 0) wins += 1;
-      }
-      return {
-        id: style.idx,
-        label: style.name,
-        sub: list.length > 0 ? `${list.length}건 · ${formatWinRate((wins / list.length) * 100)}` : "0건",
-        pnl,
-        count: list.length,
-      };
-    }).filter((row) => row.count > 0);
-  }, [filteredTrades, afterCost]);
+  const styleGroups = useMemo(
+    () =>
+      WHERE_STYLES.map((style) =>
+        groupOf(String(style.idx), style.name, filteredTrades.filter((trade) => trade.styleIdx === style.idx), afterCost),
+      ).filter((group) => group.count > 0),
+    [filteredTrades, afterCost],
+  );
 
-  const maxWhenAbs = useMemo(() => Math.max(1, ...whenRows.map((row) => Math.abs(row.pnl))), [whenRows]);
-  const maxStyleAbs = useMemo(() => Math.max(1, ...styleRows.map((row) => Math.abs(row.pnl))), [styleRows]);
+  const dayGroups = useMemo(() => {
+    const byDay = new Map<string, { count: number; wins: number; pnl: number }>();
+    const add = (day: string, pnl: number) => {
+      const prev = byDay.get(day) ?? { count: 0, wins: 0, pnl: 0 };
+      byDay.set(day, { count: prev.count + 1, wins: prev.wins + (pnl > 0 ? 1 : 0), pnl: prev.pnl + pnl });
+    };
+    for (const trade of filteredTrades) add(trade.exitDay, tradePnl(trade, afterCost));
+    for (const sale of allFilteredSales) add(sale.day, salePnl(sale, afterCost));
+    return [...byDay.entries()]
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([day, entry]) => ({ key: day, label: `${day.slice(5, 7)}.${day.slice(8, 10)}`, ...entry }));
+  }, [filteredTrades, allFilteredSales, afterCost]);
+
+  const tableRows = useMemo<readonly PhoneJournalRow[]>(() => {
+    const heldRows: PhoneJournalRow[] = displayedHeld.map((trade) => ({ kind: "held", trade }));
+    const closedRows: PhoneJournalRow[] = displayedRows.map((row) =>
+      row.kind === "sale" ? { kind: "sale", sale: row.sale } : { kind: "trade", trade: row.trade, pnl: row.pnl, ret: row.ret },
+    );
+    if (heldRows.length === 0) return closedRows;
+    const head: PhoneJournalRow = { kind: "held-group", count: heldRows.length, pnl: displayedHeldPnl };
+    return closedRows.length === 0
+      ? [head, ...heldRows]
+      : [head, ...heldRows, { kind: "closed-group" }, ...closedRows];
+  }, [displayedHeld, displayedRows, displayedHeldPnl]);
+
+  const daySummary = useMemo(() => {
+    if (effectiveSelectedDay === null) return heroSummary;
+    return summaryWithSales(
+      aggregateSummary(displayedTrades, afterCost),
+      shownSales.filter((sale) => sale.day === effectiveSelectedDay),
+      afterCost,
+    );
+  }, [effectiveSelectedDay, heroSummary, displayedTrades, shownSales, afterCost]);
+
+  const periodSection = (
+    <PeriodPnlSection
+      allTrades={allTrades}
+      filteredTrades={filteredTrades}
+      sales={allFilteredSales}
+      counting={counting}
+      summary={summary}
+      range={range}
+      today={today}
+      onJumpToPeriod={(next) => handleJumpToPeriod(next)}
+    />
+  );
 
   const scrollTop = () => {
     scrollRef.current?.scrollTo({ top: 0, behavior: scrollBehavior() });
@@ -428,7 +424,37 @@ export function PhoneJournalView({
     setActiveTab("trades");
   };
 
-  const heroTone = toneCssClass(heroSummary.net);
+  const shownSummary = activeTab === "trades" ? daySummary : heroSummary;
+  const heroTone = toneCssClass(shownSummary.net);
+  const costLabel = afterCost ? "세후" : "세전";
+  const countLabel =
+    effectiveSelectedDay !== null
+      ? counting ? formatDayHeading(effectiveSelectedDay) : `${formatDayHeading(effectiveSelectedDay)} · ${displayedTrades.length}건`
+      : counting ? "거래" : `거래 ${displayedTrades.length}건`;
+  const hero = (
+    <section className="phone-jrn-hero" data-testid="phone-journal-hero">
+      <span className={`phone-jrn-hero-pnl ${heroTone}`}>{`${formatWon(shownSummary.net)}원`}</span>
+      <span className={`phone-jrn-hero-ret ${heroTone}`}>{formatPct(shownSummary.retPct)}</span>
+      <span className="phone-jrn-hero-sub">
+        {activeTab === "trades" ? (
+          <>
+            <span data-testid="phone-journal-list-heading">{countLabel}</span>
+            {!counting && ` · ${shownSummary.wins}승 ${shownSummary.losses}패`}
+            {` · ${costLabel}`}
+          </>
+        ) : counting ? (
+          `${costLabel} 실현`
+        ) : (
+          `${costLabel} 실현 · ${shownSummary.count}건 · ${shownSummary.wins}승 ${shownSummary.losses}패`
+        )}
+      </span>
+      {activeTab === "trades" && effectiveSelectedDay !== null && (
+        <button type="button" className="phone-jrn-clear-btn" onClick={() => setSelectedDay(null)}>
+          전체 보기
+        </button>
+      )}
+    </section>
+  );
 
   return (
     <div className="phone-shell-screen phone-jrn-root" data-testid="journal-page">
@@ -504,126 +530,33 @@ export function PhoneJournalView({
           </div>
         ) : (
           <>
-            <section className="phone-jrn-hero" data-testid="phone-journal-hero">
-              <div className="phone-jrn-hero-top">
-                <span className={`phone-jrn-hero-pnl ${heroTone}`}>
-                  {`${formatWon(heroSummary.net)}원`}
-                </span>
-                <span className={`phone-jrn-hero-ret ${heroTone}`}>
-                  {formatPct(heroSummary.retPct)}
-                </span>
-              </div>
-              <p className="phone-jrn-hero-sub">
-                {counting
-                  ? `${afterCost ? "세후" : "세전"} 실현`
-                  : `${afterCost ? "세후" : "세전"} 실현 · ${heroSummary.count}건 · ${heroSummary.wins}승 ${heroSummary.losses}패`}
-              </p>
-            </section>
-
             {activeTab === "trades" ? (
               <>
-                {dayBars.length > 0 && (
-                  <div
-                    className="phone-jrn-day-bars"
-                    role="group"
-                    aria-label="일별 손익 막대"
-                    data-testid="phone-journal-day-bars"
-                  >
-                    {dayBars.map((entry) => {
-                      const ratio = Math.max(0.12, Math.abs(entry.pnl) / maxDayAbs);
-                      const barHeightPct = Math.round(ratio * 100);
-                      const tone = toneClass(entry.pnl);
-                      const dayNum = spansMultiMonth
-                        ? `${Number(entry.day.slice(5, 7))}/${Number(entry.day.slice(8, 10))}`
-                        : String(Number(entry.day.slice(8, 10)));
-                      const selected = effectiveSelectedDay === entry.day;
-                      return (
-                        <button
-                          key={entry.day}
-                          type="button"
-                          className="phone-jrn-day-btn"
-                          data-journal-day={entry.day}
-                          aria-pressed={selected}
-                          aria-label={`${formatDayHeading(entry.day)} ${formatWon(entry.pnl)}원`}
-                          onClick={() =>
-                            setSelectedDay((prev) => (prev === entry.day ? null : entry.day))
-                          }
-                        >
-                          <span className="phone-jrn-day-track" aria-hidden="true">
-                            <span
-                              className="phone-jrn-day-bar"
-                              data-tone={tone || "flat"}
-                              style={{ height: `${barHeightPct}%` }}
-                            />
-                          </span>
-                          <span className="phone-jrn-day-num">{dayNum}</span>
-                        </button>
-                      );
-                    })}
+                {dayBars.length > 1 && (
+                  <PhoneJournalDays
+                    days={dayBars}
+                    selected={effectiveSelectedDay}
+                    onSelect={(day) => setSelectedDay((prev) => (prev === day ? null : day))}
+                  />
+                )}
+                {hero}
+                {held.notice !== null && (
+                  <p className="phone-jrn-held-failed" role="status">{held.notice}</p>
+                )}
+                {tableRows.length > 0 && (
+                  <div data-testid="phone-journal-trade-list">
+                    <PhoneJournalTradeTable
+                      rows={tableRows}
+                      dated={range[0] !== range[1] && effectiveSelectedDay === null}
+                      saleStatusOf={saleStatusOf}
+                      onOpenTrade={handleOpenTrade}
+                      onOpenSale={selectGroup}
+                    />
                   </div>
                 )}
-
-                {held.notice !== null && (
-                  <p className="phone-jrn-hero-sub phone-jrn-held-failed" role="status">{held.notice}</p>
-                )}
-                {displayedHeld.length > 0 && (
-                  <>
-                    <div className="phone-jrn-sec-top">
-                      <p className="phone-jrn-sec-title" data-testid="phone-journal-held-heading">{`보유 중 ${displayedHeld.length}건`}</p>
-                      <span className="phone-jrn-sec-title">
-                        {"평가손익 "}
-                        <span className={toneCssClass(displayedHeldPnl)}>{`${formatWon(displayedHeldPnl)}원`}</span>
-                      </span>
-                    </div>
-                    <div className="phone-jrn-trade-list">
-                      {displayedHeld.map((trade) => {
-                        const pnl = tradePnl(trade, afterCost);
-                        const boughtDay = trade.entryDay === trade.exitDay && range[0] === range[1] ? "" : `${dayShortLabel(trade.entryDay)} `;
-                        const firstTag = resolveNote(trade, notes).tags[0];
-                        return (
-                          <button
-                            key={trade.id}
-                            type="button"
-                            className="phone-jrn-trade-row"
-                            data-testid="phone-journal-held-row"
-                            data-trade-id={trade.id}
-                            onClick={() => handleOpenTrade(trade.id)}
-                          >
-                            <span className="phone-jrn-trade-left">
-                              <span className="phone-jrn-trade-name">{trade.name}</span>
-                              <span className="phone-jrn-trade-sub">
-                                {`${boughtDay}${formatMinutes(trade.entryMin)}${trade.entryDay === trade.exitDay ? "에" : "부터"} 삼 · ${trade.qty.toLocaleString("ko-KR")}주${firstTag === undefined ? "" : ` · #${nameOf(firstTag)}`}`}
-                              </span>
-                            </span>
-                            <span className={`phone-jrn-trade-right ${toneCssClass(pnl)}`}>
-                              <span className="phone-jrn-trade-pnl">{`${formatWon(pnl)}원`}</span>
-                              <span className="phone-jrn-trade-ret">{formatPct(tradeRetPct(trade, afterCost))}</span>
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-
-                <div className="phone-jrn-sec-top">
-                  <p className="phone-jrn-sec-title" data-testid="phone-journal-list-heading">
-                    {effectiveSelectedDay !== null
-                      ? counting ? formatDayHeading(effectiveSelectedDay) : `${formatDayHeading(effectiveSelectedDay)} · ${displayedTrades.length}건`
-                      : counting ? "거래" : `거래 ${displayedTrades.length}건`}
-                  </p>
-                  {effectiveSelectedDay !== null && (
-                    <button
-                      type="button"
-                      className="phone-jrn-clear-btn"
-                      onClick={() => setSelectedDay(null)}
-                    >
-                      전체 보기
-                    </button>
-                  )}
-                </div>
-
-                {displayedRows.length === 0 && (displayedHeld.length > 0 || (held.notice !== null && pendingDays === 0 && !hasActiveFilter && effectiveSelectedDay === null)) ? null : displayedRows.length === 0 ? (
+                {displayedRows.length === 0 &&
+                  displayedHeld.length === 0 &&
+                  !(held.notice !== null && pendingDays === 0 && !hasActiveFilter && effectiveSelectedDay === null) && (
                   <div className="phone-jrn-empty">
                     <EmptyState
                       kind={pendingDays > 0 ? "waiting" : "none"}
@@ -656,216 +589,76 @@ export function PhoneJournalView({
                       )}
                     </div>
                   </div>
-                ) : (
-                  <div className="phone-jrn-trade-list" data-testid="phone-journal-trade-list">
-                    {displayedRows.map((row) => {
-                      const { pnl, ret } = row;
-                      const toneCls = toneCssClass(pnl);
-                      if (row.kind === "sale") {
-                        const { sale } = row;
-                        const status = saleStatusOf(sale);
-                        const asked = status === "receiving" && selection?.kind === "group" && selection.key === sale.key;
-                        return (
-                          <button
-                            key={`sale:${sale.key}`}
-                            type="button"
-                            className="phone-jrn-trade-row"
-                            data-testid="phone-journal-sale-row"
-                            onClick={() => selectGroup(sale.key)}
-                          >
-                            <span className="phone-jrn-trade-left">
-                              <span className="phone-jrn-trade-name">{sale.name}</span>
-                              <span className="phone-jrn-trade-sub">
-                                {`${dayShortLabel(sale.day)} ${sale.qty.toLocaleString("ko-KR")}주 매도 · ${asked ? "이 날부터 받는 중" : SALE_STATUS_TEXT[status]}`}
-                              </span>
-                            </span>
-                            <span className={`phone-jrn-trade-right ${toneCls}`}>
-                              <span className="phone-jrn-trade-pnl">{`${formatWon(pnl)}원`}</span>
-                              <span className="phone-jrn-trade-ret">{formatPct(ret)}</span>
-                            </span>
-                          </button>
-                        );
-                      }
-                      const { trade } = row;
-                      const timeText = trade.swing
-                        ? `${dayShortLabel(trade.entryDay)}–${dayShortLabel(trade.exitDay)}`
-                        : effectiveSelectedDay === null && range[0] !== range[1]
-                          ? `${dayShortLabel(trade.exitDay)} ${formatMinutes(trade.entryMin)}–${formatMinutes(trade.exitMin)}`
-                          : `${formatMinutes(trade.entryMin)}–${formatMinutes(trade.exitMin)}`;
-                      const note = resolveNote(trade, notes);
-                      const firstTag = note.tags[0];
-                      const subParts = [timeText, STYLE_SHORT[trade.styleIdx]];
-                      if (firstTag !== undefined) subParts.push(`#${nameOf(firstTag)}`);
-                      return (
-                        <button
-                          key={trade.id}
-                          type="button"
-                          className="phone-jrn-trade-row"
-                          data-testid="phone-journal-trade-row"
-                          data-trade-id={trade.id}
-                          onClick={() => handleOpenTrade(trade.id)}
-                        >
-                          <span className="phone-jrn-trade-left">
-                            <span className="phone-jrn-trade-name">{trade.name}</span>
-                            <span className="phone-jrn-trade-sub">{subParts.join(" · ")}</span>
-                          </span>
-                          <span className={`phone-jrn-trade-right ${toneCls}`}>
-                            <span className="phone-jrn-trade-pnl">{`${formatWon(pnl)}원`}</span>
-                            <span className="phone-jrn-trade-ret">{formatPct(ret)}</span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                  )}
               </>
             ) : counting && fillRequest === null && filteredTrades.length === 0 ? (
-              <div className="phone-jrn-empty">
-                <HistoryGapState gap="receiving" errorText={null} onRetry={onRetryHistory} />
-              </div>
+              <>
+                {hero}
+                <div className="phone-jrn-empty">
+                  <HistoryGapState gap="receiving" errorText={null} onRetry={onRetryHistory} />
+                </div>
+              </>
             ) : (
               <div className="phone-jrn-analytics" data-testid="phone-journal-analytics">
+                {hero}
                 {fillRequest === null && (
                   <>
-                    <section className="phone-jrn-kpi-grid" data-testid="phone-journal-kpis">
-                      <div className="phone-jrn-kpi-card">
-                        <span className="phone-jrn-kpi-label">승률</span>
-                        <span className="phone-jrn-kpi-val">
-                          {summary.count > 0 ? `${summary.winRate.toFixed(1)}%` : "—"}
-                        </span>
+                    <dl className="phone-jrn-kv" data-testid="phone-journal-kpis">
+                      <div>
+                        <dt>승률</dt>
+                        <dd>{summary.count > 0 ? `${summary.winRate.toFixed(1)}%` : "—"}</dd>
                       </div>
-                      <div className="phone-jrn-kpi-card">
-                        <span className="phone-jrn-kpi-label">손익비</span>
-                        <span className="phone-jrn-kpi-val">
-                          {summary.rr > 0
-                            ? Number.isFinite(summary.rr)
-                              ? summary.rr.toFixed(2)
-                              : "∞"
-                            : "—"}
-                        </span>
+                      <div>
+                        <dt>손익비</dt>
+                        <dd>{summary.rr > 0 ? (Number.isFinite(summary.rr) ? summary.rr.toFixed(2) : "∞") : "—"}</dd>
                       </div>
-                      <div className="phone-jrn-kpi-card">
-                        <span className="phone-jrn-kpi-label">평균 수익</span>
-                        <span className="phone-jrn-kpi-val phone-jrn-tone-up">
-                          {summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"}
-                        </span>
+                      <div>
+                        <dt>평균 수익</dt>
+                        <dd className="phone-jrn-tone-up">{summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"}</dd>
                       </div>
-                      <div className="phone-jrn-kpi-card">
-                        <span className="phone-jrn-kpi-label">평균 손실</span>
-                        <span className="phone-jrn-kpi-val phone-jrn-tone-dn">
-                          {summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}
-                        </span>
+                      <div>
+                        <dt>평균 손실</dt>
+                        <dd className="phone-jrn-tone-dn">{summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}</dd>
                       </div>
-                      <div className="phone-jrn-kpi-card">
-                        <span className="phone-jrn-kpi-label">평균 보유</span>
-                        <span className="phone-jrn-kpi-val">{formatHoldMinutes(avgHoldMin)}</span>
+                      <div>
+                        <dt>평균 보유</dt>
+                        <dd>{formatHoldMinutes(avgHoldMin)}</dd>
                       </div>
-                      <div className="phone-jrn-kpi-card">
-                        <span className="phone-jrn-kpi-label">비용</span>
-                        <span className="phone-jrn-kpi-val">
-                          {formatCompactWon(summary.cost, false)}
-                        </span>
+                      <div>
+                        <dt>비용</dt>
+                        <dd>{formatCompactWon(summary.cost, false)}</dd>
                       </div>
-                    </section>
-
-                    <section className="phone-jrn-bar-card" data-testid="phone-journal-when-bars">
-                      <h2 className="phone-jrn-card-title">언제 벌었나</h2>
-                      {whenRows.length === 0 ? (
-                        <p className="phone-jrn-hero-sub">거래가 없습니다</p>
-                      ) : (
-                        <div className="phone-jrn-hbar-list">
-                          {whenRows.map((row) => {
-                            const pct = Math.max(6, Math.round((Math.abs(row.pnl) / maxWhenAbs) * 100));
-                            const tone = toneClass(row.pnl);
-                            return (
-                              <button
-                                key={row.id}
-                                type="button"
-                                className="phone-jrn-hbar-row"
-                                aria-pressed={filters.slot === row.id}
-                                onClick={() => toggleFilter("slot", row.id)}
-                              >
-                                <span className="phone-jrn-hbar-name">
-                                  <span>{row.label}</span>
-                                  <span className="phone-jrn-hbar-sub">{row.sub}</span>
-                                </span>
-                                <span className="phone-jrn-hbar-track" aria-hidden="true">
-                                  <span
-                                    className="phone-jrn-hbar-fill"
-                                    data-tone={tone || "flat"}
-                                    style={{ width: `${pct}%` }}
-                                  />
-                                </span>
-                                <span className={`phone-jrn-hbar-val ${toneCssClass(row.pnl)}`}>
-                                  {formatWhereWon(row.pnl)}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </section>
-
-                    <section className="phone-jrn-bar-card" data-testid="phone-journal-style-bars">
-                      <h2 className="phone-jrn-card-title">어떻게 들어갔나</h2>
-                      {styleRows.length === 0 ? (
-                        <p className="phone-jrn-hero-sub">거래가 없습니다</p>
-                      ) : (
-                        <div className="phone-jrn-hbar-list">
-                          {styleRows.map((row) => {
-                            const pct = Math.max(6, Math.round((Math.abs(row.pnl) / maxStyleAbs) * 100));
-                            const tone = toneClass(row.pnl);
-                            return (
-                              <button
-                                key={row.id}
-                                type="button"
-                                className="phone-jrn-hbar-row"
-                                aria-pressed={filters.style === row.id}
-                                onClick={() => toggleFilter("style", row.id)}
-                              >
-                                <span className="phone-jrn-hbar-name">
-                                  <span>{row.label}</span>
-                                  <span className="phone-jrn-hbar-sub">{row.sub}</span>
-                                </span>
-                                <span className="phone-jrn-hbar-track" aria-hidden="true">
-                                  <span
-                                    className="phone-jrn-hbar-fill"
-                                    data-tone={tone || "flat"}
-                                    style={{ width: `${pct}%` }}
-                                  />
-                                </span>
-                                <span className={`phone-jrn-hbar-val ${toneCssClass(row.pnl)}`}>
-                                  {formatWhereWon(row.pnl)}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </section>
+                    </dl>
+                    <PhoneJournalAxisTable
+                      slots={slotGroups}
+                      styles={styleGroups}
+                      days={dayGroups}
+                      periodTrades={periodTrades}
+                      pattern={pattern}
+                      onPickDay={(day) => handleJumpToPeriod({ type: "day", anchor: day })}
+                    />
                   </>
                 )}
 
-                <div className="phone-jrn-embedded">
-                  <PeriodPnlSection
-                    allTrades={allTrades}
-                    filteredTrades={filteredTrades}
-                    sales={allFilteredSales}
-                    counting={counting}
-                    summary={summary}
-                    range={range}
-                    today={today}
-                    onJumpToPeriod={handleJumpToPeriod}
-                  />
-                  {fillRequest === null && (
-                    <PhoneJournalPatternSection
-                      periodTrades={periodTrades}
-                      pattern={pattern}
-                      filteredListCount={visibleList.length}
-                      onScrollTop={scrollTop}
-                    />
-                  )}
-                </div>
+                {fillRequest !== null ? (
+                  <div className="phone-jrn-embedded">{periodSection}</div>
+                ) : (
+                  <>
+                    <PhoneJournalFold label="기간별 손익 자세히">
+                      <div className="phone-jrn-embedded">{periodSection}</div>
+                    </PhoneJournalFold>
+                    <PhoneJournalFold label="매매패턴 자세히">
+                      <div className="phone-jrn-embedded">
+                        <PhoneJournalPatternSection
+                          periodTrades={periodTrades}
+                          pattern={pattern}
+                          filteredListCount={visibleList.length}
+                          onScrollTop={scrollTop}
+                        />
+                      </div>
+                    </PhoneJournalFold>
+                  </>
+                )}
               </div>
             )}
           </>
@@ -904,15 +697,12 @@ export function PhoneJournalView({
       <PhoneJournalTradeSheet
         trade={activeSheetTrade}
         soldAlongside={activeSheetTrade?.held === undefined ? 0 : soldAlongside(activeSheetTrade, allTrades)}
-        today={today}
         afterCost={afterCost}
-        tfOverride={tfOverride}
         notes={notes}
         noteSaveStateOf={noteSaveStateOf}
         forensicsItems={forensicsItems}
         forensicsLoading={forensicsLoading}
         onClose={() => setSheet(null)}
-        onSetTf={setTf}
         onSaveMemo={handleSaveMemo}
         onToggleTag={handleToggleTag}
         onFlushMemo={onFlushMemo}

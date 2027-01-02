@@ -31,7 +31,8 @@ import { TradeDiagnostics } from "./TradeDiagnostics";
 import { reasonText } from "./trades";
 import { LIGHT_LABEL, SIGNAL_TONE_LABEL, type VerdictReport, type VerdictSignal } from "./verdict";
 import { NeighborGrid } from "./VerdictPanel";
-import { CheckList, MetricSheet, WindowReturns } from "./Workbench";
+import { PhoneBacktestWindows } from "./PhoneBacktestTables";
+import { CheckList, MetricSheet } from "./Workbench";
 import type { WindowReturn } from "./workbench";
 import { object } from "../../lib/josa";
 
@@ -363,9 +364,8 @@ export function PhoneBacktestSignalSheet({
       {signal && report && (
         <div className="phone-bt-signal-body">
           <div className="phone-bt-signal-top">
-            <span className="phone-bt-verdict-top">
-              <span className="phone-bt-dot" data-tone={signal.tone} aria-hidden="true" />
-              <span>{SIGNAL_TONE_LABEL[signal.tone]}</span>
+            <span className="phone-bt-result" data-tone={signal.tone}>
+              {SIGNAL_TONE_LABEL[signal.tone]}
             </span>
             <span className="phone-bt-signal-val">{signal.value}</span>
           </div>
@@ -377,7 +377,7 @@ export function PhoneBacktestSignalSheet({
             <CheckList checks={report.limits} />
           </div>
           <div className="phone-bt-embedded">
-            <WindowReturns windows={[...windows]} benchName={benchName} />
+            <PhoneBacktestWindows windows={windows} benchName={benchName} />
           </div>
         </div>
       )}

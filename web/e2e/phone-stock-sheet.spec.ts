@@ -163,7 +163,7 @@ const BACKGROUNDS: readonly Background[] = [
       await page.goto("/?screen=watch");
     },
     view: async () => null,
-    rows: (page) => page.locator("[data-phone-pane='watch'] .phone-stock-row"),
+    rows: (page) => page.locator("[data-phone-pane='watch'] tr[data-code] [data-main]"),
   },
   {
     name: "순위의 둘째 보기",
@@ -173,14 +173,15 @@ const BACKGROUNDS: readonly Background[] = [
       await expect(page.locator("[data-phone-view='tradeAmount']")).toBeHidden();
     },
     view: async (page) => phoneView(page, "상승"),
-    rows: (page) => page.locator("[data-phone-pane='rank'] .phone-rank-row"),
+    rows: (page) => page.locator("[data-phone-pane='rank'] [data-rank-symbol]"),
   },
   {
     name: "/heatmap",
     open: async (page) => {
       await page.goto("/heatmap");
       await phoneChoice(page, "히트맵 보기").getByRole("radio", { name: "목록", exact: true }).click();
-      await expect(page.locator(".hm-list-phone-stock .phone-stock-row-price").first()).toHaveText(/\d/);
+      await page.locator(".hm-phone-group-toggle").first().click();
+      await expect(page.locator(".hm-list-phone-stock .hm-list-phone-rate").first()).toHaveText(/\d/);
     },
     view: async (page) => phoneChoice(page, "히트맵 보기").getByRole("radio", { name: "목록", exact: true }),
     rows: (page) => page.locator(".hm-list-phone-stock"),
@@ -214,7 +215,7 @@ test.use(PHONE);
 test("목록에서 누르면 한 장이 아래에서 올라오고 종목명이 누른 줄에서 머리로 간다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   await page.goto("/?screen=watch");
-  const row = page.locator("[data-phone-pane='watch'] .phone-stock-row").filter({ hasText: "삼성전자" });
+  const row = page.locator("[data-phone-pane='watch'] tr[data-code]").filter({ hasText: "삼성전자" });
   await expect(row).toBeVisible();
   const rowName = (await row.locator("[data-symbol-name]").boundingBox())!;
 
@@ -310,7 +311,7 @@ for (const background of BACKGROUNDS) {
 
 test("/etf 상품 화면에서 연 ETF 차트는 닫으면 그 상품 화면이다", async ({ page }) => {
   await page.goto("/etf?code=444200");
-  await expect(page.getByRole("list", { name: "구성 종목 목록" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "구성 종목 목록" })).toBeVisible();
   for (const way of ["drag", "handle", "back"] as const) {
     const url = page.url();
     await page.getByRole("button", { name: "상품 더 보기", exact: true }).click();
@@ -324,7 +325,7 @@ test("/etf 상품 화면에서 연 ETF 차트는 닫으면 그 상품 화면이�
 });
 
 async function openFromWatch(page: Page, name = "삼성전자"): Promise<void> {
-  await page.locator("[data-phone-pane='watch'] .phone-stock-row").filter({ hasText: name }).click();
+  await page.locator("[data-phone-pane='watch'] tr[data-code]").filter({ hasText: name }).click();
   await expectOpen(page);
 }
 
@@ -477,7 +478,7 @@ for (const { name, interrupt } of INTERRUPTIONS) {
 test("목록 줄을 두 번 눌러도 기록은 한 번만 쌓여 한 번 닫으면 목록이다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   await page.goto("/?screen=watch");
-  const row = page.locator("[data-phone-pane='watch'] .phone-stock-row").filter({ hasText: "삼성전자" });
+  const row = page.locator("[data-phone-pane='watch'] tr[data-code]").filter({ hasText: "삼성전자" });
   await expect(row).toBeVisible();
   const url = page.url();
   const entries = await page.evaluate(() => history.length);
@@ -494,7 +495,7 @@ test("덮인 채 오래 지나도 바탕의 자료는 남아 닫으면 스크롤
   await page.setViewportSize(SHORT_PHONE);
   await page.clock.install({ time: scenario.now });
   await page.goto("/etf?code=444200");
-  await expect(page.getByRole("list", { name: "구성 종목 목록" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "구성 종목 목록" })).toBeVisible();
   await scrollBackground(page);
   const top = await probeTop(page);
   expect(top).toBeGreaterThan(0);
@@ -574,7 +575,7 @@ test("한 장이 덮는 동안 바탕 실시간 구독과 주기 조회가 없�
   await expect.poll(() => [...watchedNow(scenario)].sort()).toEqual(["000660", "035420"]);
 
   await openPhonePlace(page, "순위");
-  const rows = page.locator("[data-phone-pane='rank'] .phone-rank-row");
+  const rows = page.locator("[data-phone-pane='rank'] [data-rank-symbol]");
   await expect(rows.first()).toBeVisible();
   await page.clock.runFor(61_000);
   await expect.poll(() => rankingPosts(scenario)).toBeGreaterThan(1);
@@ -784,6 +785,7 @@ test("바탕이 실시간을 다시 붙일 때까지 히트맵 구독도 내려�
   seedBackgrounds(scenario);
   await page.goto("/heatmap");
   await phoneChoice(page, "히트맵 보기").getByRole("radio", { name: "목록", exact: true }).click();
+  for (const toggle of await page.locator(".hm-phone-group-toggle").all()) await toggle.click();
   await expect.poll(() => watchedNow(scenario).length).toBeGreaterThan(3);
   await page.locator(".hm-list-phone-stock").filter({ hasText: "삼성전자" }).first().click();
   await expectOpen(page);
@@ -796,7 +798,7 @@ test("바탕이 실시간을 다시 붙일 때까지 히트맵 구독도 내려�
 test("닫히는 동안에도 보던 화면의 줄을 바로 누를 수 있다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   await page.goto("/?screen=watch");
-  const rows = page.locator("[data-phone-pane='watch'] .phone-stock-row");
+  const rows = page.locator("[data-phone-pane='watch'] tr[data-code]");
   await rows.filter({ hasText: "삼성전자" }).click();
   await expectOpen(page);
   await holdMotion(page);
@@ -804,7 +806,7 @@ test("닫히는 동안에도 보던 화면의 줄을 바로 누를 수 있다", 
   await expect(sheet(page)).toHaveAttribute("data-phase", "closing");
   await seekMotion(page, 0.5);
   const top = (await rows.first().boundingBox())!;
-  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".phone-stock-row") !== null, { x: top.x + top.width / 2, y: top.y + top.height / 2 });
+  const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("tr[data-code]") !== null, { x: top.x + top.width / 2, y: top.y + top.height / 2 });
   expect(hit).toBe(true);
   await releaseMotion(page);
   await expectClosed(page);

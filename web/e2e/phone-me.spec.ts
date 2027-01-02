@@ -1,3 +1,4 @@
+import type { Locator } from "@playwright/test";
 import { seedVaultKeys, showDirectMeta, test } from "./fixtures/direct-app";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
@@ -116,6 +117,11 @@ const ME_ITEMS = [
   { name: "설정", address: /screen=me&section=settings/ },
 ];
 
+async function expectButtonNames(buttons: Locator, names: readonly string[]): Promise<void> {
+  await expect(buttons).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) await expect(buttons.nth(index)).toHaveAccessibleName(name);
+}
+
 for (const width of [360, 390]) {
   for (const theme of ["dark", "light"]) {
     localTest(`${width}px ${theme} 내 것은 56px 줄에 모든 항목이 있고 가로로 넘치지 않는다`, async ({ page, scenario }) => {
@@ -126,8 +132,8 @@ for (const width of [360, 390]) {
         document.documentElement.dataset.theme = value;
       }, theme);
       const menu = page.getByRole("navigation", { name: "내 것" });
-      await expect(menu.getByRole("button")).toHaveText(ME_ITEMS.map((item) => item.name));
-      await expect(menu.getByRole("group", { name: "커뮤니티" }).getByRole("button")).toHaveText(["채팅", "게시판", "요청사항", "오류 신고"]);
+      await expectButtonNames(menu.getByRole("button"), ME_ITEMS.map((item) => item.name));
+      await expectButtonNames(menu.getByRole("group", { name: "커뮤니티" }).getByRole("button"), ["채팅", "게시판", "요청사항", "오류 신고"]);
       for (const row of await menu.getByRole("button").all()) {
         expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(56);
       }

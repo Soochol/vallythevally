@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_ACCUMULATION_STATE,
-  DEFAULT_FLOW_STATE,
   DEFAULT_HISTORY_STATE,
   DEFAULT_HOLDINGS_STATE,
   DEFAULT_LIST_STATE,
@@ -10,7 +9,6 @@ import {
   DEFAULT_SHARES_STATE,
   clearTabSpecificParams,
   parseAccumulationState,
-  parseFlowState,
   parseHistoryState,
   parseHoldingsState,
   parseListState,
@@ -19,7 +17,6 @@ import {
   parseReverseState,
   parseSharesState,
   writeAccumulationState,
-  writeFlowState,
   writeHistoryState,
   writeHoldingsState,
   writeListState,
@@ -82,29 +79,6 @@ describe("etfUrlState", () => {
     });
   });
 
-  it("자금 흐름 상태가 기간·방향·대상·필터·정렬을 왕복한다", () => {
-    const empty = new URLSearchParams();
-    writeFlowState(empty, DEFAULT_FLOW_STATE);
-    expect(empty.toString()).toBe("");
-    expect(parseFlowState(empty)).toEqual(DEFAULT_FLOW_STATE);
-
-    const query = new URLSearchParams();
-    const custom = {
-      window: "20" as const,
-      direction: "inflow" as const,
-      scope: "catalog" as const,
-      filters: ["streak", "large"] as const,
-      order: { key: "aum", descending: true },
-    };
-    writeFlowState(query, custom);
-    expect(query.get("win")).toBe("20");
-    expect(query.get("dir")).toBe("inflow");
-    expect(query.get("scope")).toBe("catalog");
-    expect(query.get("f")).toBe("streak,large");
-    expect(query.get("order")).toBe("-aum");
-    expect(parseFlowState(query)).toEqual(custom);
-  });
-
   it("구성·편입 변경·좌수·역추적 상태가 왕복하고 기본값은 생략한다", () => {
     const holdingsQuery = new URLSearchParams();
     writeHoldingsState(holdingsQuery, DEFAULT_HOLDINGS_STATE);
@@ -123,11 +97,10 @@ describe("etfUrlState", () => {
     const sharesQuery = new URLSearchParams();
     writeSharesState(sharesQuery, DEFAULT_SHARES_STATE);
     expect(sharesQuery.toString()).toBe("");
-    const customShares = { days: "120" as const, overlays: ["aum", "shares"] as const, order: null };
+    const customShares = { days: "120" as const };
     writeSharesState(sharesQuery, customShares);
     expect(sharesQuery.get("days")).toBe("120");
-    expect(sharesQuery.get("ov")).toBe("shares,aum");
-    expect(parseSharesState(sharesQuery)).toEqual({ days: "120", overlays: ["shares", "aum"], order: null });
+    expect(parseSharesState(sharesQuery)).toEqual(customShares);
 
     const reverseQuery = new URLSearchParams();
     writeReverseState(reverseQuery, DEFAULT_REVERSE_STATE);
@@ -142,7 +115,6 @@ describe("etfUrlState", () => {
     );
     expect(parseListState(bogus)).toEqual(DEFAULT_LIST_STATE);
     expect(parseAccumulationState(bogus)).toEqual({ ...DEFAULT_ACCUMULATION_STATE, filters: ["added"] });
-    expect(parseFlowState(bogus)).toEqual(DEFAULT_FLOW_STATE);
     expect(parseHoldingsState(bogus)).toEqual(DEFAULT_HOLDINGS_STATE);
     expect(parseHistoryState(bogus)).toEqual(DEFAULT_HISTORY_STATE);
     expect(parseSharesState(bogus)).toEqual(DEFAULT_SHARES_STATE);
@@ -190,7 +162,6 @@ describe("etfUrlState", () => {
 
     const legacyReverse = new URLSearchParams("tab=reverse&stock=005930");
     expect(parseReverseState(legacyReverse)).toEqual({ stock: "005930", hstyle: "all", order: null });
-    expect(parseFlowState(legacyReverse)).toEqual(DEFAULT_FLOW_STATE);
 
     const orderQuery = new URLSearchParams();
     writeOrder(orderQuery, { key: "weight", descending: true });

@@ -75,6 +75,7 @@
 .phone-stock-book-bar {
   position: absolute;
   inset-block: 1px;
+  border-radius: var(--r-l);
   pointer-events: none;
 }
 
@@ -622,7 +623,7 @@
   gap: var(--s4);
   min-width: 0;
   min-height: 0;
-  padding: var(--s2) var(--s3) var(--s4);
+  padding: var(--s2) 0 var(--s4);
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
@@ -635,45 +636,46 @@
   min-width: 0;
 }
 
+.phone-stock-flow-etf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  min-height: var(--touch-min);
+  margin: 0;
+  padding-inline: var(--s4);
+  font-size: var(--fs-m);
+}
+
+.phone-stock-flow-etf dt { font-weight: 500; }
+.phone-stock-flow-etf dd { margin: 0; color: var(--text-2); }
+
 .phone-stock-subhead {
   display: flex;
   align-items: baseline;
   gap: var(--s2);
   min-height: var(--ctl-l);
+  padding: 0 var(--s4);
 }
 
 .phone-stock-subhead h3 {
   margin: 0;
 }
 
-.phone-stock-flow-axes {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 
-.phone-stock-simple-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--fs-b);
-}
 
-.phone-stock-simple-table th {
-  padding: 0 var(--s1);
-}
 
-.phone-stock-simple-table td {
-  height: var(--ctl-l);
-  padding: 0 var(--s1);
-  white-space: nowrap;
-}
 
 .phone-stock-broker-name {
   display: inline-flex;
   align-items: center;
   gap: var(--s1);
+  max-width: 100%;
+}
+
+.phone-stock-broker-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .phone-stock-broker-name-end {
@@ -695,26 +697,15 @@
   font-weight: 600;
 }
 
-.phone-stock-52w {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-  padding: var(--s1) 0 var(--s2);
-}
 
-.phone-stock-52w-labels {
-  display: flex;
-  justify-content: space-between;
-  color: var(--text-3);
-  font-size: var(--fs-s);
-}
 
 .phone-stock-funda-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: var(--s4);
+  column-gap: var(--s5);
   row-gap: 0;
   margin: 0;
+  padding: var(--s2) var(--s4) 0;
 }
 
 .phone-stock-funda-row {
@@ -736,40 +727,28 @@
   text-align: right;
 }
 
-.phone-stock-news-list {
-  display: flex;
-  flex-direction: column;
-}
 
-.phone-stock-news-row {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: var(--s0);
-  width: 100%;
-  min-height: var(--touch-min);
-  padding: var(--s2) 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
 
-.phone-stock-news-row:active {
-  background: var(--hover);
-}
+
+
 
 .phone-stock-news-title {
-  font-size: var(--fs-m);
-  font-weight: 500;
-  line-height: 1.35;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.phone-stock-news-meta {
-  color: var(--text-3);
-  font-size: var(--fs-s);
+.phone-stock-story-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-min);
+  margin: var(--s2) var(--s3) 0;
+  border-radius: var(--r-round);
+  background: var(--raised);
+  color: var(--text);
+  font-size: var(--fs-b);
+  font-weight: 600;
 }
 
 .phone-stock-news-article {
@@ -787,67 +766,4 @@
 
 .phone-stock-news-table-wrap {
   overflow-x: auto;
-}
-
-.phone-stock-flow-axis {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  padding-top: var(--s3);
-}
-
-.phone-stock-flow-axis-label {
-  color: var(--text-3);
-  font-size: var(--fs-b);
-}
-
-.phone-stock-flow-axis-value {
-  font-size: var(--fs-m);
-  font-weight: 600;
-}
-
-.phone-stock-flow-axis-reason {
-  color: var(--text-3);
-  font-size: var(--fs-s);
-}
-
-.phone-stock-flow-ridge {
-  grid-column: 1 / -1;
-  width: calc(100% + 2 * var(--s3));
-  height: 56px;
-  margin: 0 calc(-1 * var(--s3));
-}
-
-.phone-stock-flow-ridge [data-side="up"] {
-  color: var(--up);
-}
-
-.phone-stock-flow-ridge [data-side="down"] {
-  color: var(--down);
-}
-
-.phone-stock-flow-ticks {
-  display: flex;
-  justify-content: space-between;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-}
-
-.phone-stock-52w-track {
-  position: relative;
-  height: 14px;
-  margin: var(--s4) 0 var(--s2);
-  border-radius: var(--r-s);
-  background: linear-gradient(to right, var(--down), var(--raised) 50%, var(--up));
-}
-
-.phone-stock-52w-marker {
-  position: absolute;
-  top: calc(-1 * var(--s2));
-  bottom: calc(-1 * var(--s2));
-  width: 4px;
-  transform: translateX(-50%);
-  border-radius: var(--r-s);
-  background: var(--text);
-  box-shadow: 0 0 0 3px var(--bg);
 }

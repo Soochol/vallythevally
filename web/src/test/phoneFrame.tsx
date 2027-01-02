@@ -12,7 +12,7 @@ export function PhoneFrame({ title, children }: { readonly title?: string; reado
     <PhoneHeaderSlotsProvider>
       <PhoneViewsProvider register={register}>
         <PhoneShellHeader title={title} onOpenSearch={NOOP} />
-        {registered && <PhoneViewRow {...registered} />}
+        {registered && registered.items.length > 0 && <PhoneViewRow {...registered} />}
         {children}
       </PhoneViewsProvider>
     </PhoneHeaderSlotsProvider>

@@ -192,8 +192,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--s1);
-  padding: var(--s0) var(--s2);
-  border-radius: var(--r-s);
+  padding: var(--s0) var(--s3);
+  border-radius: var(--r-round);
   background: var(--surface);
   color: var(--text);
   font-size: var(--fs-xs);

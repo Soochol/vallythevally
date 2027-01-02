@@ -1,0 +1,13 @@
+.phone-tally {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--s2);
+  margin: 0;
+  padding: var(--s3) var(--s4) var(--s1);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+}
+
+.phone-tally b {
+  font-weight: 600;
+}

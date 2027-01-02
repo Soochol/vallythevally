@@ -4,13 +4,28 @@
 
 .phone-rank-scroll {
   overflow-x: hidden;
-  padding: 0 var(--s3) calc(var(--s4) + var(--s1));
+  padding: 0 0 calc(var(--s4) + var(--s1));
 }
 
 .phone-rank-list {
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+
+.phone-rank-no {
+  flex: none;
+  width: 22px;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  font-weight: 400;
+}
+
+.phone-rank-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .phone-rank-list .ui-state {

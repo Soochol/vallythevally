@@ -559,20 +559,19 @@ test.describe("390px", () => {
 
   test("ETF를 고르면 상품 보기 고르기로 바뀌고 더 보기 시트에서 목록으로 돌아간다", async ({ page }) => {
     await page.goto("/etf");
-    const phoneList = page.getByRole("list", { name: "ETF 목록" });
+    const phoneList = page.getByRole("table", { name: "ETF 목록" });
     await expect(phoneList).toBeVisible();
     await expect(phoneChoice(page, "ETF 보기").getByRole("radio")).toHaveText([
-      "목록",
-      "자금 흐름",
+      "상품",
       "함께 산 종목",
     ]);
-    const firstItem = phoneList.locator(".phone-etf-row-btn").first();
-    expect((await firstItem.boundingBox())!.height).toBeGreaterThanOrEqual(56);
+    const firstItem = phoneList.locator("tbody tr").first();
+    expect((await firstItem.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
     await expectInputsReadable(page);
 
-    await phoneList.locator('.phone-etf-row-btn[data-code="444200"]').click();
+    await phoneList.locator('tr[data-code="444200"]').getByRole("button").click();
     await expect(page.getByTestId("phone-etf-screen")).toHaveAttribute("data-etf-mode", "fund");
     await expect(phoneChoice(page, "ETF 상품 보기").getByRole("radio")).toHaveText([
       "구성",
@@ -591,7 +590,7 @@ test.describe("390px", () => {
     await page.goto("/etf?code=091160");
     await expect(page.getByTestId("phone-etf-screen")).toHaveAttribute("data-etf-mode", "fund");
     await expect(page.getByTestId("phone-site-header")).toContainText("KODEX 반도체");
-    await expect(page.getByRole("list", { name: "ETF 목록" })).toHaveCount(0);
+    await expect(page.getByRole("table", { name: "ETF 목록" })).toHaveCount(0);
   });
 
   test("390px 상품에서 비교 바구니가 하단 다섯 칸 위에 놓이고 종목 줄을 누르면 담은 ETF가 나온다", async ({ page }) => {
@@ -603,14 +602,14 @@ test.describe("390px", () => {
     const tabBarTop = (await page.getByTestId("phone-tab-bar").boundingBox())!.y;
     const basketBox = (await basketStrip.boundingBox())!;
     expect(basketBox.y + basketBox.height).toBeLessThanOrEqual(tabBarTop + 0.5);
-    const lastHolding = page.getByRole("list", { name: "구성 종목 목록" }).locator(".phone-etf-holding-btn").last();
+    const lastHolding = page.getByRole("table", { name: "구성 종목 목록" }).locator("tbody tr").last();
     await lastHolding.scrollIntoViewIfNeeded();
     const lastBox = (await lastHolding.boundingBox())!;
     expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(basketBox.y + 0.5);
 
-    const holdingsList = page.getByRole("list", { name: "구성 종목 목록" });
+    const holdingsList = page.getByRole("table", { name: "구성 종목 목록" });
     await expect(holdingsList).toBeVisible();
-    expect((await holdingsList.locator(".phone-etf-holding-btn").first().boundingBox())!.height).toBeGreaterThanOrEqual(56);
+    expect((await holdingsList.locator("tbody tr").first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expect(holdingsList.getByRole("button", { name: /역추적/ })).toHaveCount(0);
     const bodyText = await page.getByTestId("phone-etf-screen").innerText();
     expect(bodyText).not.toContain("행 클릭");
@@ -618,7 +617,7 @@ test.describe("390px", () => {
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
 
-    await holdingsList.locator(".phone-etf-holding-btn").filter({ hasText: "삼성전자" }).click();
+    await holdingsList.getByRole("button", { name: /삼성전자/ }).click();
     const reverseList = page.getByRole("list", { name: "담은 ETF 목록" });
     await expect(reverseList).toBeVisible();
     await expect(reverseList).toContainText("KODEX 반도체");
@@ -633,7 +632,7 @@ test.describe("390px", () => {
 
     scenario.reply("/api/etf/accumulation", { body: syntheticSellAccumulation(20) });
     await page.goto("/etf?tab=accumulation&dir=sell");
-    const accList = page.getByRole("list", { name: /여러 ETF가 함께/ });
+    const accList = page.getByRole("table", { name: /여러 ETF가 함께/ });
     await expect(accList).toBeVisible();
     await expect(accList.getByRole("button", { name: /역추적/ })).toHaveCount(0);
     await expectTouchTargets(page);
@@ -641,7 +640,7 @@ test.describe("390px", () => {
 
     scenario.reply("/api/etf/accumulation", { body: syntheticBuyAccumulation236() });
     await page.goto("/etf?tab=accumulation");
-    await expect(page.getByRole("list", { name: /여러 ETF가 함께/ })).toBeVisible();
+    await expect(page.getByRole("table", { name: /여러 ETF가 함께/ })).toBeVisible();
     const accText = await page.getByTestId("phone-etf-screen").innerText();
     expect(accText).not.toContain("행 클릭");
     await expectNoHorizontalScroll(page);

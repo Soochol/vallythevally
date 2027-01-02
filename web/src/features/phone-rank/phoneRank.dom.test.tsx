@@ -162,12 +162,12 @@ describe("PhoneRankScreen", () => {
     const empty = { quote: undefined, limited: false, stale: false };
     vi.spyOn(quoteBook, "get").mockImplementation((code) => (code === "100000" ? shown : empty));
     const { props, container } = renderRank();
-    await waitFor(() => expect(container.querySelector("[data-rank-symbol='100000'] .phone-rank-row-price")?.textContent).toBe("220,000* 예상체결"));
+    await waitFor(() => expect(container.querySelector("[data-rank-symbol='100000'] [data-stock-price]")?.textContent).toBe("220,000* 예상체결"));
     fireEvent.click(container.querySelector<HTMLElement>("[data-rank-symbol='100000']")!);
     expect(props.onOpenStock).toHaveBeenCalledWith("100000", { context: expect.objectContaining({ previewPrice: 214_500, previewChangeRate: 3.12 }) });
   });
 
-  it("renders PhoneStockRow with HorizontalCandle and switches subtext per slice", async () => {
+  it("줄마다 현재가·등락률과 보기에 맞는 숫자를 보인다", async () => {
     const leaseSpy = vi.spyOn(quoteBook, "lease").mockReturnValue(() => {});
     const liveEntry = {
       quote: {
@@ -201,7 +201,6 @@ describe("PhoneRankScreen", () => {
 
     expect(screen.getByTestId("rank-freshness")).toBeTruthy();
     const firstRow = container.querySelector<HTMLElement>("[data-rank-symbol='100000']")!;
-    expect(firstRow.className).toContain("phone-rank-row");
     expect(firstRow.textContent).toContain("1.0조");
 
     const secondRow = container.querySelector<HTMLElement>("[data-rank-symbol='100001']")!;

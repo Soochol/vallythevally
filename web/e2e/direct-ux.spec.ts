@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { bookFrame, IP_REJECTED, TOKEN_OK, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { RequestsFixture } from "./fixtures/requests";
 import { clickVaultButton, deleteVaultKey, waitVaultFrame } from "./fixtures/vault";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, openShellAlert, shellAlert } from "./harness";
@@ -568,6 +569,7 @@ test("휴대폰에서는 여러 증권사 묶음과 펼친 IP 칸이 390px에서
   await showDirectMeta(context);
   await context.route("https://api.ipify.org/**", (route) => route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: "203.0.113.7\n" }));
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  new RequestsFixture(scenario);
   await seedVaultKeys(page, [
     KEY_ONE,
     { broker: "kis", label: "한투 1", appKey: "SYNTH-KIS-APPKEY", appSecret: "SYNTH-KIS-SECRET", accountNo: "50000001-01" },

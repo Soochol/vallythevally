@@ -107,13 +107,13 @@ test("바뀐 종목은 실패하면 다시 받고, CU 배율 보정과 날짜 �
   expect(await screen.findByText(/증감을 불러오지 못했습니다/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
 
-  const list = await screen.findByRole("list", { name: "종목별 증감 목록" });
-  expect(within(list).getByRole("button", { name: "SK하이닉스 담은 ETF 보기" }).textContent).toContain("+27.7%");
+  const list = await screen.findByRole("table", { name: "종목별 증감 목록" });
+  expect(within(list).getByRole("button", { name: "SK하이닉스 담은 ETF 보기" }).closest("tr")!.textContent).toContain("+27.7%");
   expect(within(list).queryByText("CU 노이즈")).toBeNull();
 
   fireEvent.click(screen.getByRole("switch", { name: /CU 배율 보정/ }));
-  const raw = screen.getByRole("list", { name: "종목별 증감 목록" });
-  expect(within(raw).getByRole("button", { name: "SK하이닉스 담은 ETF 보기" }).textContent).toContain("+20.0%");
+  const raw = screen.getByRole("table", { name: "종목별 증감 목록" });
+  expect(within(raw).getByRole("button", { name: "SK하이닉스 담은 ETF 보기" }).closest("tr")!.textContent).toContain("+20.0%");
   expect(within(raw).getByText("CU 노이즈")).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "2026-11-12부터 2026-11-14까지" }));
