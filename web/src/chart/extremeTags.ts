@@ -21,9 +21,12 @@ const MARK_CLEARANCE_PX = ARROW_GAP_PX + ARROW_HEIGHT_PX;
 const LABEL_HEIGHT_PX = 16;
 const PANE_EDGE_PX = 8;
 const LEGEND_GAP_PX = 8;
+const ARROW_HALF_WIDTH_PX = 3.5;
+const BESIDE_GAP_PX = 1;
+const BESIDE_MARK_GAP_PX = 4;
+const BESIDE_LABEL_GAP_PX = 4;
 
 export const EXTREME_LANE_PX = MARK_CLEARANCE_PX + LABEL_HEIGHT_PX + 1;
-export const MARK_LANE_PX = 24;
 
 export interface ExtremeBox {
   readonly left: number;
@@ -56,23 +59,56 @@ export function extremeLabelSlot(side: ExtremeSide, y: number, surface: ExtremeS
   };
 }
 
-export function extremeShift(side: ExtremeSide, x: number, y: number, labelWidth: number, surface: ExtremeSurface): number {
-  const direction = side === "high" ? -1 : 1;
-  const depth = MARK_CLEARANCE_PX + LABEL_HEIGHT_PX;
-  const room = Math.max(0, (side === "high" ? y : surface.paneHeight - y) - depth);
-  const near = surface.marks
-    .map((box) => (side === "high"
-      ? { left: box.left, right: box.right, from: y - box.bottom, to: y - box.top }
-      : { left: box.left, right: box.right, from: box.top - y, to: box.bottom - y }))
-    .sort((a, b) => a.from - b.from);
-  let shift = 0;
-  for (const box of near) {
-    const slot = extremeLabelSlot(side, y + direction * shift, surface);
-    const left = Math.min(Math.max(slot.minLeft, x - labelWidth / 2), slot.maxRight - labelWidth);
-    if (box.right <= left || left + labelWidth <= box.left) continue;
-    if (box.from < shift + depth && shift < box.to) shift = box.to;
+export type ExtremeDirection = "left" | "right";
+
+export type ExtremePlacement =
+  | { readonly kind: "outside" }
+  | { readonly kind: "beside"; readonly direction: ExtremeDirection; readonly arrowCenter: number; readonly labelLeft: number; readonly labelTop: number }
+  | { readonly kind: "covered" };
+
+const boxesOverlap = (a: ExtremeBox, b: ExtremeBox): boolean =>
+  a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+export function extremePlacement(side: ExtremeSide, x: number, y: number, labelWidth: number, surface: ExtremeSurface): ExtremePlacement {
+  const slot = extremeLabelSlot(side, y, surface);
+  const outsideLeft = Math.min(Math.max(slot.minLeft, x - labelWidth / 2), slot.maxRight - labelWidth);
+  const outsideLabel = { left: outsideLeft, right: outsideLeft + labelWidth, top: slot.top, bottom: slot.top + LABEL_HEIGHT_PX };
+  const outsideArrow = {
+    left: x - ARROW_HALF_WIDTH_PX,
+    right: x + ARROW_HALF_WIDTH_PX,
+    top: side === "high" ? y - MARK_CLEARANCE_PX : y + ARROW_GAP_PX,
+    bottom: side === "high" ? y - ARROW_GAP_PX : y + MARK_CLEARANCE_PX,
+  };
+  if (!surface.marks.some((mark) => boxesOverlap(mark, outsideLabel) || boxesOverlap(mark, outsideArrow))) return { kind: "outside" };
+
+  const wantedTop = side === "high" ? y - BESIDE_GAP_PX - LABEL_HEIGHT_PX : y + BESIDE_GAP_PX;
+  const top = Math.max(0, Math.min(wantedTop, surface.paneHeight - LABEL_HEIGHT_PX));
+  const bottom = top + LABEL_HEIGHT_PX;
+  const ownMarks = surface.marks.filter((mark) => mark.left <= x && x <= mark.right && mark.top < bottom && top < mark.bottom);
+  const obstacles = [...surface.marks, ...surface.legend];
+  const length = ARROW_HEIGHT_PX + BESIDE_LABEL_GAP_PX + labelWidth;
+  for (const direction of ["right", "left"] as const) {
+    const near = direction === "right"
+      ? Math.max(x, ...ownMarks.map((mark) => mark.right)) + BESIDE_MARK_GAP_PX
+      : Math.min(x, ...ownMarks.map((mark) => mark.left)) - BESIDE_MARK_GAP_PX;
+    const taken = direction === "right" ? { left: near, right: near + length, top, bottom } : { left: near - length, right: near, top, bottom };
+    if (taken.left < PANE_EDGE_PX || taken.right > surface.paneWidth - PANE_EDGE_PX) continue;
+    if (obstacles.some((box) => boxesOverlap(box, taken))) continue;
+    return {
+      kind: "beside",
+      direction,
+      arrowCenter: direction === "right" ? near + ARROW_HEIGHT_PX / 2 : near - ARROW_HEIGHT_PX / 2,
+      labelLeft: direction === "right" ? taken.right - labelWidth : taken.left,
+      labelTop: top,
+    };
   }
-  return Math.ceil(Math.min(shift, room));
+  return { kind: "covered" };
+}
+
+function besideArrowTransform(side: ExtremeSide, x: number, y: number, { direction, arrowCenter, labelTop }: Extract<ExtremePlacement, { kind: "beside" }>): string {
+  const restingCenter = side === "high" ? -ARROW_GAP_PX - ARROW_HEIGHT_PX / 2 : ARROW_GAP_PX + ARROW_HEIGHT_PX / 2;
+  const turn = (side === "high") === (direction === "right") ? 90 : -90;
+  return `translate(${Math.round(arrowCenter - x)}px, ${labelTop + LABEL_HEIGHT_PX / 2 - y - restingCenter}px) rotate(${turn}deg)`;
 }
 
 class Tag {
@@ -85,6 +121,7 @@ class Tag {
   private lastTransform = "";
   private lastLabelTransform = "";
   private lastArrowTransform = "";
+  private lastVisibility = "";
   private labelWidth: number | null = null;
 
   constructor(private readonly side: ExtremeSide) {
@@ -115,20 +152,33 @@ class Tag {
       this.change.textContent = change;
       this.labelWidth = null;
     }
-    const shift = surface.marks.length === 0 ? 0 : extremeShift(this.side, x, y, (this.labelWidth ??= this.label.offsetWidth), surface);
-    const moved = this.side === "high" ? -shift : shift;
-    const arrowTransform = moved === 0 ? "" : `translateY(${moved}px)`;
+    const placement: ExtremePlacement = surface.marks.length === 0
+      ? { kind: "outside" }
+      : extremePlacement(this.side, x, y, (this.labelWidth ??= this.label.offsetWidth), surface);
+    const visibility = placement.kind === "covered" ? "hidden" : "";
+    if (this.lastVisibility !== visibility) {
+      this.lastVisibility = visibility;
+      this.root.style.visibility = visibility;
+    }
+    if (placement.kind === "covered") return;
+    const arrowTransform = placement.kind === "beside" ? besideArrowTransform(this.side, x, y, placement) : "";
     if (this.lastArrowTransform !== arrowTransform) {
       this.lastArrowTransform = arrowTransform;
       this.arrow.style.transform = arrowTransform;
     }
-    const slot = extremeLabelSlot(this.side, y + moved, surface);
-    const left = `min(max(${Math.ceil(slot.minLeft) - x}px, -50%), ${Math.floor(slot.maxRight) - x}px - 100%)`;
-    const labelTransform = `translate(${left}, ${slot.top - y}px)`;
+    const labelTransform = placement.kind === "beside"
+      ? `translate(${Math.round(placement.labelLeft - x)}px, ${placement.labelTop - y}px)`
+      : this.outsideLabelTransform(x, y, surface);
     if (this.lastLabelTransform !== labelTransform) {
       this.lastLabelTransform = labelTransform;
       this.label.style.transform = labelTransform;
     }
+  }
+
+  private outsideLabelTransform(x: number, y: number, surface: ExtremeSurface): string {
+    const slot = extremeLabelSlot(this.side, y, surface);
+    const left = `min(max(${Math.ceil(slot.minLeft) - x}px, -50%), ${Math.floor(slot.maxRight) - x}px - 100%)`;
+    return `translate(${left}, ${slot.top - y}px)`;
   }
 }
 
