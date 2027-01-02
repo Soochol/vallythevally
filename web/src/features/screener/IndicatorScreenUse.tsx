@@ -31,7 +31,7 @@ function useConditionCount(indicatorId: string | null): number {
   return useSyncExternalStore(hub.subscribe, () => hub.lines().filter((line) => line.kind === "custom_indicator" && line.indicatorId === indicatorId).length);
 }
 
-export function useIndicatorScreenUse(indicatorId: string | null, broken = false): { readonly used: ReadonlySet<string>; readonly conditions: number; readonly notice: ReactNode } {
+export function useIndicatorScreenUse(indicatorId: string | null, broken = false): { readonly used: ReadonlySet<string>; readonly conditions: number; readonly saysWhyNot: boolean; readonly notice: ReactNode } {
   const client = useQueryClient();
   const screens = useScreens().data?.screens ?? NO_SCREENS;
   const entry = useCustomIndicators((state) => state.entries.find((held) => held.id === indicatorId));
@@ -70,5 +70,5 @@ export function useIndicatorScreenUse(indicatorId: string | null, broken = false
       })}
     </div>
   );
-  return { used, conditions, notice };
+  return { used, conditions, saysWhyNot: needs !== null, notice };
 }
