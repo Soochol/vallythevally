@@ -1,7 +1,9 @@
 import type { Page } from "@playwright/test";
 import type { LeadingSector } from "../src/api/generated/LeadingSector";
 import type { LeadingSectorMember } from "../src/api/generated/LeadingSectorMember";
+import type { IntradaySectorsDay } from "../src/api/generated/IntradaySectorsDay";
 import type { LeadingSectors } from "../src/api/generated/LeadingSectors";
+import type { StockStoryArticle } from "../src/api/generated/StockStoryArticle";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { floatBarSettled } from "./fixtures/heatmap-view";
 import { expect, test, type Scenario } from "./harness";
@@ -43,7 +45,19 @@ function seed(scenario: Scenario, answer: LeadingSectors) {
   scenario.on("/api/heatmap/leading-sectors", () => ({ body: answer }));
 }
 
-const answerOf = (isToday: boolean): LeadingSectors => ({ isToday, isShownDay: isToday, latest: { date: TODAY, asOf: Date.parse(`${TODAY}T10:00:00+09:00`) / 1000, sectors: SECTORS } });
+const answerOf = (isToday: boolean): LeadingSectors => ({ today: TODAY, isToday, isShownDay: isToday, latest: { date: TODAY, asOf: Date.parse(`${TODAY}T10:00:00+09:00`) / 1000, sectors: SECTORS }, intraday: null });
+
+const ROBOT_ARTICLE: StockStoryArticle = { date: TODAY, seq: "7", pressCode: "24", categoryCode: "02" };
+const INTRADAY: IntradaySectorsDay = {
+  date: TODAY,
+  asOf: Date.parse(`${TODAY}T10:00:00+09:00`) / 1000,
+  sectors: [
+    { name: "원전", since: 1, reason: null, members: [member("009540", "HD한국조선해양", 5, 9, 20_000)] },
+    { name: "로봇", since: 1, reason: { summary: "로봇 투자 계획 발표", press: "가나일보", date: TODAY, article: { kind: "news", article: ROBOT_ARTICLE } }, members: [member("010140", "삼성중공업", 9, 12, 1_000), member("028260", "삼성물산", -1, 8, 500)] },
+    { name: "이차전지", since: 1, reason: { summary: "배터리 공급과잉이 풀릴 수 있습니다", press: "다라일보", date: "2026-11-06", article: { kind: "web", url: "https://news.example/2" } }, members: [member("086520", "에코프로", 7, 10, 10_000)] },
+  ],
+};
+const yesterday = (answer: LeadingSectors): LeadingSectors => ({ ...answer, isToday: false, isShownDay: false, latest: { ...answer.latest!, date: "2026-11-06" } });
 
 test("주도섹터 탭은 오늘 소식과 지난 소식을 나누고 별이 많은 섹터부터 보인다", async ({ page, scenario }) => {
   seed(scenario, answerOf(true));
@@ -118,8 +132,39 @@ test("지난 날짜의 분석은 날짜를 밝히고 오늘 소식이라고 부�
   await expect(main(page).getByText("오늘 나온 소식")).toHaveCount(0);
 });
 
+test("장중에는 오른 섹터를 평균 상승률 순서로 보이고 이유를 못 찾은 섹터는 확인 중이라고 알린다", async ({ page, scenario }) => {
+  seed(scenario, { ...yesterday(answerOf(false)), intraday: INTRADAY });
+  await page.goto("/heatmap?view=leading");
+  const found = main(page).getByRole("region", { name: "장중 주도섹터", exact: true });
+  await expect(found.getByRole("heading", { level: 2 })).toHaveText(["이차전지", "원전", "로봇"]);
+  await expect(found.getByRole("region", { name: "이차전지", exact: true })).toContainText("이어지는 소식(11월 6일) 배터리 공급과잉이 풀릴 수 있습니다");
+  await expect(found.getByRole("region", { name: "원전", exact: true })).toContainText("이유 확인 중");
+  const robots = found.getByRole("region", { name: "로봇", exact: true });
+  await expect(robots).toContainText("평균 +4.00%, 2종목 중 1종목 상승");
+  await expect(robots).toContainText("오늘 소식 로봇 투자 계획 발표");
+  await expect(main(page).getByText("지주")).toHaveCount(0);
+});
+
+test("장중 소식을 누르면 기사가 창 안에서 열린다", async ({ page, scenario }) => {
+  seed(scenario, { ...yesterday(answerOf(false)), intraday: INTRADAY });
+  scenario.on("/api/news/article", () => ({ body: { id: "7", pressName: "가나일보", title: "로봇", bodyHtml: "<p>로봇 공장을 짓습니다</p>" } }));
+  await page.goto("/heatmap?view=leading");
+  await main(page).getByRole("region", { name: "로봇", exact: true }).getByRole("button", { name: "로봇 투자 계획 발표" }).click();
+  const dialog = page.getByRole("dialog", { name: "로봇 투자 계획 발표" });
+  await expect(dialog).toContainText("가나일보 · 11월 9일");
+  await expect(dialog).toContainText("로봇 공장을 짓습니다");
+});
+
+test("저녁 분석이 나오면 별을 보이고, 분석에 없는 장중 섹터는 아래에 남긴다", async ({ page, scenario }) => {
+  const [, robots] = INTRADAY.sectors;
+  seed(scenario, { ...answerOf(true), intraday: { ...INTRADAY, sectors: [robots!] } });
+  await page.goto("/heatmap?view=leading");
+  await expect(stars(page, "반도체")).toBeVisible();
+  await expect(main(page).getByRole("region", { name: "장중에 오른 섹터", exact: true }).getByRole("heading", { level: 2 })).toHaveText(["로봇"]);
+});
+
 test("분석이 없으면 없다고 알리고, 받지 못하면 다시 시도할 수 있다", async ({ page, scenario }) => {
-  seed(scenario, { isToday: false, isShownDay: false, latest: null });
+  seed(scenario, { today: TODAY, isToday: false, isShownDay: false, latest: null, intraday: null });
   await page.goto("/heatmap?view=leading");
   await expect(main(page).getByText("주도섹터 분석이 아직 없습니다")).toBeVisible();
   scenario.on("/api/heatmap/leading-sectors", () => ({ status: 503, body: { error: { code: "internal", message: "주도섹터를 읽지 못했습니다", reason: null, retryAt: null, manualActionRequired: false } } }));

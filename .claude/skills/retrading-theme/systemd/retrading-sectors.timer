@@ -1,0 +1,10 @@
+[Unit]
+Description=평일 08:01~19:51 10분마다, 마지막은 20:01에 주도섹터 찾기
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 08..19:01/10:00 Asia/Seoul
+OnCalendar=Mon..Fri *-*-* 20:01:00 Asia/Seoul
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

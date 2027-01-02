@@ -26,8 +26,10 @@ const theme = (id: string, rate: number, names: readonly string[]): HomeThemeRow
 });
 
 const leadingOf = (isShownDay: boolean): LeadingSectors => ({
+  today: "2026-12-30",
   isToday: false,
   isShownDay,
+  intraday: null,
   latest: {
     date: "2026-12-30",
     asOf: AT_10,

@@ -102,7 +102,13 @@ LS save <판단 파일> --dry-run
 LS save <판단 파일>
 ```
 
-`clusters`는 장중 고가가 전날 종가보다 8% 이상 오른 종목이 3개 이상인 테마를 표로 보인다. 그날 일봉이 들어온 뒤에 된다.
+`clusters`는 다음 셋을 모두 채운 테마를 표로 보인다. 그날 일봉이 들어온 뒤에 된다.
+
+- 장중 고가가 전날 종가보다 8% 이상 오른 종목이 3개 이상
+- 마감에 3% 이상 오른 종목이 절반 이상
+- 종목들의 평균 등락률이 4% 이상
+
+장중에 이미 주도섹터였던 테마는 힘이 빠졌어도 표에 나오고, 장중에 찾은 이유가 함께 보인다. 그 이유도 기사 원문으로 확인한 뒤 쓴다.
 
 표의 테마마다 웹에서 호재를 찾아 기사 원문을 읽는다. 오늘 소식을 먼저 찾고, 없으면 3주 안의 소식을 쓴다. 다음은 뺀다.
 
@@ -137,9 +143,24 @@ LS save <판단 파일>
 | `money` | 돈 | 그 섹터 기업의 매출이 될 금액이나 물량이 숫자로 나온다 |
 | `newMarket` | 새 시장 | 없던 기술, 제품, 제도가 처음 쓰이거나 팔리기 시작한다. 회사가 "세계 최초"라고 주장하는 것만으로는 주지 않는다 |
 
-별이 1개 이하인 섹터는 `save`가 뺀다. 같은 날 다시 저장하면 그날 것을 바꾼다. 맞는 섹터가 없으면 `[]`를 저장한다. 저장한 뒤 섹터와 별 수를 짧게 알린다.
+별이 1개 이하인 섹터는 `save`가 뺀다. 장중에 주도섹터였던 테마는 분석에서 빠져도 화면의 "장중에 오른 섹터"에 그대로 남는다. 같은 날 다시 저장하면 그날 것을 바꾼다. 맞는 섹터가 없으면 `[]`를 저장한다. 저장한 뒤 섹터와 별 수를 짧게 알린다.
 
-"제안만"인 실행에서는 `save --dry-run`까지만 한다. `--shared-dir`은 프리뷰 서버의 자료 폴더에 쓸 때만 준다.
+"제안만"인 실행에서는 `save --dry-run`까지만 한다. `--shared-dir`은 프리뷰 서버의 자료 폴더를 읽고 쓸 때만 주고, `clusters`와 `save`에 똑같이 준다.
+
+### 장중에 저절로 찾기
+
+서버 PC의 systemd 타이머(`systemd/retrading-sectors.timer`)가 평일 08:01부터 19:51까지 10분마다, 마지막으로 20:01에 돈다. 정각에는 08:00의 첫 시세가 아직 없어 1분 늦춘다. `collector leading-sectors now`가 KRX와 NXT를 합친 주가로 주도섹터를 찾고, 이유가 없는 섹터만 `scripts/sector_reasons.py`가 Haiku에 물은 뒤 같은 명령을 다시 돌려 이유를 붙인다. 별과 호재 문장은 만들지 않는다.
+
+- 모델은 `~/.config/vally/claude-token.env`의 `CLAUDE_CODE_OAUTH_TOKEN`으로 부르고, 묻는 글은 [`sector-reason.md`](sector-reason.md)다. 쓰는 코드는 돌 때마다 서버 PC에 배포된 커밋에서 꺼낸다.
+- 뉴스는 프리뷰 서버를 거쳐 받는다. 프리뷰 서버가 꺼져 있으면 섹터는 찾지만 이유가 "이유 확인 중"으로 남을 수 있다.
+- 기록은 `journalctl --user -u retrading-sectors`에 남는다.
+
+설치하거나 유닛을 바꾼 뒤에는 서버 PC의 `~/apps/vallythevally`에서 다음을 실행한다. 멈추려면 `systemctl --user disable --now retrading-sectors.timer`다.
+
+```sh
+cp .claude/skills/retrading-theme/systemd/retrading-sectors.* ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now retrading-sectors.timer
+```
 
 ## 5. 중복 종목 정리
 

@@ -1,4 +1,8 @@
+import type { IntradaySector } from "../../api/generated/IntradaySector";
+import type { IntradaySectorArticle } from "../../api/generated/IntradaySectorArticle";
+import type { IntradaySectorsDay } from "../../api/generated/IntradaySectorsDay";
 import type { LeadingSector } from "../../api/generated/LeadingSector";
+import type { LeadingSectors } from "../../api/generated/LeadingSectors";
 import type { LeadingSectorMember } from "../../api/generated/LeadingSectorMember";
 import type { LeadingSectorsDay } from "../../api/generated/LeadingSectorsDay";
 import type { LeadingSectorStars } from "../../api/generated/LeadingSectorStars";
@@ -18,7 +22,7 @@ export const STAR_QUESTIONS: readonly (readonly [key: keyof LeadingSectorStars, 
 
 export const starCount = (stars: LeadingSectorStars): number => STAR_QUESTIONS.filter(([key]) => stars[key].met).length;
 
-export const sectorTraded = (sector: LeadingSector): number => sector.members.reduce((sum, member) => sum + member.tradedMillionWon, 0);
+export const sectorTraded = (sector: { readonly members: readonly LeadingSectorMember[] }): number => sector.members.reduce((sum, member) => sum + member.tradedMillionWon, 0);
 
 export function shownMembers(members: readonly LeadingSectorMember[]): LeadingSectorMember[] {
   return [...members]
@@ -41,17 +45,74 @@ export function sectorsByNews(day: LeadingSectorsDay): { readonly sameDay: Leadi
   };
 }
 
-export interface NewsGroup {
-  readonly label: string;
-  readonly sectors: readonly LeadingSector[];
+export interface SectorNews {
+  readonly label: string | null;
+  readonly summary: string;
+  readonly press: string;
+  readonly date: string;
+  readonly article: IntradaySectorArticle;
 }
 
-export function newsGroups(day: LeadingSectorsDay, isToday: boolean): NewsGroup[] {
+export interface ShownSector {
+  readonly name: string;
+  readonly members: readonly LeadingSectorMember[];
+  readonly stars: LeadingSectorStars | null;
+  readonly news: SectorNews | null;
+}
+
+export interface NewsGroup {
+  readonly label: string;
+  readonly sectors: readonly ShownSector[];
+}
+
+export interface ShownDay {
+  readonly date: string;
+  readonly isToday: boolean;
+  readonly asOf: number;
+  readonly groups: readonly NewsGroup[];
+}
+
+const settledSector = ({ name, members, stars, summary, article: { press, date, url } }: LeadingSector): ShownSector => ({
+  name,
+  members,
+  stars,
+  news: { label: null, summary, press, date, article: { kind: "web", url } },
+});
+
+export const averageRate = (members: readonly LeadingSectorMember[]): number => (members.length === 0 ? 0 : members.reduce((sum, member) => sum + member.changeRate, 0) / members.length);
+
+export const risingCount = (members: readonly LeadingSectorMember[]): number => members.filter((member) => member.changeRate > 0).length;
+
+function intradayLabel(newsDate: string, day: string, isToday: boolean): string {
+  if (newsDate !== day) return `이어지는 소식(${koreanMonthDay(newsDate)})`;
+  return isToday ? "오늘 소식" : "당일 소식";
+}
+
+function intradaySectors(day: IntradaySectorsDay, isToday: boolean): ShownSector[] {
+  const shown = ({ name, members, reason }: IntradaySector): ShownSector => ({
+    name,
+    members,
+    stars: null,
+    news: reason && { ...reason, label: intradayLabel(reason.date, day.date, isToday) },
+  });
+  return day.sectors.map(shown).sort((a, b) => averageRate(b.members) - averageRate(a.members));
+}
+
+function newsGroups(day: LeadingSectorsDay, isToday: boolean): NewsGroup[] {
   const { sameDay, earlier } = sectorsByNews(day);
   return [
-    { label: isToday ? "오늘 나온 소식" : "당일 나온 소식", sectors: sameDay },
-    { label: "3주 안에 나온 소식", sectors: earlier },
+    { label: isToday ? "오늘 나온 소식" : "당일 나온 소식", sectors: sameDay.map(settledSector) },
+    { label: "3주 안에 나온 소식", sectors: earlier.map(settledSector) },
   ].filter((group) => group.sectors.length > 0);
+}
+
+export function shownDay({ today, latest, isToday, intraday }: LeadingSectors): ShownDay | null {
+  const settled = latest && { date: latest.date, isToday, asOf: latest.asOf, groups: newsGroups(latest, isToday) };
+  if (!intraday || (latest !== null && latest.date > intraday.date)) return settled;
+  const happeningToday = intraday.date === today;
+  const sectors = intradaySectors(intraday, happeningToday);
+  if (settled?.date === intraday.date) return { ...settled, groups: [...settled.groups, { label: "장중에 오른 섹터", sectors }] };
+  return { date: intraday.date, isToday: happeningToday, asOf: intraday.asOf, groups: [{ label: "장중 주도섹터", sectors }] };
 }
 
 function cardsPerRow(count: number, width: number, narrowest: number, gap: number): number {

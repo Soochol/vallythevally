@@ -428,7 +428,7 @@ fn leading_sector_day(date: &str) -> Value {
 #[tokio::test]
 async fn leading_sectors_show_current_quotes_only_on_the_day_they_were_written_for() {
     let h = Harness::start();
-    assert_eq!(h.get("/api/heatmap/leading-sectors").await, (200, json!({"isToday": false, "isShownDay": false, "latest": null})));
+    assert_eq!(h.get("/api/heatmap/leading-sectors").await, (200, json!({"today": KstDate::parse_yyyymmdd(DAY).unwrap().to_string(), "isToday": false, "isShownDay": false, "latest": null, "intraday": null})));
     let folder = h.shared().join("leading-sectors");
     std::fs::create_dir_all(&folder).unwrap();
     write_symbols(h.shared());
@@ -453,6 +453,36 @@ async fn leading_sectors_show_current_quotes_only_on_the_day_they_were_written_f
 
     std::fs::write(folder.join(format!("{DAY}.json")), "{").unwrap();
     assert_eq!(h.get("/api/heatmap/leading-sectors").await.0, 503);
+}
+
+#[tokio::test]
+async fn sectors_found_during_the_day_are_shown_until_the_evening_analysis_names_them() {
+    let h = Harness::start();
+    write_symbols(h.shared());
+    write_snapshot(h.shared(), vec![snapshot_row("005930", 71_000, 70_000)]);
+    h.refresh().await;
+    let date = KstDate::parse_yyyymmdd(DAY).unwrap().to_string();
+    let article = json!({"kind": "news", "article": {"date": date, "seq": "1", "pressCode": "01", "categoryCode": "02"}});
+    let reason = json!({"summary": "공급 계약", "press": "가나일보", "date": date, "article": article});
+    let sector = |name: &str, reason: &Value| json!({"name": name, "since": 1_794_000_000, "reason": reason, "members": leading_sector_day(&date)["sectors"][0]["members"]});
+    let day = json!({"date": date, "asOf": 1_794_000_000, "sectors": [sector("반도체", &reason), sector("로봇", &reason), sector("원전", &Value::Null)]});
+    let (evening, intraday) = (h.shared().join("leading-sectors"), h.shared().join("leading-sectors-intraday"));
+    std::fs::create_dir_all(&evening).unwrap();
+    std::fs::create_dir_all(&intraday).unwrap();
+    std::fs::write(intraday.join(format!("{DAY}.json")), day.to_string()).unwrap();
+    let names = |body: &Value| body["intraday"]["sectors"].as_array().unwrap().iter().map(|sector| sector["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+
+    let (status, body) = h.get("/api/heatmap/leading-sectors").await;
+    assert_eq!((status, &body["latest"], names(&body)), (200, &Value::Null, vec!["반도체".to_owned(), "로봇".to_owned(), "원전".to_owned()]), "{body}");
+    assert_eq!(body["intraday"]["sectors"][0]["members"][0]["price"], 71_000.0, "{body}");
+
+    std::fs::write(evening.join(format!("{DAY}.json")), leading_sector_day(&date).to_string()).unwrap();
+    let (_, body) = h.get("/api/heatmap/leading-sectors").await;
+    assert_eq!(names(&body), ["로봇"], "저녁 분석에 든 섹터와 이유를 못 찾은 섹터는 뺀다: {body}");
+
+    std::fs::write(intraday.join(format!("{DAY}.json")), "{").unwrap();
+    let (status, body) = h.get("/api/heatmap/leading-sectors").await;
+    assert_eq!((status, &body["intraday"]), (200, &Value::Null), "장중 자료가 깨져도 저녁 분석은 보인다: {body}");
 }
 
 fn stock_story(code: &str) -> Value {

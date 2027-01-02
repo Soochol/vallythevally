@@ -24,12 +24,17 @@ HELD = {"date": DATE, "asOf": 1, "clusters": [{"name": "원전", "members": []},
 
 
 class ClusterTest(unittest.TestCase):
-    def test_three_stocks_whose_high_rose_eight_percent_make_a_cluster(self):
-        found = {code: bars(1000, 1080, 1010) for code in "ABC"} | {"D": bars(1000, 1079, 1079), "E": bars(1000, 1300, 1300)}
-        themes = [{"name": "원전", "symbols": ["A", "B", "C", "D"]}, {"name": "로봇", "symbols": ["A", "B", "D"]}]
-        clusters = leading.clusters_of(day_with(), themes, found, DATE)
+    def test_a_theme_leads_when_three_surged_half_are_firm_and_the_average_is_high(self):
+        found = {code: bars(1000, 1080, 1050) for code in "ABC"} | {"D": bars(1000, 1079, 1079), "E": bars(1000, 1080, 1010)}
+        themes = [{"name": "원전", "symbols": ["A", "B", "C", "D"]}, {"name": "로봇", "symbols": ["A", "B", "D"]}, {"name": "방산", "symbols": ["A", "B", "E"]}]
+        clusters = leading.clusters_of(day_with(), themes, found, DATE, {})
         self.assertEqual([cluster["name"] for cluster in clusters], ["원전"])
         self.assertEqual([member["symbol"] for member in clusters[0]["members"]], ["D", "A", "B", "C"])
+
+    def test_a_theme_that_led_during_the_day_stays_after_it_fades(self):
+        found = {code: bars(1000, 1080, 990) for code in "ABC"}
+        clusters = leading.clusters_of(day_with(), [{"name": "원전", "symbols": ["A", "B", "C"]}], found, DATE, {"원전": "새 원전 승인"})
+        self.assertEqual([(cluster["name"], cluster["daytime"]) for cluster in clusters], [("원전", "새 원전 승인")])
 
     def test_the_ranking_price_sets_the_base_and_the_amount(self):
         gainer = {"code": "A", "price": 1200, "changeRate": 20.0, "figures": {"priceChange": 200}}
@@ -40,7 +45,7 @@ class ClusterTest(unittest.TestCase):
     def test_a_stock_without_a_bar_today_is_left_out_and_a_day_without_bars_stops(self):
         self.assertIsNone(leading.member_of("A", "가", bars(1000, 1100, 1100, day=20261224), {}, {}, DATE))
         with self.assertRaises(leading.Refused):
-            leading.clusters_of(day_with(), [{"name": "원전", "symbols": ["A"]}], {"A": bars(1000, 1100, 1100, day=20261224)}, DATE)
+            leading.clusters_of(day_with(), [{"name": "원전", "symbols": ["A"]}], {"A": bars(1000, 1100, 1100, day=20261224)}, DATE, {})
 
 
 class SaveTest(unittest.TestCase):

@@ -38,6 +38,7 @@ import { HeatmapToolbar } from "./HeatmapToolbar";
 import { HeatmapZoom } from "./HeatmapZoom";
 import { LeadingSectors } from "./LeadingSectors";
 import { LeadingSectorsOverview } from "./LeadingSectorsBoard";
+import { shownDay } from "./leadingSectors";
 import { PhoneHeatmapView } from "./PhoneHeatmapView";
 import { filterThemeRows, normalizeSearchQuery } from "./search";
 import {
@@ -258,7 +259,8 @@ export function HeatmapPage() {
   const leadingShown = settings.view === "leading" && settings.zoom === null;
   const stageShown = desktop && settings.view === "board" && settings.map === "all" && settings.zoom === null;
   const leading = useQuery({ ...leadingSectorsQuery(venue, publicMode), enabled: leadingShown || stageShown });
-  const leadingStaged = leadingShown && (leading.data?.latest?.sectors.length ?? 0) > 0;
+  const leadingDay = useMemo(() => (leading.data ? shownDay(leading.data) : null), [leading.data]);
+  const leadingStaged = leadingShown && (leadingDay?.groups.length ?? 0) > 0;
   const sectors = useMemo(() => new Map((leading.data?.isShownDay ? leading.data.latest?.sectors ?? [] : []).map((sector) => [sector.name, sector])), [leading.data]);
   const themeIds = useMemo(() => new Map(sections.map((section) => [section.title, section.key])), [sections]);
   const codes = useMemo(() => [...new Set(sections.flatMap((section) => section.symbols))], [sections]);
@@ -402,9 +404,9 @@ export function HeatmapPage() {
   }, [markCatalogSeen]);
 
   const leadingBody = leadingShown ? (
-    <LeadingSectors board={desktop} answer={leading.data} failed={leading.isError} themeIds={themeIds} onRetry={() => void leading.refetch()} onZoom={openZoom} />
+    <LeadingSectors board={desktop} answer={leading.data} day={leadingDay} failed={leading.isError} themeIds={themeIds} onRetry={() => void leading.refetch()} onZoom={openZoom} />
   ) : undefined;
-  const leadingTime = leading.data?.isToday ? leading.data.latest?.asOf ?? null : null;
+  const leadingTime = leadingDay?.isToday ? leadingDay.asOf : null;
 
   const body = leadingBody ?? (!settled ? (
     failed ? (
@@ -532,7 +534,7 @@ export function HeatmapPage() {
   }
 
   const overview = leadingShown
-    ? leading.data && <LeadingSectorsOverview answer={leading.data} />
+    ? leadingDay && <LeadingSectorsOverview day={leadingDay} />
     : settled && !noThemes && <HeatmapOverview themes={displayBoard.themes} stale={failed} showsHeadline={zoomedSection === null} showsPointedTile={!stageShown} />;
 
   return (
