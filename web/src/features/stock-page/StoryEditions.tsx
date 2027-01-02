@@ -21,7 +21,7 @@ export function StoryEditions({ editions, shown, onShow }: Props) {
   return (
     <nav className="stock-editions" aria-label="이야기 날짜">
       <button type="button" className="icon-btn" aria-label="이전 이야기" disabled={older === undefined} onClick={() => older !== undefined && onShow(older.date)}><ChevronLeftIcon size={16} /></button>
-      <button ref={opener} type="button" className="btn-ghost" aria-haspopup="menu" aria-expanded={listing} onClick={() => setListing(!listing)}>{datedName(shown)}</button>
+      <button ref={opener} type="button" className="btn-ghost" aria-haspopup="menu" aria-expanded={listing} onClick={() => setListing(!listing)}>{datedName(shown)} 기준</button>
       <button type="button" className="icon-btn" aria-label="다음 이야기" disabled={newer === undefined} onClick={() => newer !== undefined && onShow(newer.date)}><ChevronRightIcon size={16} /></button>
       {listing && (
         <Menu

@@ -7,7 +7,7 @@ import { EmptyState, Skeleton } from "../overlay/State";
 import { Segmented } from "../ui/Segmented";
 import { FigureBars, FigureStage } from "./FigurePlot";
 import { FigureTable, InventoryTable, PeerTimesTable, ValuationTable } from "./FigureTables";
-import { type CompanyBook, FIGURE_NOTES, type FigureKey, figuresHeadline, formatFigure, formatTimes, newestQuarter, PAIRS, periodName, type PerShareStep, QUESTIONS, ROW_NAMES, type RowKey, type Span, spansOf, type ValuationKey, type ValuationDay, valuationDays, valuationSummary, yearBefore } from "./figuresModel";
+import { type CompanyBook, type FigureKey, figureNote, figuresHeadline, formatFigure, formatTimes, newestQuarter, PAIRS, periodName, type PerShareStep, QUESTIONS, ROW_NAMES, type RowKey, type Span, spansOf, sumsRecentYear, type ValuationKey, type ValuationDay, valuationDays, valuationSummary, yearBefore } from "./figuresModel";
 import { InventoryBars } from "./InventoryBars";
 import { inventoryNote, inventoryQuarters, segmentChoices, shownParts, WHOLE_COMPANY } from "./inventoryModel";
 import { rangeName } from "./marketModel";
@@ -37,7 +37,7 @@ function figureRow(book: CompanyBook, figure: FigureKey, newest: string | null):
   const before = yearBefore(series);
   const period = periodName(last);
   const past = before === null ? null : `1년 전 ${formatFigure(figure, before.value)}`;
-  return { value: formatFigure(figure, last.value), before: [period === newest ? null : period, past].filter((text) => text !== null).join(", ") };
+  return { value: formatFigure(figure, last.value), before: [sumsRecentYear(figure, span!) ? "네 분기 합" : null, period === newest ? null : period, past].filter((text) => text !== null).join(", ") };
 }
 
 function valuationRow(days: readonly ValuationDay[], key: ValuationKey): RowText | null {
@@ -50,6 +50,8 @@ function valuationRow(days: readonly ValuationDay[], key: ValuationKey): RowText
 
 interface Props {
   readonly code: SymbolCode;
+  readonly chosen: RowKey;
+  readonly onChoose: (row: RowKey) => void;
   readonly book: CompanyBook;
   readonly inventories: readonly CompanyInventory[];
   readonly isPending: boolean;
@@ -58,8 +60,7 @@ interface Props {
   readonly peers: ThemePeers | null;
 }
 
-export function FiguresSection({ code, book, inventories, isPending, steps, days, peers }: Props) {
-  const [chosen, setChosen] = useState<RowKey>("operatingIncome");
+export function FiguresSection({ code, chosen, onChoose, book, inventories, isPending, steps, days, peers }: Props) {
   const [span, setSpan] = useState<Span>("quarters");
   const [view, setView] = useState<View>("price");
   const [range, setRange] = useState<ValuationRange>("5y");
@@ -91,7 +92,7 @@ export function FiguresSection({ code, book, inventories, isPending, steps, days
   }
 
   const pick = (key: RowKey) => {
-    setChosen(key);
+    onChoose(key);
     const top = figureTop.current;
     if (top !== null && top.getBoundingClientRect().top < parseFloat(getComputedStyle(top).scrollMarginTop)) top.scrollIntoView({ block: "start" });
   };
@@ -106,7 +107,7 @@ export function FiguresSection({ code, book, inventories, isPending, steps, days
   const inRange = isValuation(shown) ? daysInRange(valued[shown], range) : [];
   const firstBase = inRange.findIndex(({ base }) => base !== null);
   const valuedDays = inRange.slice(Math.max(0, firstBase));
-  const note = shown === "inventory" ? inventoryNote(quarters) : !isValuation(shown) ? FIGURE_NOTES[shown]
+  const note = shown === "inventory" ? inventoryNote(quarters) : !isValuation(shown) ? figureNote(book, shown, shownSpan)
     : showsTheme ? "테마에서 거래대금이 큰 종목끼리 견줍니다. 적자인 종목은 뺐습니다"
     : valuationSummary(valuedDays, shown, periodText(valuedDays, range));
   const peerTimes = !isValuation(shown) ? [] : (facts.data ?? []).flatMap((peer) => {

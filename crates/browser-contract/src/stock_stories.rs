@@ -162,14 +162,49 @@ pub enum StockFactWeight {
 #[ts(export)]
 pub struct StockFact {
     pub receipt_no: String,
+    pub date: KstDate,
     pub line: String,
     pub weight: StockFactWeight,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum StockBusinessBasis {
+    Segment,
+    Product,
+    Region,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct StockBusinessPart {
+    pub name: String,
+    pub about: String,
+    pub share: f64,
+    pub amount: Option<f64>,
+    pub before: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct StockBusiness {
+    pub line: String,
+    pub receipt_no: String,
+    pub year: i32,
+    pub quarter: u8,
+    pub basis: Option<StockBusinessBasis>,
+    pub parts: Vec<StockBusinessPart>,
+    pub overlaps: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct StockStoryAnswer {
+    pub business: Option<StockBusiness>,
     pub story: Option<StockStory>,
     pub editions: Vec<StockStoryEdition>,
     pub facts: Vec<StockFact>,

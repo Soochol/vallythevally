@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsConnectionUse, OpsHubHealth, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsUpstream};
+use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsConnectionUse, OpsHubHealth, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsStoryUse, OpsUpstream};
 use broker_io::market_source::health::HealthPhase;
 use shared_data::DataKind;
 use shared_reads::Reads;
@@ -12,6 +12,8 @@ use crate::app::AppState;
 use crate::read_limit::ReadClass;
 
 pub const OPS_STATUS_CACHE_MS: i64 = 5_000;
+const STORY_USE_DAYS: i64 = 30;
+const MICROS_PER_DOLLAR: f64 = 1_000_000.0;
 const READ_CLASSES: [(ReadClass, OpsReadClass); 5] = [
     (ReadClass::Operator, OpsReadClass::Source),
     (ReadClass::Shared, OpsReadClass::Shared),
@@ -58,13 +60,14 @@ impl StatusBoard {
 
     async fn gather(&self, state: &AppState, now_ms: i64) -> OpsStatus {
         let reads = state.shared_reads();
-        let (hub, assist, screener_copy, accounts, account_limit, query_lanes) = tokio::join!(
+        let (hub, assist, screener_copy, accounts, account_limit, query_lanes, story_use) = tokio::join!(
             hub_health(state),
             assist(state, now_ms),
             screener_copy(reads),
             account_count(state),
             account_limit(state),
-            self.collector.query_lanes(state)
+            self.collector.query_lanes(state),
+            story_use(reads)
         );
         OpsStatus {
             accounts: OpsAccounts { count: accounts.into(), limit: account_limit },
@@ -77,6 +80,7 @@ impl StatusBoard {
             screener_copy: OpsCell::Known(screener_copy),
             upstream: reads.and_then(upstream).into(),
             assist,
+            story_use: story_use.into(),
             hub: hub.map(|health| health.stats).into(),
             connections: hub.and_then(connections).into(),
             visitors: hub.and_then(visitors).into(),
@@ -157,6 +161,18 @@ async fn screener_copy(reads: Option<&Reads>) -> OpsScreenerCopy {
     let enabled = screener.is_configured();
     let generation = if enabled { screener.store_generation().await.ok() } else { None };
     OpsScreenerCopy { enabled, generation, modified_at }
+}
+
+async fn story_use(reads: Option<&Reads>) -> Option<Vec<OpsStoryUse>> {
+    let reads = reads?;
+    let first = reads.clock_now().plus_secs(-STORY_USE_DAYS * 86_400).kst_date();
+    let calls = server::stock_stories::story_calls_since(reads.shared_dir(), first).await.inspect_err(|error| tracing::warn!(%error, "종목 이야기 사용량을 읽지 못했습니다")).ok()?;
+    Some(
+        calls
+            .into_iter()
+            .map(|day| OpsStoryUse { date: day.date, task: day.task, model: day.model, calls: day.calls, input_tokens: day.input_tokens, output_tokens: day.output_tokens, cost_micros: (day.usd * MICROS_PER_DOLLAR).round() as i64 })
+            .collect(),
+    )
 }
 
 async fn account_count(state: &AppState) -> Option<u32> {

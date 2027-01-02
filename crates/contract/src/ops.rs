@@ -41,6 +41,7 @@ pub struct OpsStatus {
     pub screener_copy: OpsCell<OpsScreenerCopy>,
     pub upstream: OpsCell<OpsUpstream>,
     pub assist: OpsAssist,
+    pub story_use: OpsCell<Vec<OpsStoryUse>>,
     pub hub: OpsCell<OpsHubStatus>,
     pub connections: OpsCell<OpsConnectionUse>,
     pub visitors: OpsCell<OpsConnectionUse>,
@@ -181,6 +182,23 @@ pub struct OpsAssistUsage {
     pub cost_micros: i64,
     #[ts(type = "number")]
     pub held_micros: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OpsStoryUse {
+    pub date: String,
+    pub task: String,
+    pub model: String,
+    #[ts(type = "number")]
+    pub calls: i64,
+    #[ts(type = "number")]
+    pub input_tokens: i64,
+    #[ts(type = "number")]
+    pub output_tokens: i64,
+    #[ts(type = "number")]
+    pub cost_micros: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

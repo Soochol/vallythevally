@@ -282,6 +282,10 @@ impl Reads {
         &self.shared
     }
 
+    pub fn shared_dir(&self) -> &std::path::Path {
+        &self.shared_dir
+    }
+
     pub fn screener_copy(&self) -> Option<(&Screener, &std::path::Path)> {
         self.screener.as_deref().zip(self.screener_db.as_deref())
     }

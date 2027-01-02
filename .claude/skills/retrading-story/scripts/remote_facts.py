@@ -35,6 +35,21 @@ SCHEMA = (
 )
 
 
+BUSINESSES = """CREATE TABLE IF NOT EXISTS businesses (
+    code TEXT PRIMARY KEY,
+    receipt_no TEXT NOT NULL,
+    year INTEGER NOT NULL,
+    quarter INTEGER NOT NULL,
+    line TEXT,
+    basis TEXT CHECK (basis IN ('segment', 'product', 'region')),
+    parts TEXT NOT NULL,
+    overlaps INTEGER NOT NULL,
+    problem TEXT,
+    call_id INTEGER NOT NULL
+)"""
+BUSINESS_COLUMNS = ("code", "receiptNo", "year", "quarter", "line", "basis", "parts", "overlaps", "problem")
+
+
 def database_path(shared_dir):
     return pathlib.Path(shared_dir) / FOLDER / DATABASE
 
@@ -66,6 +81,36 @@ def pending(financials, shared_dir, most):
         database.close()
 
 
+def has_table(database, name):
+    return database.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
+
+
+def opened(path):
+    return sqlite3.connect(f"file:{pathlib.Path(path)}?mode=ro", uri=True, timeout=LOCK_WAIT_SECONDS)
+
+
+def rows_of(path, table, query):
+    if not path.exists():
+        return []
+    database = opened(path)
+    try:
+        return database.execute(query).fetchall() if has_table(database, table) else []
+    finally:
+        database.close()
+
+
+def pending_businesses(financials, shared_dir, most):
+    read = set(rows_of(database_path(shared_dir), "businesses", "SELECT code, receipt_no FROM businesses"))
+    storied = {code for (code,) in rows_of(pathlib.Path(shared_dir) / FOLDER / "stories.db", "stories", "SELECT DISTINCT code FROM stories")}
+    reports = rows_of(pathlib.Path(financials), "business_reports", "SELECT corp_code, receipt_no, business_year, quarter, revenue, revenue_before, body FROM business_reports WHERE body IS NOT NULL")
+    securities = [(code, json.loads(body)["company"]) for code, body in rows_of(pathlib.Path(financials), "securities", "SELECT stock_code, body FROM securities ORDER BY stock_code DESC")]
+    companies = {company["corp_code"]: (code, company["name"]) for code, company in securities if company}
+    names = ("receiptNo", "year", "quarter", "revenue", "revenueBefore", "body")
+    found = [{"code": companies[corp][0], "name": companies[corp][1], **dict(zip(names, row))} for corp, *row in reports if corp in companies]
+    waiting = [report for report in found if (report["code"], report["receiptNo"]) not in read]
+    return sorted(waiting, key=lambda report: (report["code"] not in storied, report["code"]))[:most]
+
+
 def put(shared_dir, batches):
     path = database_path(shared_dir)
     path.parent.mkdir(exist_ok=True)
@@ -82,6 +127,7 @@ def put(shared_dir, batches):
         version = database.execute("PRAGMA user_version").fetchone()[0]
         if version != SCHEMA_VERSION:
             raise SystemExit(f"{DATABASE}의 스키마 버전이 {version}입니다. {SCHEMA_VERSION}이어야 합니다")
+        database.execute(BUSINESSES)
         for batch in batches:
             spent = batch["call"]
             call = database.execute(
@@ -93,6 +139,9 @@ def put(shared_dir, batches):
                 [(*(fact[name] for name in ("receiptNo", "code", "date", "line", "evidence", "weight", "problem")), call) for fact in batch.get("facts", [])],
             )
             database.executemany("INSERT OR REPLACE INTO seen (receipt_no, code, call_id) VALUES (?, ?, ?)", [(receipt, batch["code"], call) for receipt in batch.get("seen", [])])
+            if "business" in batch:
+                told = {**batch["business"], "parts": json.dumps(batch["business"]["parts"], ensure_ascii=False)}
+                database.execute("INSERT OR REPLACE INTO businesses VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (*(told[name] for name in BUSINESS_COLUMNS), call))
         database.execute("COMMIT")
     finally:
         database.close()
@@ -104,7 +153,8 @@ def put(shared_dir, batches):
 if __name__ == "__main__":
     request = json.loads(sys.argv[1])
     home = pathlib.Path.home()
-    if request["do"] == "pending":
-        print(json.dumps(pending(home / request["financials"], home / request["shared"], request["most"]), ensure_ascii=False))
+    waiting = {"pending": pending, "pending-businesses": pending_businesses}.get(request["do"])
+    if waiting:
+        print(json.dumps(waiting(home / request["financials"], home / request["shared"], request["most"]), ensure_ascii=False))
     else:
         print(json.dumps(put(home / request["shared"], json.load(sys.stdin))))

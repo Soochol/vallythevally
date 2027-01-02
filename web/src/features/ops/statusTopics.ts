@@ -1,10 +1,12 @@
 import type { OpsServiceSettings } from "../../api/generated/contract/OpsServiceSettings";
 import type { OpsStatus } from "../../api/generated/contract/OpsStatus";
+import type { OpsStoryUse } from "../../api/generated/contract/OpsStoryUse";
 import type { SignupGate } from "../../api/generated/contract/SignupGate";
 import type { VisitorAccess } from "../../api/generated/contract/VisitorAccess";
 import { freshnessRows } from "./freshness";
 import { type LimitId, limitUseText, limitValueText, limitView } from "./limits";
 import { formatCell, formatCount, sourcePhaseMeta, UNKNOWN_LABEL } from "./statusModel";
+import { storyRowsToday, storySpending, storyUsd } from "./storyUse";
 import { attentionText, type Topic } from "./topics";
 
 export const ACCESS_OPTIONS = [
@@ -18,7 +20,7 @@ export const GATE_OPTIONS = [
   { value: "paused", label: "멈춤" },
 ] as const satisfies readonly { readonly value: SignupGate; readonly label: string }[];
 
-export type StatusTopicId = "fresh" | "conn" | "acc" | "hub" | "read" | "ai" | "mail";
+export type StatusTopicId = "fresh" | "conn" | "acc" | "hub" | "read" | "ai" | "story" | "mail";
 
 type StatusTopic = Topic<StatusTopicId>;
 
@@ -124,6 +126,18 @@ function assistTopic(status: OpsStatus | null, settings: OpsServiceSettings | nu
   };
 }
 
+function storyTopic(status: OpsStatus | null): StatusTopic {
+  const spent = (pick: (rows: readonly OpsStoryUse[]) => readonly OpsStoryUse[]) => (status === null ? UNKNOWN_LABEL : formatCell(status.storyUse, (rows) => storyUsd(storySpending(pick(rows)).costMicros)));
+  return {
+    id: "story",
+    title: "종목 이야기",
+    state: `오늘 ${spent((rows) => storyRowsToday(rows, status?.generatedAt ?? 0))}`,
+    attention: null,
+    detail: `최근 30일 ${spent((rows) => rows)}`,
+    aside: "",
+  };
+}
+
 function mailTopic(settings: OpsServiceSettings | null): StatusTopic {
   return {
     id: "mail",
@@ -143,6 +157,7 @@ export function statusTopics(status: OpsStatus | null, settings: OpsServiceSetti
     hubTopic(status),
     readTopic(status),
     assistTopic(status, settings),
+    storyTopic(status),
     mailTopic(settings),
   ];
 }

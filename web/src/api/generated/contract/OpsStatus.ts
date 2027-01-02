@@ -7,6 +7,7 @@ import type { OpsConnectionUse } from "./OpsConnectionUse";
 import type { OpsHubStatus } from "./OpsHubStatus";
 import type { OpsReads } from "./OpsReads";
 import type { OpsScreenerCopy } from "./OpsScreenerCopy";
+import type { OpsStoryUse } from "./OpsStoryUse";
 import type { OpsUpstream } from "./OpsUpstream";
 
-export type OpsStatus = { accounts: OpsAccounts, reads: OpsReads, sharedData: OpsCell<Array<OpsBoard>>, screenerCopy: OpsCell<OpsScreenerCopy>, upstream: OpsCell<OpsUpstream>, assist: OpsAssist, hub: OpsCell<OpsHubStatus>, connections: OpsCell<OpsConnectionUse>, visitors: OpsCell<OpsConnectionUse>, generatedAt: number, };
+export type OpsStatus = { accounts: OpsAccounts, reads: OpsReads, sharedData: OpsCell<Array<OpsBoard>>, screenerCopy: OpsCell<OpsScreenerCopy>, upstream: OpsCell<OpsUpstream>, assist: OpsAssist, storyUse: OpsCell<Array<OpsStoryUse>>, hub: OpsCell<OpsHubStatus>, connections: OpsCell<OpsConnectionUse>, visitors: OpsCell<OpsConnectionUse>, generatedAt: number, };

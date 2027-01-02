@@ -133,6 +133,7 @@ export interface QuarterValue {
   readonly year: number;
   readonly quarter: number;
   readonly value: number;
+  readonly isRestated?: boolean;
 }
 
 const SHOWN_QUARTERS = 12;

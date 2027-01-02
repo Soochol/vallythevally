@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MoveReasons } from "../src/api/generated/MoveReasons";
 import { chartHead, chartSymbol } from "./chart-head";
-import { OLDER_STORIES, serveStockPage, SCENED_STORY, STOCK, STORY } from "./fixtures/stock-page-data";
+import { BUSINESS, OLDER_STORIES, serveStockPage, SCENED_STORY, STOCK, STORY } from "./fixtures/stock-page-data";
 import { chartReady, serveMarketData } from "./ui-audit-data";
 import { expect, openChart, SEARCH_BUTTON_TITLE, test } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
@@ -54,8 +54,9 @@ test("장면이 있는 이야기는 그래프에서 장면을 넘겨 보고 까�
   await expect(scene).toContainText("6,000억 → 2.4조");
 
   await expect(page.getByRole("region", { name: "지금은 왜 이런가" })).toContainText(SCENED_STORY.why!);
-  await expect(page.getByRole("region", { name: "지금은 왜 이런가" })).toContainText("8.8배");
-  await expect(page.getByRole("region", { name: "지금은 왜 이런가" }).getByRole("img")).toHaveCount(2);
+  await page.getByRole("region", { name: "지금은 왜 이런가" }).getByRole("button", { name: /^남은 현금/ }).click();
+  await expect(page.getByTestId("stock-figure-name")).toContainText("남은 현금");
+  await expect(page.getByRole("region", { name: "기본적 지표" })).toBeInViewport();
   const questions = page.getByRole("region", { name: "아직 정해지지 않은 것" }).getByRole("listitem");
   await expect(questions).toHaveCount(2);
   await expect(questions.first().getByText("2027년 1월 말", { exact: true })).toBeVisible();
@@ -63,11 +64,22 @@ test("장면이 있는 이야기는 그래프에서 장면을 넘겨 보고 까�
   await expect(plot(page)).toHaveCount(0);
 });
 
+test("맨 위에 무엇으로 버는 회사인지와 매출 구성을 보이고, 지난 글 뒤의 큰일을 제목 아래에 적는다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY, OLDER_STORIES, {}, [{ receiptNo: "20261105000001", date: "2026-11-05", line: "HBM 공급계약", weight: "rewrite" }, { receiptNo: "20261020000001", date: "2026-10-20", line: "지난 글에 든 일", weight: "rewrite" }], BUSINESS);
+  await page.goto(ADDRESS);
+  const business = page.getByRole("region", { name: "무엇으로 버는 회사인가" });
+  await expect(business).toContainText(BUSINESS.line);
+  await expect(business.getByRole("listitem")).toHaveText(["반도체 65%메모리216조, 1년 전보다 20% 늘어남", "가전 35%TV, 냉장고115조", "기타 1% 미만1.3조"]);
+  await expect(business).toContainText("2025년 매출, 사업별. 사업끼리 사고판 금액이 들어 있어 비율은 어림값입니다");
+  await expect(business.getByRole("link", { name: "회사 보고서" })).toHaveAttribute("href", /rcpNo=20260310000001/);
+  await expect(page.getByRole("group", { name: "달라진 것" }).getByRole("listitem")).toHaveText(["11월 5일 HBM 공급계약"]);
+});
+
 test("글 뒤에 실적이 나오면 목록에 붙고 질문의 답이 먼저 나온다", async ({ page, scenario }) => {
   serveStockPage(scenario, SCENED_STORY, [], {
     announcedProfits: [{ year: 2026, quarter: 4, announcedAt: "2027-01-08", operatingProfit: 110e12, receiptNo: "20270108000001" }],
     filings: [{ date: "2026-12-09", name: "공급계약 체결", isSubsidiary: false, isCorrection: false, receiptNo: "20261209000001" }, { date: "2026-10-01", name: "소송 제기", isSubsidiary: false, isCorrection: false, receiptNo: "20261001000001" }],
-  }, [{ receiptNo: "20261209000001", line: "1,200억원 공급계약, 지난해 매출의 12%", weight: "rewrite" }]);
+  }, [{ receiptNo: "20261209000001", date: "2026-12-09", line: "1,200억원 공급계약, 지난해 매출의 12%", weight: "rewrite" }]);
   await page.goto(ADDRESS);
   const after = page.getByRole("region", { name: "이 글 뒤에 생긴 일" });
   await expect(after.getByRole("listitem")).toHaveText([/1월 8일실적4분기 영업이익 110조/, /12월 9일공시1,200억원 공급계약, 지난해 매출의 12%/]);
@@ -85,6 +97,7 @@ test("지난 이야기로 넘기면 이유와 사건도 그때 글로 바뀌고 
   await expect(dates).toContainText("2026년 11월 9일");
   await expect(dates.getByRole("button", { name: "다음 이야기" })).toBeDisabled();
   await expect(story).not.toContainText("지난 이야기입니다");
+  await expect(page.getByRole("group", { name: "달라진 것" })).toContainText("11월 2일 글 뒤에 새로 나온 실적과 큰 공시는 없습니다");
   await page.getByRole("button", { name: /HBM 공급 계약을 맺었다/ }).click();
   await expect(events(page)).toHaveCount(2);
 
@@ -98,7 +111,7 @@ test("지난 이야기로 넘기면 이유와 사건도 그때 글로 바뀌고 
   await expect(story).toContainText(OLDER_STORIES[1]!.title);
   await expect(dates.getByRole("button", { name: "이전 이야기" })).toBeDisabled();
 
-  await dates.getByRole("button", { name: "2026년 10월 26일" }).click();
+  await dates.getByRole("button", { name: "2026년 10월 26일 기준" }).click();
   const list = page.getByRole("menu", { name: "이야기 목록" });
   await expect(list.getByRole("menuitemradio")).toHaveCount(3);
   await list.getByRole("menuitemradio", { name: new RegExp(STORY.title) }).click();
@@ -222,7 +235,7 @@ test("지표를 누르면 그래프가 바뀌고 줄은 제자리에 있다", as
   const rows = figures.locator("button[aria-pressed]");
   await expect(figures.getByRole("button", { name: /^PER/ })).toBeVisible();
   await expect(figures.getByRole("button", { name: /^영업이익/ }).first()).toHaveAttribute("aria-pressed", "true");
-  await expect(figures.getByRole("button", { name: /^영업현금흐름/ })).toContainText("115조1년 전 20.2조");
+  await expect(figures.getByRole("button", { name: /^영업현금흐름/ })).toContainText("306조네 분기 합, 1년 전 62.1조");
   const placeOf = () => rows.first().evaluate((row) => row.getBoundingClientRect().top - row.closest("section")!.getBoundingClientRect().top);
   const place = await placeOf();
   for (const row of await rows.all()) {
@@ -295,7 +308,7 @@ test.describe("휴대폰", () => {
     });
   }
 
-  test("장면이 있는 이야기는 그래프 대신 장면 표와 분기 실적 표를 보이고 줄을 눌러 글을 읽는다", async ({ page, scenario }) => {
+  test("장면이 있는 이야기는 그래프 대신 장면 표를 보이고 줄을 눌러 글을 읽는다", async ({ page, scenario }) => {
     serveStockPage(scenario, SCENED_STORY);
     await page.goto(ADDRESS);
     const flow = page.getByRole("region", { name: "지나온 흐름" });
@@ -303,9 +316,8 @@ test.describe("휴대폰", () => {
     const scene = page.getByTestId("stock-scene");
     await expect(scenes.locator("thead th")).toHaveText(["장면", "기간", "주가", "외국인"]);
     await expect(scenes.locator("tbody tr")).toHaveCount(SCENED_STORY.yearScenes.length);
-    await expect(flow.getByRole("table", { name: "분기 실적" }).locator("thead th")).toHaveText(["분기", "영업이익", "1년 전의", "이익률"]);
+    await expect(flow.getByRole("table")).toHaveCount(1);
     await expect(page.getByTestId("stock-scene-plot")).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "지금은 왜 이런가" }).getByRole("img")).toHaveCount(0);
     await expect(scene).toContainText(SCENED_STORY.yearScenes[0]!.title);
 
     await scenes.getByRole("button", { name: SCENED_STORY.yearScenes[1]!.name }).click();
@@ -350,14 +362,14 @@ test.describe("휴대폰", () => {
     await expectTouchTargets(page);
   });
 
-  test("장면 없이 까닭만 있는 글은 분기 실적 표와 주가 표를 보인다", async ({ page, scenario }) => {
-    serveStockPage(scenario, { ...STORY, why: SCENED_STORY.why });
+  test("무엇으로 버는 회사인지와 이유 숫자를 좁은 화면에 줄로 보인다", async ({ page, scenario }) => {
+    serveStockPage(scenario, { ...STORY, why: SCENED_STORY.why }, [], {}, [], BUSINESS);
     await page.goto(ADDRESS);
     const now = page.getByRole("region", { name: "지금은 왜 이런가" });
-    await expect(now.getByRole("table", { name: "분기 실적" })).toBeVisible();
-    await expect(now.getByRole("table", { name: /^주가, / }).locator("tbody tr")).toHaveCount(2);
-    await expect(now.getByRole("img")).toHaveCount(0);
+    await expect(now.getByRole("button", { name: /^영업이익률/ })).toBeVisible();
+    await expect(page.getByRole("region", { name: "무엇으로 버는 회사인가" }).getByRole("listitem")).toHaveCount(BUSINESS.parts.length);
     await expectNoHorizontalScroll(page);
+    await expectTouchTargets(page);
   });
 
   test("차트에서 보기는 종목 화면을 위에 열고 닫으면 종목 분석이 남아 있다", async ({ page, scenario }) => {

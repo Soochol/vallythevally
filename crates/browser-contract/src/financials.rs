@@ -258,6 +258,17 @@ pub struct CompanyFiling {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct RestatedFigure {
+    pub metric: FinancialMetric,
+    pub year: i32,
+    pub quarter: Option<u8>,
+    pub value: Option<f64>,
+    pub disclosed_at: KstDate,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct CompanyFiguresPage {
     pub symbol: SymbolCode,
     pub quarters: Vec<CompanyFigures>,
@@ -265,5 +276,6 @@ pub struct CompanyFiguresPage {
     pub inventories: Vec<CompanyInventory>,
     pub announced_profits: Vec<AnnouncedProfit>,
     pub filings: Vec<CompanyFiling>,
-    pub earning_shares: Option<f64>,
+    pub restated: Vec<RestatedFigure>,
+    pub share_count: Option<f64>,
 }

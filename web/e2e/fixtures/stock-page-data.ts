@@ -6,6 +6,7 @@ import type { FinancialPoint } from "../../src/api/generated/FinancialPoint";
 import type { Fundamentals } from "../../src/api/generated/Fundamentals";
 import type { InvestorDay } from "../../src/api/generated/InvestorDay";
 import type { InvestorNetSharesDay } from "../../src/api/generated/InvestorNetSharesDay";
+import type { StockBusiness } from "../../src/api/generated/StockBusiness";
 import type { StockFact } from "../../src/api/generated/StockFact";
 import type { StockStory } from "../../src/api/generated/StockStory";
 import type { StockStoryAnswer } from "../../src/api/generated/StockStoryAnswer";
@@ -131,11 +132,20 @@ export const OLDER_STORIES: readonly StockStory[] = [
   { ...STORY, date: "2026-10-26", type: "방향을 찾는 중", title: "3분기 실적 발표를 기다리고 있습니다", lead: "실적이 나오기 전까지 주가가 좁게 움직였습니다.", events: [] },
 ];
 
-export function serveStockPage(scenario: Scenario, story: StockStory | null, older: readonly StockStory[] = [], after: Partial<Pick<CompanyFiguresPage, "announcedProfits" | "filings">> = {}, facts: readonly StockFact[] = []): void {
+export const BUSINESS: StockBusiness = {
+  line: "메모리 반도체와 가전을 만들어 파는 회사입니다", receiptNo: "20260310000001", year: 2025, quarter: 4, basis: "segment", overlaps: true,
+  parts: [
+    { name: "반도체", about: "메모리", share: 0.65, amount: 216e12, before: 180e12 },
+    { name: "가전", about: "TV, 냉장고", share: 0.346, amount: 115e12, before: null },
+    { name: "기타", about: "", share: 0.004, amount: 1.3e12, before: null },
+  ],
+};
+
+export function serveStockPage(scenario: Scenario, story: StockStory | null, older: readonly StockStory[] = [], after: Partial<Pick<CompanyFiguresPage, "announcedProfits" | "filings">> = {}, facts: readonly StockFact[] = [], business: StockBusiness | null = null): void {
   const stories = story === null ? [] : [story, ...older];
   scenario.on(symbolRead("story"), (request) => {
     const wanted = new URL(request.url()).searchParams.get("date");
-    return { body: { story: stories.find(({ date }) => wanted === null || date <= wanted) ?? null, editions: stories.map(({ date, title }) => ({ date, title })), facts: [...facts] } satisfies StockStoryAnswer };
+    return { body: { business, story: stories.find(({ date }) => wanted === null || date <= wanted) ?? null, editions: stories.map(({ date, title }) => ({ date, title })), facts: [...facts] } satisfies StockStoryAnswer };
   });
   scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "D", (request) => {
     const params = new URL(request.url()).searchParams;
@@ -165,7 +175,8 @@ export function serveStockPage(scenario: Scenario, story: StockStory | null, old
       announcedProfits: [],
       filings: [],
       ...after,
-      earningShares: 5_846_279_000,
+      restated: [],
+      shareCount: 5_846_279_000,
       quarters: QUARTER_PROFITS.map((profit, index) => figuresOf(2023 + Math.floor(index / 4), (index % 4) + 1, profit)),
       years: YEAR_PROFITS.map(([year, profit]) => figuresOf(year, null, profit)),
       inventories: QUARTER_PROFITS.map((_, index) => inventoryOf(2023 + Math.floor(index / 4), (index % 4) + 1, index)),

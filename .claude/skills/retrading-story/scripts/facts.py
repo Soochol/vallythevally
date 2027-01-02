@@ -46,7 +46,8 @@ def quarter_name(point):
 
 
 def year_ago(entries, point):
-    return next((other for other in entries if other["businessYear"] == point["businessYear"] - 1 and other["reportCode"] == point["reportCode"]), None)
+    before = next((other for other in entries if other["businessYear"] == point["businessYear"] - 1 and other["reportCode"] == point["reportCode"]), None)
+    return None if before and point.get("isRestated") and not before.get("isRestated") else before
 
 
 def compared(now, before):
@@ -162,7 +163,9 @@ def quarters_fact(series, metric, label):
         before = year_ago(entries, point)
         note = f"(1년 전 같은 분기보다 {compared(float(point['value']), float(before['value']))})" if before else ""
         texts.append(f"{quarter_name(point)} {won(float(point['value']))}{note}")
-    return f"분기 {label}: " + ", ".join(texts) if texts else ""
+    corrected = [quarter_name(point) for point in entries[-10:] if point.get("isRestated")]
+    note = f". {', '.join(corrected)} {label}은 회사가 나중 보고서에서 고쳐 적은 값이라 그때 기사에 나온 금액과 다릅니다" if corrected else ""
+    return f"분기 {label}: " + ", ".join(texts) + note if texts else ""
 
 
 def years_fact(series, metric, label):

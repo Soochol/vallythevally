@@ -279,6 +279,8 @@ mod incremental;
 #[path = "../financials/updates.rs"]
 mod updates;
 
+#[path = "../financials/business.rs"]
+mod business;
 #[path = "../financials/inventory.rs"]
 mod inventory;
 

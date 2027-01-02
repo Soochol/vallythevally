@@ -85,6 +85,13 @@ export const SAMPLE_OPS_STATUS: OpsStatus = {
     today: { state: "known", value: { calls: 12, costMicros: 125_000, heldMicros: 10_000 } },
     month: { state: "unknown" },
   },
+  storyUse: {
+    state: "known",
+    value: [
+      { date: "2026-11-18", task: "공시 읽기", model: "claude-haiku-5-5", calls: 4, inputTokens: 74_000, outputTokens: 43_000, costMicros: 30_000 },
+      { date: "2026-11-18", task: "이야기 고치기", model: "claude-sonnet-5-6", calls: 5, inputTokens: 50_000, outputTokens: 14_000, costMicros: 490_000 },
+    ],
+  },
   hub: {
     state: "known",
     value: {

@@ -38,12 +38,15 @@ async fn snapshot(state: RouteState, code: String) -> Result<ReadSnapshot, ApiFa
 
 async fn company_figures(State(state): State<RouteState>, Path(code): Path<String>) -> Result<Json<CompanyFiguresPage>, ApiFailure> {
     let service = state.service.clone();
+    let directory = state.symbols.updates().borrow().clone();
     let source = snapshot(state, code.clone()).await?;
     let Some(security) = &source.security else { return Ok(Json(super::figures::company_figures(&code, &source, &[]))); };
     let corp = &security.company.corp_code;
     let (inventories, announced, filings) = tokio::join!(service.inventories(corp), service.announcements(corp), service.filings(corp));
     let filings = filings.into_iter().map(|filing| CompanyFiling { date: KstDate(filing.filed_on), name: filing.name, is_subsidiary: filing.is_subsidiary, is_correction: filing.is_correction, receipt_no: filing.receipt_no }).collect();
-    Ok(Json(CompanyFiguresPage { inventories, filings, ..super::figures::company_figures(&code, &source, &announced) }))
+    let page = super::figures::company_figures(&code, &source, &announced);
+    let share_count = directory.and_then(|directory| super::figures::listed_shares(&code, directory.screener_listing())).or(page.share_count);
+    Ok(Json(CompanyFiguresPage { inventories, filings, share_count, ..page }))
 }
 
 #[derive(Deserialize)]

@@ -6,6 +6,7 @@ import { formatSignedWon } from "../symbol-card/symbolCardModel";
 import { BASE_NAMES, type CompanyBook, type FigureKey, formatBase, formatFigure, formatTimes, PAIRS, pairedValues, periodLabel, type PeriodValue, ROW_NAMES, type Span, type ValuationDay, type ValuationKey } from "./figuresModel";
 import { type InventoryQuarter, inventoryTotal, shownParts } from "./inventoryModel";
 import { periodEnds, periodKey, UNIT_NAMES } from "./periodEnds";
+import { yearEarlier } from "./restatedModel";
 import type { PriceRangeId } from "./stockPageModel";
 import type { PeerTimes } from "./ValuationPlot";
 
@@ -26,7 +27,7 @@ export function FigureTable({ book, span, figure }: { readonly book: CompanyBook
   const found = pair === undefined ? series.map((point) => ({ ...point, other: null })) : pairedValues(book[span], pair);
   const rows = found.slice(-SHOWN_PERIODS).toReversed().map((point): FigureRowData => ({
     ...point,
-    before: series.find(({ year, quarter }) => year === point.year - 1 && quarter === point.quarter)?.value ?? null,
+    before: yearEarlier(series, point)?.value ?? null,
   }));
   const value = (key: string, label: string, read: (row: FigureRowData) => number | null): PhoneTableColumn<FigureRowData> => ({
     key,

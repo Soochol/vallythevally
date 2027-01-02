@@ -204,6 +204,7 @@ impl Financials {
                     self.control.finish_company(&corp, &result).await;
                     let collection = result?;
                     job.store().want_inventories(&super::inventory::latest_reports(&corp, &collection)).await?;
+                    if let Some(report) = super::business::latest_report(&corp, &collection) { job.store().want_business(&report).await?; }
                     job.check()?;
                     let reports = collection.working_reports();
                     let error = collection.disclosure_failure.or_else(|| reports.values().filter(|report| scope.years().contains(&report.business_year)).find_map(|report| report.statement.failure.or(report.dividends.failure).or_else(|| report.statement.data.as_ref().and_then(|statement| statement.source_failure))));

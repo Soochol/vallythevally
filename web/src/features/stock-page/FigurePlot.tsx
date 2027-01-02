@@ -3,6 +3,7 @@ import { useElementSize } from "../heatmap-page/useElementSize";
 import { TipRow, TipTitle } from "../overlay/TipContent";
 import { usePointerTip } from "../overlay/usePointerTip";
 import { type CompanyBook, type FigureKey, formatFigure, PAIRS, pairedValues, periodLabel, periodName, type PeriodValue, ROW_NAMES, type Span } from "./figuresModel";
+import { yearEarlier } from "./restatedModel";
 
 export const FIGURE_HEIGHT = 430;
 const TOP_ROOM = 28;
@@ -48,13 +49,13 @@ export function FigureBars({ book, span, figure, width }: { readonly book: Compa
     const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
     const at = shown[Math.max(0, Math.min(shown.length - 1, Math.floor(x / room)))];
     if (at === undefined) return;
-    const before = found.find(({ year, quarter }) => year === at.year - 1 && quarter === at.quarter);
+    const before = yearEarlier(found, at);
     showTip(event, periodName(at), () => (
       <>
         <TipTitle>{periodName(at)}</TipTitle>
         {pair !== undefined && at.other !== null && <TipRow name={pair.names[0]}>{textOf(at.other)}</TipRow>}
         <TipRow name={pair?.names[1] ?? ROW_NAMES[figure]}>{textOf(at.value)}</TipRow>
-        {pair === undefined && before !== undefined && <TipRow name="1년 전">{textOf(before.value)}</TipRow>}
+        {pair === undefined && before !== null && <TipRow name="1년 전">{textOf(before.value)}</TipRow>}
       </>
     ));
   };
