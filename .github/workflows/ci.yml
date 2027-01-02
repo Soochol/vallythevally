@@ -23,6 +23,22 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.scope.outputs.rust }}
+      tree: ${{ steps.scope.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 2
+      - id: scope
+        env:
+          SELECTIVE: ${{ github.event_name == 'pull_request' || inputs.ref != '' }}
+        run: python3 -I scripts/ci_scope.py
+
   web:
     name: web
     runs-on: ubuntu-latest
@@ -62,6 +78,7 @@ jobs:
 
   rust-checks:
     name: rust-checks
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -73,6 +90,7 @@ jobs:
         with:
           components: clippy
       - uses: actions/cache@v6
+        if: ${{ needs.changes.outputs.rust == 'true' }}
         with:
           path: ${{ runner.temp }}/vally-dev-cache/duckdb
           key: duckdb-${{ runner.os }}-${{ hashFiles('scripts/duckdb-prebuilt.json') }}
@@ -80,6 +98,7 @@ jobs:
         id: rust-cache
         with:
           key: rust-checks-v2
+          save-if: ${{ needs.changes.outputs.rust == 'true' }}
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST VALLY_DEV_CACHE_DIR
       - name: Check shared test build
         if: ${{ !cancelled() }}
@@ -99,6 +118,9 @@ jobs:
       - name: Test merge queue
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test-merge-queue.py
+      - name: Test CI scope
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/test-ci-scope.py
       - name: Test CI rust checks
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test-ci-rust-checks.py
@@ -115,13 +137,15 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test-e2e-nightly.py
       - name: Clippy and deploy bundles
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
         env:
           RUST_CACHE_HIT: ${{ steps.rust-cache.outputs.cache-hit }}
         run: python3 -I scripts/ci_rust_checks.py
 
   test:
     name: test (${{ matrix.group.name }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -204,13 +228,30 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [web, rust-checks, test]
+    needs: [changes, web, rust-checks, test]
     runs-on: ubuntu-latest
     steps:
       - name: Require every job to pass
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          RESULTS: ${{ needs.changes.result }} ${{ needs.web.result }} ${{ needs.rust-checks.result }}
+          RUST: ${{ needs.changes.outputs.rust }}
+          TEST_RESULT: ${{ needs.test.result }}
         run: |
           for result in $RESULTS; do
             [ "$result" = success ] || { echo "failed: $RESULTS"; exit 1; }
           done
+          if [ "$RUST" = false ]; then expected=skipped; else expected=success; fi
+          [ "$TEST_RESULT" = "$expected" ] || { echo "test: $TEST_RESULT, expected $expected"; exit 1; }
+      - name: Write the tested tree
+        if: github.event_name == 'pull_request'
+        env:
+          TREE: ${{ needs.changes.outputs.tree }}
+        run: echo "$TREE" > tested-tree
+      - uses: actions/upload-artifact@v6
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        with:
+          name: tested-tree-${{ needs.changes.outputs.tree }}
+          path: tested-tree
+          retention-days: 14
+          overwrite: true
