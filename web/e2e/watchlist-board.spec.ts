@@ -408,7 +408,7 @@ test.describe("관심종목 휴대폰", () => {
     await openPhonePlace(page, "관심종목");
     const watch = page.locator("section[aria-label='관심종목']");
     await expect(watch).toContainText("삼성전자");
-    const rowXs = await watch.locator("li[data-code]").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().x)));
+    const rowXs = await watch.getByRole("table", { name: "관심종목 시세 표" }).getByRole("rowheader").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().x)));
     expect(rowXs.length).toBeGreaterThanOrEqual(3);
     expect(new Set(rowXs).size).toBe(1);
     await expect(page.getByTestId("watch-array-btn")).toHaveCount(0);
