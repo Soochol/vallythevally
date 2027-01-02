@@ -65,7 +65,7 @@ import { PaneLeftAxes } from "./paneLeftAxis";
 import { cutHistory } from "./dayCutoff";
 import { ohlcSource } from "./drawings/magnet";
 import type { DrawingTarget } from "./drawings/panelTarget";
-import { EXTREME_LANE_PX, extremeChange, type ExtremeTag, ExtremeTags } from "./extremeTags";
+import { EXTREME_LANE_PX, type ExtremeBox, extremeChange, type ExtremeTag, ExtremeTags, MARK_LANE_PX } from "./extremeTags";
 import { FineBars } from "./fineBars";
 import type { JumpBadgeState } from "./jumpBadge";
 import { type FetchJump, JumpableFeed } from "./jumpFeed";
@@ -1194,12 +1194,14 @@ export class ChartController {
       onDrawingTargets: (listener) => this.onDrawingTargets(listener),
       coverAxis,
       lastPricePlace: () => this.main.lastTag?.place() ?? null,
+      marksMoved: () => this.legendScheduler.scheduleFrame(),
     });
     this.extensions.add(ext);
     return () => {
       if (!this.extensions.delete(ext)) return;
       ext.dispose();
       if (this.axisCovers.has(cover)) coverAxis([]);
+      this.legendScheduler.scheduleFrame();
     };
   }
 
@@ -1668,8 +1670,12 @@ export class ChartController {
   }
 
   private syncPriceMargins(): void {
-    const extremeLane = this.view?.settings.showExtremes ? EXTREME_LANE_PX : 0;
+    const extremeLane = this.view?.settings.showExtremes ? EXTREME_LANE_PX + (this.markBoxes().length > 0 ? MARK_LANE_PX : 0) : 0;
     this.axisSizer.syncPriceMargins(this.legend.ohlcBottom, this.chart.panes()[0]?.getHeight() ?? 0, extremeLane);
+  }
+
+  private markBoxes(): readonly ExtremeBox[] {
+    return [...this.extensions].flatMap((ext) => ext.markBoxes?.() ?? []);
   }
 
   private renderExtremes(): void {
@@ -1692,7 +1698,7 @@ export class ChartController {
     const found = first <= lastIndex ? findExtremes(this.shown.bars, first, lastIndex) : null;
     const last = found ? this.shown.bars[lastIndex] : undefined;
     const paneHeight = this.chart.panes()[0]?.getHeight() ?? 0;
-    const surface = { paneWidth, paneHeight, legend: this.legendValuesShown() ? this.legend.avoidBoxes : this.legend.quietAvoidBoxes };
+    const surface = { paneWidth, paneHeight, marks: found ? this.markBoxes() : [], legend: this.legendValuesShown() ? this.legend.avoidBoxes : this.legend.quietAvoidBoxes };
     if (!view || !last || !found) return this.extremeTags.show(null, surface);
     const isIndex = isIndexCode(view.symbol);
     const tag = ({ index, price }: Extreme): ExtremeTag | null => {

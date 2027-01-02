@@ -49,6 +49,7 @@ function makeHost(bars: Bar[], spacing: number, period: Period = "1m") {
     series: () => current.series,
     bars: () => bars,
     view: () => ({ period }),
+    marksMoved: vi.fn(),
   } as unknown as ChartHost;
   return { host, el, first, current };
 }
@@ -119,6 +120,19 @@ describe("체결 표시 확장", () => {
     const { arrows, texts } = draw(first.state.primitive!);
     expect(arrows).toHaveLength(2);
     expect(texts).toEqual([]);
+  });
+
+  test("그린 세모와 보이는 수량 글자의 자리를 상자로 내놓는다", () => {
+    const { host } = makeHost(bars(3), 60);
+    const source = new FillMarkSource();
+    const marks = new FillMarks(host, source);
+    expect(marks.markBoxes()).toEqual([]);
+    source.set({ dayStartUnix: DAY_START, fills: [fill("buy", 5, sec(9, 1)), fill("sell", 3, sec(9, 1))] });
+    expect(host.marksMoved).toHaveBeenCalledTimes(2);
+    const boxes = marks.markBoxes();
+    expect(boxes).toHaveLength(4);
+    expect(boxes[0]).toEqual({ left: 76, right: 84, top: 935, bottom: 941 });
+    expect(boxes[2]).toEqual({ left: 76, right: 84, top: 859, bottom: 865 });
   });
 
   test("체결이 든 봉이 없으면 그리지 않고 일봉 이상이면 그리지 않는다", () => {
