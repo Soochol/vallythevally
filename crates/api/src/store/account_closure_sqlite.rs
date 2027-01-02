@@ -80,6 +80,7 @@ async fn anonymize_community_in(connection: &mut SqliteConnection, account: Acco
         "DELETE FROM community_chat_votes WHERE account_id = $1",
         "DELETE FROM community_chat_calls WHERE account_id = $1",
         "DELETE FROM community_sanctions WHERE account_id = $1",
+        "DELETE FROM community_chat_pauses WHERE account_id = $1",
         "DELETE FROM user_requests WHERE author_account = $1",
         "DELETE FROM user_request_images WHERE owner_account = $1",
         "DELETE FROM user_request_submissions WHERE account_id = $1",

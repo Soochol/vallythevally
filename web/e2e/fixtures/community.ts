@@ -3,10 +3,12 @@ import type { Role } from "../../src/api/generated/contract/Role";
 import {
   COMMUNITY_DISCLAIMER,
   type ChatAuthorSanctionItem,
+  type ChatEraseScope,
   type ChatListResponse,
   type ChatMention,
   type ChatMentionInput,
   type ChatMessageItem,
+  type ChatPauseItem,
   type CommentItem,
   type CommunityProfile,
   type CreateOpsBroadcastInput,
@@ -64,6 +66,7 @@ export interface CommunityFixtureOptions {
   readonly notifications?: readonly InboxNotificationItem[];
   readonly reports?: readonly OpsReportItem[];
   readonly sanctions?: readonly SanctionItem[];
+  readonly chatPauses?: readonly ChatPauseItem[];
   readonly profiles?: Readonly<Record<string, Partial<CommunityProfile>>>;
   readonly myLevel?: Partial<MyLevelSummary>;
   readonly onlineCount?: number;
@@ -124,6 +127,7 @@ export class CommunityFixture {
   readonly notifications: InboxNotificationItem[];
   readonly reports: OpsReportItem[];
   readonly sanctions: SanctionItem[];
+  readonly chatPauses: ChatPauseItem[];
   readonly profiles = new Map<string, Partial<CommunityProfile>>();
   readonly myLevelOverrides: Partial<MyLevelSummary>;
   readonly dismissedBroadcastIds = new Set<string>();
@@ -189,6 +193,7 @@ export class CommunityFixture {
     this.broadcasts = (options.broadcasts ?? []).map((b) => ({ ...b }));
     this.notifications = (options.notifications ?? []).map((n) => ({ ...n }));
     this.reports = (options.reports ?? []).map((r) => ({ ...r }));
+    this.chatPauses = (options.chatPauses ?? []).map((pause) => ({ ...pause }));
     this.sanctions = (options.sanctions ?? []).map((s) => ({ ...s }));
     for (const [accountId, profile] of Object.entries(options.profiles ?? {})) {
       this.profiles.set(accountId, { ...profile });
@@ -416,6 +421,20 @@ export class CommunityFixture {
     this.scenario.on(
       (url) => /^\/v1\/ops\/community\/(posts|comments|chat)\/[^/]+\/resolve-reports$/.test(url.pathname),
       (request) => this.requireSession(() => this.handleOpsResolveReports(request)),
+    );
+    this.scenario.on(
+      (url) => /^\/v1\/ops\/community\/chat(\/(\d+|count|erase))?$/.test(url.pathname),
+      (request) => this.requireSession(() => this.handleOpsChat(request)),
+    );
+    this.scenario.on(
+      (url, request) => url.pathname.startsWith("/v1/ops/community/chat-pauses/") && request.method() === "DELETE",
+      (request) =>
+        this.requireSession(() => {
+          const index = this.chatPauses.findIndex((pause) => pause.id === new URL(request.url()).pathname.split("/").at(-1));
+          if (index < 0) return failure(404, "not_found", "멈춘 채팅을 찾을 수 없습니다");
+          this.chatPauses[index] = { ...this.chatPauses[index]!, liftedAtMs: this.nowFn(), active: false };
+          return { status: 204 };
+        }),
     );
     this.scenario.on("/v1/ops/community/sanctions", (request) => this.requireSession(() => this.handleOpsSanctions(request)));
     this.scenario.on(
@@ -1085,9 +1104,69 @@ export class CommunityFixture {
     return targetKind === "post" ? { body: { folded: false } } : { status: 204 };
   }
 
+  private erasableChat(scope: ChatEraseScope, asOfMs: number): ChatMessageItem[] {
+    const inScope = (message: ChatMessageItem): boolean => {
+      const age = asOfMs - message.createdAtMs;
+      switch (scope.kind) {
+        case "messages":
+          return scope.ids.includes(message.id);
+        case "author":
+          return message.accountId === scope.accountId;
+        case "recent":
+          return age < scope.hours * 3_600_000;
+        case "older":
+          return age >= scope.days * 86_400_000;
+        case "all":
+          return true;
+      }
+    };
+    return this.chatMessages.filter((message) => !message.hidden && message.createdAtMs <= asOfMs && inScope(message));
+  }
+
+  private chatReportCount(id: number): number {
+    return this.reports.filter((item) => item.targetKind === "chat" && item.targetId === String(id)).length;
+  }
+
+  private handleOpsChat(request: Request): FixtureReply {
+    if (!this.isOperator) return failure(403, "forbidden", "운영 권한이 필요합니다");
+    const url = new URL(request.url());
+    const action = url.pathname.split("/")[5];
+    const forOps = (message: ChatMessageItem) => ({ ...message, reportCount: this.chatReportCount(message.id) });
+    const live = this.chatMessages.filter((message) => !message.hidden);
+    if (action === undefined) {
+      const text = url.searchParams.get("q") ?? "";
+      const before = Number(url.searchParams.get("before") ?? Number.MAX_SAFE_INTEGER);
+      const found = live.filter((message) => message.id < before && (message.body.includes(text) || message.authorName.includes(text))).reverse();
+      return { body: { messages: found.slice(0, 50).map(forOps), hasMore: found.length > 50 } };
+    }
+    if (action === "count") {
+      const { scope } = request.postDataJSON() as { scope: ChatEraseScope };
+      const asOfMs = this.nowFn();
+      const found = this.erasableChat(scope, asOfMs);
+      return { body: { count: found.length, reportedCount: found.filter((message) => this.chatReportCount(message.id) > 0).length, asOfMs } };
+    }
+    if (action === "erase") {
+      const { scope, asOfMs } = request.postDataJSON() as { scope: ChatEraseScope; asOfMs: number };
+      const ids = this.erasableChat(scope, asOfMs).map((message) => message.id);
+      for (const [index, message] of this.chatMessages.entries()) {
+        if (ids.includes(message.id)) this.chatMessages[index] = { ...message, body: "", hidden: true };
+      }
+      if (ids.length > 0) this.pushLiveEvent("chat_deleted", { id: ids[0], ids });
+      return { body: { erased: ids.length } };
+    }
+    const index = live.findIndex((message) => message.id === Number(action));
+    if (index < 0) return failure(404, "not_found", "메시지를 찾을 수 없습니다");
+    return {
+      body: {
+        conversation: live.slice(Math.max(0, index - 3), index + 4).map(forOps),
+        authorMessageCount: live.filter((message) => message.accountId === live[index]!.accountId).length,
+      },
+    };
+  }
+
   private handleOpsSanctions(request: Request): FixtureReply {
     if (!this.isOperator) return failure(403, "forbidden", "운영 권한이 필요합니다");
-    if (request.method() === "GET") return { body: { sanctions: this.sanctions } };
+    if (request.method() === "GET") return { body: { sanctions: this.sanctions, chatPauses: this.chatPauses } };
     if (request.method() === "POST") {
       if (this.scenario.publicMode.session === null) {
         return failure(401, "unauthorized", "로그인이 필요합니다");

@@ -22,7 +22,7 @@ const LEADER_TIMEOUT_MS = 5500;
 export type LiveEvent =
   | { readonly type: "ready"; readonly connectionId: string; readonly onlineCount?: number }
   | { readonly type: "chat"; readonly message: ChatMessageItem; readonly eventId?: number }
-  | { readonly type: "chat_deleted"; readonly id: number }
+  | { readonly type: "chat_deleted"; readonly ids: readonly number[] }
   | { readonly type: "chat_voted"; readonly id: number; readonly voteCount: number }
   | { readonly type: "chat_calls_seen"; readonly ids: readonly number[] }
   | { readonly type: "broadcast"; readonly broadcast: BroadcastItem }
@@ -324,8 +324,9 @@ function parseLiveEventRecord(type: string, parsed: Record<string, unknown>): Li
       return { type: "chat", message: msg, eventId };
     }
     case "chat_deleted": {
-      if (typeof parsed.id !== "number") return null;
-      return { type: "chat_deleted", id: parsed.id };
+      const ids = Array.isArray(parsed.ids) ? parsed.ids : [parsed.id];
+      if (!ids.every((id) => typeof id === "number")) return null;
+      return { type: "chat_deleted", ids };
     }
     case "chat_voted": {
       if (typeof parsed.id !== "number" || typeof parsed.voteCount !== "number") return null;

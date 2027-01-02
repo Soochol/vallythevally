@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   deleteOpsSanction,
-  fetchOpsSanctions,
   formatCommunityTime,
   type OpsReportItem,
   resolveReports,
@@ -19,13 +18,15 @@ import { Badge } from "../ui/Badge";
 import { SlidingPlate } from "../overlay/PagePlate";
 import { Segmented } from "../ui/Segmented";
 import { isDeletedPost, isReviewed, sanctionEndedLabel, sanctionUntil } from "./communityModel";
-import { OPS_REPORTS_KEY, useOpsReports } from "./communityQueries";
+import { OPS_REPORTS_KEY, OPS_SANCTIONS_KEY, useOpsReports, useOpsSanctions } from "./communityQueries";
+import { PauseDetail, PauseRows } from "./ChatPauses";
+import { ChatModeration } from "./ChatModeration";
 import { SanctionForm } from "./SanctionForm";
 import { SplitRow, SplitView } from "./SplitView";
 import "../community/community.css";
 
-type ModerationView = "reports" | "sanctions";
-type SanctionPick = { readonly kind: "none" } | { readonly kind: "new" } | { readonly kind: "sanction"; readonly id: string };
+type ModerationView = "reports" | "chat" | "sanctions";
+type SanctionPick = { readonly kind: "none" } | { readonly kind: "new" } | { readonly kind: "sanction" | "pause"; readonly id: string };
 
 const DURATION_LABELS: Record<SanctionDuration, string> = {
   "1d": "1일",
@@ -51,11 +52,7 @@ export function ModerationTab() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const reportsQuery = useOpsReports();
-  const sanctionsQuery = useQuery({
-    queryKey: ["ops", "community-sanctions"],
-    queryFn: ({ signal }) => fetchOpsSanctions(signal),
-    staleTime: 10_000,
-  });
+  const sanctionsQuery = useOpsSanctions();
 
   const act = async (report: OpsReportItem, run: () => Promise<string>, failure: string) => {
     setBusyId(report.id);
@@ -94,7 +91,7 @@ export function ModerationTab() {
       await deleteOpsSanction(id);
       showToast("제재를 해제했습니다", { tone: "info" });
       setSanctionPick({ kind: "sanction", id });
-      void queryClient.invalidateQueries({ queryKey: ["ops", "community-sanctions"] });
+      void queryClient.invalidateQueries({ queryKey: OPS_SANCTIONS_KEY });
     } catch (err) {
       showToast(err instanceof ApiRequestError ? err.message : "제재를 해제하지 못했습니다", { tone: "error" });
     }
@@ -112,6 +109,14 @@ export function ModerationTab() {
   const activeSanctions = sanctions.filter((item) => item.active);
   const endedSanctions = sanctions.filter((item) => !item.active);
   const sanction = sanctions.find((item) => sanctionPick.kind === "sanction" && item.id === sanctionPick.id) ?? null;
+  const pauses = sanctionsQuery.data?.chatPauses ?? [];
+  const activePauses = pauses.filter((item) => item.active);
+  const endedPauses = pauses.filter((item) => !item.active);
+  const pause = pauses.find((item) => sanctionPick.kind === "pause" && item.id === sanctionPick.id) ?? null;
+  const pickPause = (id: string) => {
+    setSanctionPick({ kind: "pause", id });
+    setOpened(true);
+  };
   const firstSanction = activeSanctions[0] ?? endedSanctions[0];
   if (sanctionPick.kind === "none" && firstSanction !== undefined) setSanctionPick({ kind: "sanction", id: firstSanction.id });
 
@@ -195,12 +200,14 @@ export function ModerationTab() {
   ) : (
     <>
       {activeSanctions.length === 0 ? <p className="ops-none">적용 중인 제재가 없습니다</p> : sanctionRows(activeSanctions, "적용 중인 제재")}
+      {activePauses.length > 0 && <PauseRows title="도배로 멈춘 채팅" pauses={activePauses} chosenId={pause?.id ?? null} onPick={pickPause} />}
       {endedSanctions.length > 0 && (
         <section className="ops-group">
           <h2 className="ops-subtitle">끝난 제재</h2>
           {sanctionRows(endedSanctions, "끝난 제재")}
         </section>
       )}
+      {endedPauses.length > 0 && <PauseRows title="최근 7일에 멈췄던 채팅" pauses={endedPauses} chosenId={pause?.id ?? null} onPick={pickPause} />}
     </>
   );
 
@@ -277,6 +284,8 @@ export function ModerationTab() {
         <h2 className="page-part-title ops-pane-title">새 제재</h2>
         <SanctionForm accountId={null} onCreated={(id) => setSanctionPick({ kind: "sanction", id })} />
       </>
+    ) : pause !== null ? (
+      <PauseDetail key={pause.id} pause={pause} onSanctioned={(id) => setSanctionPick({ kind: "sanction", id })} />
     ) : sanction === null ? (
       <p className="ops-none">고른 제재가 없습니다</p>
     ) : (
@@ -298,6 +307,23 @@ export function ModerationTab() {
       </article>
     );
 
+  const viewSwitch = (
+    <Segmented<ModerationView>
+      label="보기"
+      variant="plain"
+      size="sm"
+      value={view}
+      options={[
+        { value: "reports", label: `신고 ${openReports.length}` },
+        { value: "chat", label: "채팅" },
+        { value: "sanctions", label: `제재 중 ${activeSanctions.length + activePauses.length}` },
+      ]}
+      onChange={setView}
+    />
+  );
+
+  if (view === "chat") return <ChatModeration viewSwitch={viewSwitch} />;
+
   return (
     <SplitView
       opened={opened}
@@ -305,17 +331,7 @@ export function ModerationTab() {
       list={
         <>
           <div className="ops-filter">
-            <Segmented<ModerationView>
-              label="보기"
-              variant="plain"
-              size="sm"
-              value={view}
-              options={[
-                { value: "reports", label: `신고 ${openReports.length}` },
-                { value: "sanctions", label: `제재 중 ${activeSanctions.length}` },
-              ]}
-              onChange={setView}
-            />
+            {viewSwitch}
             {view === "sanctions" && (
               <button
                 type="button"

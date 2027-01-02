@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { formatFullDateTime, type OpsBroadcastItem, type SanctionItem } from "../../api/community";
-import { broadcastPeriod, broadcastState, reachText, sanctionEndedLabel, sanctionUntil } from "./communityModel";
+import { type ChatPauseItem, formatFullDateTime, type OpsBroadcastItem, type SanctionItem } from "../../api/community";
+import { broadcastPeriod, broadcastState, needsOperator, pauseState, reachText, sanctionEndedLabel, sanctionUntil } from "./communityModel";
 
 const NOW = 1_800_000_000_000;
 
@@ -54,4 +54,27 @@ test("끝난 제재는 푼 것과 기한이 지난 것을 가르고 영구는 �
   expect(sanctionEndedLabel(sanction({ liftedAtMs: NOW }))).toBe("해제됨");
   expect(sanctionUntil(sanction({ expiresAtMs: null }))).toBe("기한 없음");
   expect(sanctionUntil(sanction({}))).toBe(`${formatFullDateTime(NOW)}까지`);
+});
+
+const pause = (patch: Partial<ChatPauseItem>): ChatPauseItem => ({
+  id: "p",
+  accountId: "acct",
+  authorName: "새벽매매",
+  reason: "repeat",
+  step: 1,
+  startedAtMs: NOW,
+  untilMs: NOW + 60_000,
+  liftedAtMs: null,
+  active: true,
+  ...patch,
+});
+
+test.each([
+  ["자동 1분", false, pause({})],
+  ["자동 10분", false, pause({ step: 2, untilMs: NOW + 600_000 })],
+  ["자동 1시간", true, pause({ step: 3, untilMs: NOW + 3_600_000 })],
+  ["끝남", false, pause({ step: 3, active: false })],
+  ["해제됨", false, pause({ step: 3, active: false, liftedAtMs: NOW })],
+])("멈춘 채팅은 %s으로 보이고 운영자 확인 여부는 %s다", (label, asks, item) => {
+  expect([pauseState(item), needsOperator(item)]).toEqual([label, asks]);
 });

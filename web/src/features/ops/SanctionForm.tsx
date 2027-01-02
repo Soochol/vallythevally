@@ -4,6 +4,7 @@ import { createOpsSanction, type SanctionDuration } from "../../api/community";
 import { ApiRequestError } from "../../api/http";
 import { useSelectionStore } from "../../stores/selection";
 import { Segmented } from "../ui/Segmented";
+import { OPS_SANCTIONS_KEY } from "./communityQueries";
 
 const SANCTION_DURATIONS = [
   { value: "1d", label: "1일" },
@@ -45,7 +46,7 @@ export function SanctionForm({ accountId, initialReason = "", onCreated }: Props
       setTypedAccount("");
       setReason("");
       showToast("제재를 등록했습니다", { tone: "info" });
-      await queryClient.invalidateQueries({ queryKey: ["ops", "community-sanctions"] });
+      await queryClient.invalidateQueries({ queryKey: OPS_SANCTIONS_KEY });
       onCreated?.(sanction.id);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "제재를 등록하지 못했습니다");

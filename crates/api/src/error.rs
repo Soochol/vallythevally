@@ -135,6 +135,10 @@ impl ApiError {
         Self { status: StatusCode::FORBIDDEN, code: "sanctioned", message: message.into(), retry_after_secs: None, retry_at_secs: None }
     }
 
+    pub fn chat_paused(message: impl Into<Cow<'static, str>>) -> Self {
+        Self { status: StatusCode::FORBIDDEN, code: "chat_paused", message: message.into(), retry_after_secs: None, retry_at_secs: None }
+    }
+
     pub const fn nickname_required() -> Self {
         Self::new(StatusCode::BAD_REQUEST, "nickname_required", "닉네임을 먼저 설정해 주세요")
     }

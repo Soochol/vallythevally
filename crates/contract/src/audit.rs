@@ -288,6 +288,7 @@ pub enum AuditEvent {
     OpsViewed { surface: OpsSurface },
     BroadcastSent { broadcast_id: String, kind: String, severity: String },
     BroadcastRetracted { broadcast_id: String },
+    ChatErased { scope: String, messages: u32 },
     VisitorAccessChanged { from: VisitorAccess, to: VisitorAccess },
     SignupChanged { from: OpsSignup, to: OpsSignup },
     RealtimeLimitsChanged { from: OpsRealtimeLimits, to: OpsRealtimeLimits },

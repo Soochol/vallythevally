@@ -40,12 +40,14 @@ interface SplitRowProps {
   readonly detail: ReactNode;
   readonly aside: ReactNode;
   readonly current: boolean;
+  readonly lead?: ReactNode;
   onSelect(): void;
 }
 
-export function SplitRow({ title, state, tone, detail, aside, current, onSelect }: SplitRowProps) {
+export function SplitRow({ title, state, tone, detail, aside, current, lead, onSelect }: SplitRowProps) {
   return (
-    <li>
+    <li className={lead === undefined ? undefined : "ops-row-led"}>
+      {lead}
       <button type="button" className="ops-row" aria-current={current ? "true" : undefined} onClick={onSelect}>
         <span className="ops-row-line">
           <strong>{title}</strong>

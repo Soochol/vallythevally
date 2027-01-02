@@ -621,7 +621,7 @@ const HELP: readonly (readonly [string, readonly (readonly [string, string])[]])
 const overlaps = (a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-async function setupOpsCommunity(page: Page, scenario: Scenario, seeds: Pick<CommunityFixtureOptions, "broadcasts" | "reports" | "sanctions" | "posts">): Promise<CommunityFixture> {
+async function setupOpsCommunity(page: Page, scenario: Scenario, seeds: Pick<CommunityFixtureOptions, "broadcasts" | "reports" | "sanctions" | "posts" | "chatMessages" | "chatPauses">): Promise<CommunityFixture> {
   await page.clock.setFixedTime(scenario.now);
   setupPublicOpsSession(scenario, { roles: ["operator"] });
   return new CommunityFixture(scenario, { accountId: "acct-op", roles: ["operator"], now: () => scenario.now, ...seeds });
@@ -759,6 +759,134 @@ test("신고·제재는 검토할 신고 수를 탭에 보이고 글을 숨기�
   await sanction.getByRole("button", { name: "제재 적용" }).click();
   await expect(filter(page, /^제재 중 1$/)).toBeVisible();
   expect(sent(scenario, "/v1/ops/community/sanctions").postDataJSON()).toEqual({ accountId: "acct-spammer", duration: "7d", reason: "광고" });
+});
+
+const DAY = 24 * HOUR;
+
+const sampleChat = (now: number): NonNullable<CommunityFixtureOptions["chatMessages"]> => ([
+  { id: 1, accountId: "acct-turtle", authorName: "느린거북", body: "나흘 전에 한 말", createdAtMs: now - 4 * DAY },
+  { id: 2, accountId: "acct-turtle", authorName: "느린거북", body: "이틀 전에 한 말", createdAtMs: now - 2 * DAY },
+  { id: 3, accountId: "acct-spammer", authorName: "새벽매매", body: "광고 첫 번째", createdAtMs: now - 5 * HOUR },
+  { id: 4, accountId: "acct-turtle", authorName: "느린거북", body: "광고 누르지 마세요", createdAtMs: now - HOUR / 2 },
+  { id: 5, accountId: "acct-spammer", authorName: "새벽매매", body: "광고 두 번째", createdAtMs: now - HOUR / 3 },
+] as const).map((message) => ({ ...message, authorIsOperator: false, isMine: false, hidden: false }));
+
+async function openOpsChat(page: Page, scenario: Scenario) {
+  await setupOpsCommunity(page, scenario, { chatMessages: sampleChat(scenario.now), reports: [report(scenario.now, { id: "rep-chat", targetKind: "chat", targetId: "3", targetPreview: "광고 첫 번째" })] });
+  await page.goto("/ops");
+  await tab(page, "신고·제재").click();
+  await filter(page, /^채팅$/).click();
+  const rows = opsMain(page).getByRole("list", { name: "채팅 메시지" }).locator(".ops-row");
+  await expect(rows).toHaveCount(5);
+  return rows;
+}
+
+const eraseRequest = (scenario: Scenario) => sent(scenario, "/v1/ops/community/chat/erase").postDataJSON();
+
+test("채팅 보기에서 메시지를 찾아 고른 것만 지우고 한 사람의 메시지를 모두 지운다", async ({ page, scenario }) => {
+  const rows = await openOpsChat(page, scenario);
+  const main = opsMain(page);
+  await expect(rows.first()).toContainText("광고 두 번째");
+  await main.getByRole("searchbox", { name: "이름이나 내용으로 찾기" }).fill("느린거북");
+  await expect(rows).toHaveCount(3);
+  await main.getByRole("checkbox", { name: "느린거북: 나흘 전에 한 말 고르기" }).check();
+  await main.getByRole("checkbox", { name: "느린거북: 이틀 전에 한 말 고르기" }).check();
+  await main.getByRole("button", { name: "고른 2건 삭제" }).click();
+  const chosen = page.getByRole("dialog", { name: "고른 메시지를 지울까요?" });
+  await expect(chosen.getByRole("status")).toHaveText("2건을 모두에게서 지웁니다. 되돌릴 수 없습니다.");
+  await chosen.getByRole("button", { name: "2건 지우기" }).click();
+  await expect(toasts(page)).toContainText("메시지 2건을 지웠습니다");
+  await expect(rows).toHaveCount(1);
+  await expect(main.getByRole("button", { name: "비우기", exact: true })).toBeVisible();
+
+  await main.getByRole("searchbox", { name: "이름이나 내용으로 찾기" }).fill("");
+  await expect(rows).toHaveCount(3);
+  await rows.filter({ hasText: "광고 첫 번째" }).click();
+  await expect(main.getByRole("heading", { name: "새벽매매의 메시지" })).toBeVisible();
+  await expect(main.getByRole("list", { name: "앞뒤 대화" }).getByRole("listitem")).toHaveCount(3);
+  await main.getByRole("button", { name: "이 사람 메시지 모두 삭제 (2)" }).click();
+  const author = page.getByRole("dialog", { name: "새벽매매의 메시지를 모두 지울까요?" });
+  await expect(author.getByRole("status")).toContainText("이 가운데 1건은 신고된 메시지라");
+  await author.getByRole("button", { name: "2건 지우기" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("광고 누르지 마세요");
+});
+
+for (const [range, count, scope] of [
+  ["최근 1시간", 2, { kind: "recent", hours: 1 }],
+  ["최근 24시간", 3, { kind: "recent", hours: 24 }],
+  ["1일 지난 것", 2, { kind: "older", days: 1 }],
+  ["3일 지난 것", 1, { kind: "older", days: 3 }],
+] as const) {
+  test(`채팅 비우기에서 ${range}을 고르면 그 범위의 건수를 보이고 지운다`, async ({ page, scenario }) => {
+    const rows = await openOpsChat(page, scenario);
+    await opsMain(page).getByRole("button", { name: "비우기", exact: true }).click();
+    const drop = page.getByRole("dialog", { name: "채팅 비우기" });
+    await drop.getByRole("radio", { name: range }).click();
+    await expect(drop.getByRole("status")).toContainText(`${count}건을 모두에게서 지웁니다`);
+    await drop.getByRole("button", { name: `${count}건 지우기` }).click();
+    await expect(rows).toHaveCount(5 - count);
+    expect(eraseRequest(scenario)).toEqual({ scope, asOfMs: scenario.now });
+  });
+}
+
+test("채팅 전체 비우기는 비우기를 입력해야 지울 수 있다", async ({ page, scenario }) => {
+  await openOpsChat(page, scenario);
+  const main = opsMain(page);
+  await main.getByRole("button", { name: "비우기", exact: true }).click();
+  const drop = page.getByRole("dialog", { name: "채팅 비우기" });
+  await drop.getByRole("radio", { name: "전체" }).click();
+  const erase = drop.getByRole("button", { name: "5건 지우기" });
+  await expect(erase).toBeDisabled();
+  await drop.getByRole("textbox", { name: "확인하려면 비우기 입력" }).fill("비우기");
+  await erase.click();
+  await expect(main.getByText("채팅이 없습니다")).toBeVisible();
+  await expect(main.getByText("고른 메시지가 없습니다")).toBeVisible();
+});
+
+test("휴대폰에서도 채팅 비우기와 메시지 상세가 화면을 넘지 않는다", async ({ page, scenario }) => {
+  await page.setViewportSize(PHONE.viewport);
+  const rows = await openOpsChat(page, scenario);
+  const main = opsMain(page);
+  await main.getByRole("button", { name: "비우기", exact: true }).click();
+  const drop = page.getByRole("dialog", { name: "채팅 비우기" });
+  await expect(drop.getByRole("button", { name: "2건 지우기" })).toBeInViewport({ ratio: 1 });
+  await expectNoHorizontalScroll(page);
+  await drop.getByRole("button", { name: "취소" }).click();
+  await rows.first().click();
+  await expect(main.getByRole("button", { name: "이 사람 메시지 모두 삭제 (2)" })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await main.getByRole("button", { name: "메시지 삭제" }).click();
+  await page.getByRole("dialog", { name: "메시지를 지울까요?" }).getByRole("button", { name: "1건 지우기" }).click();
+  await expect(rows).toHaveCount(4);
+  await expect(rows.first()).toBeVisible();
+});
+
+test("도배로 멈춘 채팅은 제재 목록에 보이고 세 번째부터 탭 수에 들어가며 풀거나 제재할 수 있다", async ({ page, scenario }) => {
+  const now = scenario.now;
+  await setupOpsCommunity(page, scenario, {
+    chatPauses: [
+      { id: "cps-third", accountId: "acct-spammer", authorName: "새벽매매", reason: "repeat", step: 3, startedAtMs: now - HOUR / 6, untilMs: now + (5 * HOUR) / 6, liftedAtMs: null, active: true },
+      { id: "cps-first", accountId: "acct-turtle", authorName: "느린거북", reason: "burst", step: 1, startedAtMs: now - 30_000, untilMs: now + 30_000, liftedAtMs: null, active: true },
+      { id: "cps-old", accountId: "acct-spammer", authorName: "새벽매매", reason: "repeat", step: 2, startedAtMs: now - HOUR, untilMs: now - (5 * HOUR) / 6, liftedAtMs: null, active: false },
+    ],
+  });
+  await page.goto("/ops");
+  const main = opsMain(page);
+  await expect(tab(page, "신고·제재")).toHaveText("신고·제재1");
+  await tab(page, "신고·제재").click();
+  await filter(page, /^제재 중 2$/).click();
+  const paused = main.getByRole("list", { name: "도배로 멈춘 채팅" }).getByRole("button");
+  await expect(paused.filter({ hasText: "느린거북" })).toContainText("자동 1분쉬지 않고 보냄, 24시간 안에 1번째");
+  await expect(main.getByRole("list", { name: "최근 7일에 멈췄던 채팅" }).getByRole("button")).toContainText("끝남");
+
+  await paused.filter({ hasText: "새벽매매" }).click();
+  await expect(main.getByText("자동 1시간, ")).toBeVisible();
+  await expect(main.getByRole("region", { name: "작성자 제재" }).getByRole("textbox", { name: "제재 사유" })).toHaveValue("채팅 도배");
+  await main.getByRole("button", { name: "해제", exact: true }).click();
+  await expect(toasts(page)).toContainText("채팅 멈춤을 해제했습니다");
+  await expect(paused).toHaveCount(1);
+  await expect(tab(page, "신고·제재")).toHaveText("신고·제재");
 });
 
 test("처리하던 신고와 적던 제재는 새 신고가 와도 그대로 남고 새 신고 수는 탭에 보인다", async ({ page, scenario }) => {

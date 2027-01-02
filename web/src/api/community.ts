@@ -223,6 +223,23 @@ export interface SanctionItem {
   readonly active: boolean;
 }
 
+export interface ChatPauseItem {
+  readonly id: string;
+  readonly accountId: string;
+  readonly authorName: string | null;
+  readonly reason: "repeat" | "burst";
+  readonly step: number;
+  readonly startedAtMs: number;
+  readonly untilMs: number;
+  readonly liftedAtMs: number | null;
+  readonly active: boolean;
+}
+
+export interface OpsSanctions {
+  readonly sanctions: readonly SanctionItem[];
+  readonly chatPauses: readonly ChatPauseItem[];
+}
+
 export interface FetchPostsParams {
   readonly kind?: PostKind;
   readonly feed?: BoardFeed;
@@ -519,8 +536,54 @@ export function resolveReports(targetKind: OpsReportItem["targetKind"], targetId
   );
 }
 
-export function fetchOpsSanctions(signal?: AbortSignal): Promise<{ sanctions: readonly SanctionItem[] }> {
-  return getJson<{ sanctions: readonly SanctionItem[] }>("/v1/ops/community/sanctions", signal);
+export interface OpsChatMessage extends ChatMessageItem {
+  readonly reportCount: number;
+}
+
+export interface OpsChatPage {
+  readonly messages: readonly OpsChatMessage[];
+  readonly hasMore: boolean;
+}
+
+export interface OpsChatDetail {
+  readonly conversation: readonly OpsChatMessage[];
+  readonly authorMessageCount: number;
+}
+
+export type ChatEraseScope =
+  | { readonly kind: "messages"; readonly ids: readonly number[] }
+  | { readonly kind: "author"; readonly accountId: string }
+  | { readonly kind: "recent"; readonly hours: 1 | 24 }
+  | { readonly kind: "older"; readonly days: 1 | 3 }
+  | { readonly kind: "all" };
+
+export interface ErasableChatCount {
+  readonly count: number;
+  readonly reportedCount: number;
+  readonly asOfMs: number;
+}
+
+export function fetchOpsChat(text: string, before: number | null, signal?: AbortSignal): Promise<OpsChatPage> {
+  const query = new URLSearchParams();
+  if (text !== "") query.set("q", text);
+  if (before !== null) query.set("before", String(before));
+  return getJson<OpsChatPage>(`/v1/ops/community/chat?${query}`, signal);
+}
+
+export function fetchOpsChatDetail(id: number, signal?: AbortSignal): Promise<OpsChatDetail> {
+  return getJson<OpsChatDetail>(`/v1/ops/community/chat/${id}`, signal);
+}
+
+export function countErasableChat(scope: ChatEraseScope): Promise<ErasableChatCount> {
+  return sendJson<ErasableChatCount>("POST", "/v1/ops/community/chat/count", JSON.stringify({ scope }));
+}
+
+export function eraseChat(scope: ChatEraseScope, asOfMs: number): Promise<{ readonly erased: number }> {
+  return sendJson<{ readonly erased: number }>("POST", "/v1/ops/community/chat/erase", JSON.stringify({ scope, asOfMs }));
+}
+
+export function fetchOpsSanctions(signal?: AbortSignal): Promise<OpsSanctions> {
+  return getJson<OpsSanctions>("/v1/ops/community/sanctions", signal);
 }
 
 export function createOpsSanction(payload: {
@@ -537,4 +600,8 @@ export function createOpsSanction(payload: {
 
 export function deleteOpsSanction(id: string): Promise<void> {
   return deleteJson(`/v1/ops/community/sanctions/${encodeURIComponent(id)}`);
+}
+
+export function liftChatPause(id: string): Promise<void> {
+  return deleteJson(`/v1/ops/community/chat-pauses/${encodeURIComponent(id)}`);
 }

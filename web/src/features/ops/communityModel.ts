@@ -1,4 +1,4 @@
-import { type BroadcastKind, type BroadcastSeverity, formatFullDateTime, type OpsBroadcastItem, type OpsReportItem, type SanctionItem } from "../../api/community";
+import { type BroadcastKind, type BroadcastSeverity, type ChatPauseItem, formatFullDateTime, type OpsBroadcastItem, type OpsReportItem, type SanctionItem } from "../../api/community";
 
 export type BroadcastState = "live" | "expired" | "retracted";
 
@@ -32,4 +32,20 @@ export function sanctionUntil(sanction: SanctionItem): string {
 
 export function isDeletedPost(report: OpsReportItem): boolean {
   return report.targetKind === "post" && report.targetPreview === null;
+}
+
+const REPEAT_OFFENDER_STEP = 3;
+
+export const CHAT_PAUSE_REASONS: Record<ChatPauseItem["reason"], string> = { repeat: "같은 말 되풀이", burst: "쉬지 않고 보냄" };
+
+export const needsOperator = (pause: ChatPauseItem): boolean => pause.active && pause.step >= REPEAT_OFFENDER_STEP;
+
+export function pauseLength(pause: ChatPauseItem): string {
+  const minutes = Math.round((pause.untilMs - pause.startedAtMs) / 60_000);
+  return minutes >= 60 ? `${minutes / 60}시간` : `${minutes}분`;
+}
+
+export function pauseState(pause: ChatPauseItem): string {
+  if (pause.liftedAtMs !== null) return "해제됨";
+  return pause.active ? `자동 ${pauseLength(pause)}` : "끝남";
 }

@@ -430,6 +430,77 @@ pub struct ChatListResponse {
     pub online_count: usize,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpsChatItemView {
+    #[serde(flatten)]
+    pub message: ChatMessageView,
+    pub report_count: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpsChatListResponse {
+    pub messages: Vec<OpsChatItemView>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpsChatDetailResponse {
+    pub conversation: Vec<OpsChatItemView>,
+    pub author_message_count: i64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum ChatEraseScope {
+    Messages { ids: Vec<i64> },
+    Author { account_id: String },
+    Recent { hours: i64 },
+    Older { days: i64 },
+    All,
+}
+
+impl ChatEraseScope {
+    pub fn label(&self) -> String {
+        match self {
+            ChatEraseScope::Messages { .. } => "messages".to_owned(),
+            ChatEraseScope::Author { .. } => "author".to_owned(),
+            ChatEraseScope::Recent { hours } => format!("recent_{hours}h"),
+            ChatEraseScope::Older { days } => format!("older_{days}d"),
+            ChatEraseScope::All => "all".to_owned(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CountChatRequest {
+    pub scope: ChatEraseScope,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CountChatResponse {
+    pub count: i64,
+    pub reported_count: i64,
+    pub as_of_ms: i64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EraseChatRequest {
+    pub scope: ChatEraseScope,
+    pub as_of_ms: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EraseChatResponse {
+    pub erased: usize,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SendChatRequest {
@@ -658,6 +729,52 @@ pub struct SanctionResponse {
 #[serde(rename_all = "camelCase")]
 pub struct SanctionListResponse {
     pub sanctions: Vec<SanctionView>,
+    pub chat_pauses: Vec<ChatPauseView>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatPauseReason {
+    Repeat,
+    Burst,
+}
+
+impl ChatPauseReason {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ChatPauseReason::Repeat => "repeat",
+            ChatPauseReason::Burst => "burst",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "repeat" => Some(ChatPauseReason::Repeat),
+            "burst" => Some(ChatPauseReason::Burst),
+            _ => None,
+        }
+    }
+
+    pub const fn explanation(self) -> &'static str {
+        match self {
+            ChatPauseReason::Repeat => "같은 말을 되풀이해",
+            ChatPauseReason::Burst => "너무 자주 보내",
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPauseView {
+    pub id: String,
+    pub account_id: String,
+    pub author_name: Option<String>,
+    pub reason: ChatPauseReason,
+    pub step: i64,
+    pub started_at_ms: i64,
+    pub until_ms: i64,
+    pub lifted_at_ms: Option<i64>,
+    pub active: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
