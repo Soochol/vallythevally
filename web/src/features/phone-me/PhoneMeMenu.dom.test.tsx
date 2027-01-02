@@ -9,6 +9,7 @@ import { useAccountStore } from "../../stores/account";
 import { useCommPanelStore } from "../../stores/commPanel";
 import { createTestQueryClient } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { untilIdle } from "../../test/untilIdle";
 import { nameOf } from "../backtest-page/drawer";
 import { readDraft } from "../backtest-page/draft";
 import type { ExperimentRun } from "../backtest-page/runs";
@@ -59,8 +60,6 @@ function renderMenu() {
 
 const valueOf = (place: string) => document.querySelector(`[data-me-place="${place}"] .phone-me-menu-value`)?.textContent;
 
-const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
-
 test("자료가 있으면 오늘 손익·백테스트·접속 수·새 답변을 줄에 보인다", async () => {
   data.sales = [{ day: "2026-12-18", code: "005930", name: "삼성전자", qty: 10, buyAmt: 700_000, sellAmt: 730_000, fee: 100, tax: 900 }];
   data.runs = [{ metrics: { totalReturn: -0.123 } }];
@@ -77,7 +76,7 @@ test("자료가 있으면 오늘 손익·백테스트·접속 수·새 답변을
 
 test("자료가 없으면 그 줄의 값을 비운다", async () => {
   renderMenu();
-  await settled();
+  await untilIdle();
 
   for (const place of ["journal", "backtest", "chat", "requests", "board"]) expect(valueOf(place)).toBeUndefined();
 });
