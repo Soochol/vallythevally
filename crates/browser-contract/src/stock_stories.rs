@@ -88,9 +88,21 @@ pub struct StockStoryScene {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
+pub struct StockStoryQuarter {
+    pub year: i32,
+    pub quarter: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
 pub struct StockStoryQuestion {
     pub title: String,
     pub when: String,
+    #[serde(default)]
+    pub due: Option<KstDate>,
+    #[serde(default)]
+    pub answered_by: Option<StockStoryQuarter>,
     pub known: String,
     pub unknown: String,
     pub sources: Vec<String>,
@@ -136,10 +148,29 @@ pub struct StockStoryEdition {
     pub title: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum StockFactWeight {
+    Rewrite,
+    Listed,
+    Routine,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct StockFact {
+    pub receipt_no: String,
+    pub line: String,
+    pub weight: StockFactWeight,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct StockStoryAnswer {
     pub story: Option<StockStory>,
     pub editions: Vec<StockStoryEdition>,
+    pub facts: Vec<StockFact>,
 }

@@ -41,7 +41,8 @@ test("장면이 있는 이야기는 그래프에서 장면을 넘겨 보고 까�
   await flow.getByRole("button", { name: "다음" }).click();
   await expect(scene).toContainText(SCENED_STORY.yearScenes[1]!.title);
   await expect(scene).toContainText("4월 1일부터 7월 31일까지");
-  await expect(scene).toContainText("2026년 2분기, 1년 전 4.7조");
+  await expect(scene).toContainText("57.2조 → 89.5조");
+  await expect(scene).toContainText("2026년 1분기부터 2026년 2분기까지 2번 발표");
   const box = (await page.getByTestId("stock-scene-plot").boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.95, box.y + 100);
   await expect(scene).toContainText(SCENED_STORY.yearScenes[2]!.title);
@@ -50,14 +51,30 @@ test("장면이 있는 이야기는 그래프에서 장면을 넘겨 보고 까�
   await flow.getByRole("radio", { name: "5년" }).click();
   await expect(flow.getByRole("heading", { level: 2 })).toHaveText("5년 동안 무슨 일이 있었나");
   await expect(scene).toContainText("1. 2022년 1월부터 2024년 1월까지");
-  await expect(scene).toContainText("6,000억 → 2.8조");
+  await expect(scene).toContainText("6,000억 → 2.4조");
 
   await expect(page.getByRole("region", { name: "지금은 왜 이런가" })).toContainText(SCENED_STORY.why!);
   await expect(page.getByRole("region", { name: "지금은 왜 이런가" })).toContainText("8.8배");
   await expect(page.getByRole("region", { name: "지금은 왜 이런가" }).getByRole("img")).toHaveCount(2);
-  await expect(page.getByRole("region", { name: "아직 정해지지 않은 것" }).getByRole("listitem")).toHaveCount(2);
+  const questions = page.getByRole("region", { name: "아직 정해지지 않은 것" }).getByRole("listitem");
+  await expect(questions).toHaveCount(2);
+  await expect(questions.first().getByText("2027년 1월 말", { exact: true })).toBeVisible();
   expect(await sections(page)).toEqual(["지나온 흐름", "지금은 왜 이런가", "아직 정해지지 않은 것", "기본적 지표", "가격과 수급"]);
   await expect(plot(page)).toHaveCount(0);
+});
+
+test("글 뒤에 실적이 나오면 목록에 붙고 질문의 답이 먼저 나온다", async ({ page, scenario }) => {
+  serveStockPage(scenario, SCENED_STORY, [], {
+    announcedProfits: [{ year: 2026, quarter: 4, announcedAt: "2027-01-08", operatingProfit: 110e12, receiptNo: "20270108000001" }],
+    filings: [{ date: "2026-12-09", name: "공급계약 체결", isSubsidiary: false, isCorrection: false, receiptNo: "20261209000001" }, { date: "2026-10-01", name: "소송 제기", isSubsidiary: false, isCorrection: false, receiptNo: "20261001000001" }],
+  }, [{ receiptNo: "20261209000001", line: "1,200억원 공급계약, 지난해 매출의 12%", weight: "rewrite" }]);
+  await page.goto(ADDRESS);
+  const after = page.getByRole("region", { name: "이 글 뒤에 생긴 일" });
+  await expect(after.getByRole("listitem")).toHaveText([/1월 8일실적4분기 영업이익 110조/, /12월 9일공시1,200억원 공급계약, 지난해 매출의 12%/]);
+  await expect(after.getByRole("link", { name: "1,200억원 공급계약, 지난해 매출의 12% 공시 새 탭" })).toHaveAttribute("href", /rcpNo=20261209000001/);
+  const first = page.getByRole("region", { name: "아직 정해지지 않은 것" }).getByRole("listitem").first();
+  await expect(first).toContainText("1월 8일에 답이 나왔습니다");
+  await expect(first).toContainText("4분기 영업이익 110조");
 });
 
 test("지난 이야기로 넘기면 이유와 사건도 그때 글로 바뀌고 목록에서 골라 돌아온다", async ({ page, scenario }) => {

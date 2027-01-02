@@ -6,6 +6,7 @@ import type { FinancialPoint } from "../../src/api/generated/FinancialPoint";
 import type { Fundamentals } from "../../src/api/generated/Fundamentals";
 import type { InvestorDay } from "../../src/api/generated/InvestorDay";
 import type { InvestorNetSharesDay } from "../../src/api/generated/InvestorNetSharesDay";
+import type { StockFact } from "../../src/api/generated/StockFact";
 import type { StockStory } from "../../src/api/generated/StockStory";
 import type { StockStoryAnswer } from "../../src/api/generated/StockStoryAnswer";
 import type { Scenario } from "../harness";
@@ -79,8 +80,8 @@ export const SCENED_STORY: StockStory = {
     { from: "2024-01-02", name: "회복", title: "이후 이익이 다시 늘었습니다", happened: "분기 영업이익이 이어서 늘었습니다.", thought: "좋은 때가 돌아왔다", sources: ["N1"] },
   ],
   questions: [
-    { title: "4분기 이익", when: "2027년 1월 말", known: "3분기 영업이익은 107.4조원입니다.", unknown: "4분기에도 늘었는지는 아직 발표되지 않았습니다.", sources: ["F4"] },
-    { title: "추가 공급 계약", when: "날짜 미정", known: "11월 5일 첫 계약을 맺었습니다.", unknown: "다음 계약의 규모는 알려지지 않았습니다.", sources: ["N1"] },
+    { title: "4분기 이익", when: "2027년 1월 말", due: null, answeredBy: null, known: "3분기 영업이익은 107.4조원입니다.", unknown: "4분기에도 늘었는지는 아직 발표되지 않았습니다.", sources: ["F4"] },
+    { title: "추가 공급 계약", when: "날짜 미정", due: null, answeredBy: null, known: "11월 5일 첫 계약을 맺었습니다.", unknown: "다음 계약의 규모는 알려지지 않았습니다.", sources: ["N1"] },
   ],
   up: [], down: [], events: [], watch: [], breaks: [],
 };
@@ -97,6 +98,7 @@ const point = (businessYear: number, quarter: number, value: number): FinancialP
 const QUARTER_PROFITS = [0.6, 0.7, 2.4, 2.8, 6.6, 10.4, 9.2, 6.5, 6.7, 4.7, 12.2, 20.1, 57.2, 89.5, 107.4];
 const YEAR_PROFITS = [[2021, 51.6], [2022, 43.4], [2023, -6.6], [2024, 32.7], [2025, 43.6]] as const;
 
+const ANNOUNCED = ["04-07", "07-07", "10-08"] as const;
 const DISCLOSED = ["05-15", "08-14", "11-05"] as const;
 
 const inventoryOf = (year: number, quarter: number, index: number): CompanyInventory => {
@@ -108,6 +110,7 @@ const inventoryOf = (year: number, quarter: number, index: number): CompanyInven
 
 const figuresOf = (year: number, quarter: number | null, profit: number): CompanyFigures => ({
   year, quarter,
+  announcedAt: quarter === null || quarter === 4 ? `${year + 1}-01-08` : `${year}-${ANNOUNCED[quarter - 1]!}`,
   disclosedAt: quarter === null || quarter === 4 ? `${year + 1}-03-12` : `${year}-${DISCLOSED[quarter - 1]!}`,
   operatingCashFlow: (profit + 8) * 1e12,
   capitalSpending: 12e12,
@@ -128,11 +131,11 @@ export const OLDER_STORIES: readonly StockStory[] = [
   { ...STORY, date: "2026-10-26", type: "방향을 찾는 중", title: "3분기 실적 발표를 기다리고 있습니다", lead: "실적이 나오기 전까지 주가가 좁게 움직였습니다.", events: [] },
 ];
 
-export function serveStockPage(scenario: Scenario, story: StockStory | null, older: readonly StockStory[] = []): void {
+export function serveStockPage(scenario: Scenario, story: StockStory | null, older: readonly StockStory[] = [], after: Partial<Pick<CompanyFiguresPage, "announcedProfits" | "filings">> = {}, facts: readonly StockFact[] = []): void {
   const stories = story === null ? [] : [story, ...older];
   scenario.on(symbolRead("story"), (request) => {
     const wanted = new URL(request.url()).searchParams.get("date");
-    return { body: { story: stories.find(({ date }) => wanted === null || date <= wanted) ?? null, editions: stories.map(({ date, title }) => ({ date, title })) } satisfies StockStoryAnswer };
+    return { body: { story: stories.find(({ date }) => wanted === null || date <= wanted) ?? null, editions: stories.map(({ date, title }) => ({ date, title })), facts: [...facts] } satisfies StockStoryAnswer };
   });
   scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "D", (request) => {
     const params = new URL(request.url()).searchParams;
@@ -155,9 +158,13 @@ export function serveStockPage(scenario: Scenario, story: StockStory | null, old
       },
     };
   });
+  scenario.reply(symbolRead("move-reasons/history"), { body: { symbol: STOCK, days: [] } });
   scenario.reply(symbolRead("company-figures"), {
     body: {
       symbol: STOCK,
+      announcedProfits: [],
+      filings: [],
+      ...after,
       earningShares: 5_846_279_000,
       quarters: QUARTER_PROFITS.map((profit, index) => figuresOf(2023 + Math.floor(index / 4), (index % 4) + 1, profit)),
       years: YEAR_PROFITS.map(([year, profit]) => figuresOf(year, null, profit)),

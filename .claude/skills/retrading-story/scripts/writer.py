@@ -19,7 +19,7 @@ def listed(properties, most):
 
 
 SCENE = {"from": TEXT, "name": TEXT, "title": TEXT, "happened": TEXT, "thought": TEXT, "sources": SOURCES}
-QUESTION = {"title": TEXT, "when": TEXT, "known": TEXT, "unknown": TEXT, "sources": SOURCES}
+QUESTION = {"title": TEXT, "when": TEXT, "due": TEXT, "quarter": TEXT, "known": TEXT, "unknown": TEXT, "sources": SOURCES}
 STORY = {
     "title": TEXT, "lead": TEXT, "why": TEXT, "headlineSources": SOURCES,
     "yearScenes": listed(SCENE, 6), "fiveYearScenes": listed(SCENE, 6), "questions": listed(QUESTION, 3),

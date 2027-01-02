@@ -10,6 +10,12 @@ YEAR_TURNS = (0.1, 9)
 FIVE_YEAR_TURNS = (0.2, 9)
 FIVE_YEARS_OF_QUARTERS = 20
 SHORTEST_LONG_HISTORY = 400
+TYPES = {
+    ("up", "up"): "숫자가 받쳐 주는 상승", ("up", "down"): "기대가 앞선 상승",
+    ("down", "up"): "이익은 느는데 외면받음", ("down", "down"): "주가와 이익이 함께 내려감",
+    ("up", "loss"): "적자 속 기대로 오름", ("down", "loss"): "적자 속에 내려감",
+}
+UNDECIDED = "방향을 찾는 중"
 INDEX_NAMES = {"kospi": "코스피", "kosdaq": "코스닥"}
 
 
@@ -80,12 +86,7 @@ def profit_direction(quarters):
 def story_type(source):
     if len(source["articles"]) < STORY_ARTICLES:
         return "뚜렷한 이야기 없음"
-    names = {
-        ("up", "up"): "숫자가 받쳐 주는 상승", ("up", "down"): "기대가 앞선 상승",
-        ("down", "up"): "이익은 느는데 외면받음", ("down", "down"): "주가와 이익이 함께 내려감",
-        ("up", "loss"): "적자 속 기대로 오름", ("down", "loss"): "적자 속에 내려감",
-    }
-    return names.get((price_direction(source["bars"]), profit_direction(source["quarters"])), "방향을 찾는 중")
+    return TYPES.get((price_direction(source["bars"]), profit_direction(source["quarters"])), UNDECIDED)
 
 
 def price_fact(bars):

@@ -14,6 +14,7 @@ use server::api::Market;
 use market_time::Clock;
 use server::config::Secret;
 use server::financials::Financials;
+use server::financials::announcements::Reading;
 use server::financials::client::{Client, MARKET_DISCLOSURE_TYPES};
 use server::financials::market_disclosures::{
     MARKET_DISCLOSURE_INTRADAY_INTERVAL_SECS, MARKET_DISCLOSURE_OFFHOURS_INTERVAL_SECS, MarketDisclosureSchedule, is_intraday, next_poll_at, sync_once, sync_window,
@@ -44,6 +45,7 @@ struct FakeOpenDartState {
     fail_once_key: Option<(String, u64)>,
     force_status: Option<StatusCode>,
     force_dart_status: Option<String>,
+    documents: BTreeMap<String, String>,
 }
 
 struct FakeOpenDart {
@@ -100,6 +102,13 @@ async fn handle_dart(
     }
     if let Some(dart_status) = guard.force_dart_status.clone() {
         return axum::Json(json!({"status": dart_status, "message": "forced"})).into_response();
+    }
+    if endpoint == "document.xml" {
+        let Some(markup) = guard.documents.get(&params["rcept_no"]) else { return "<result><status>014</status></result>".into_response(); };
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("filing.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        std::io::Write::write_all(&mut zip, markup.as_bytes()).unwrap();
+        return zip.finish().unwrap().into_inner().into_response();
     }
     if endpoint != "list.json" {
         return StatusCode::NOT_FOUND.into_response();
@@ -617,4 +626,89 @@ fn catchup_window_covers_outages_past_14_days_and_clamps_to_30_day_retention() {
     };
     let (is_backfill, bgn_de, end_de, prune_before) = sync_window(today, Some(&outage_40d), schedule);
     assert_eq!((is_backfill, bgn_de.as_str(), end_de.as_str(), prune_before.as_str()), (false, "20261031", "20261130", "20261031"));
+}
+
+#[tokio::test]
+async fn past_earnings_announcements_are_read_once_a_quarter_and_new_ones_come_with_the_market_disclosures() {
+    let dart = FakeOpenDart::start().await;
+    let earnings = |receipt: &str, day: &str, title: &str| dart_item(receipt, day, "00126380", "005930", "삼성전자", title, "유");
+    dart.set_page("I", 1, json!({"status": "000", "page_no": 1, "total_page": 1, "list": [
+        earnings("20261008000001", "20261008", "연결재무제표기준영업(잠정)실적(공정공시)"),
+        earnings("20261029000001", "20261029", "[기재정정]연결재무제표기준영업(잠정)실적(공정공시)"),
+        earnings("20261030000001", "20261030", "영업(잠정)실적(공정공시)(자회사의 주요경영사항)"),
+        earnings("20261031000001", "20261031", "수시공시의무관련사항(공정공시)")
+    ]}));
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open_for_collection(&dir.path().join("financials.db")).await.unwrap();
+    let clock = Clock::frozen(at(day(2026, 11, 9), 9, 0, 0));
+    let service = Financials::new(Some(dart.client()), store.clone(), clock.clone());
+    service.read_announcements().await.unwrap();
+    assert_eq!(store.announcements("00126380").await.unwrap().iter().map(|one| (one.announced_on, one.is_correction)).collect::<Vec<_>>(), [(day(2026, 10, 8), false), (day(2026, 10, 29), true)]);
+
+    let asked = dart.requests();
+    let windows: Vec<_> = asked.iter().map(|(_, params)| (params["bgn_de"].as_str(), params["end_de"].as_str())).collect();
+    assert!(asked.iter().all(|(_, params)| params["pblntf_detail_ty"] == "I002"));
+    assert_eq!((windows.len(), &windows[..3], windows[20]), (21, &[("20261001", "20261109"), ("20260701", "20260930"), ("20260401", "20260630")][..], ("20211001", "20211231")));
+    assert_eq!(service.read_announcements().await, Ok(0));
+    assert_eq!(dart.requests().len(), asked.len());
+
+    dart.set_page("I", 1, json!({"status": "000", "page_no": 1, "total_page": 1, "list": [earnings("20261109000001", "20261109", "영업(잠정)실적(공정공시)")]}));
+    sync_once(&dart.client(), &store, &clock, MarketDisclosureSchedule::default()).await.unwrap();
+    assert_eq!(store.announcements("00126380").await.unwrap().iter().map(|one| one.announced_on).collect::<Vec<_>>(), [day(2026, 10, 8), day(2026, 10, 29), day(2026, 11, 9)]);
+    let filings = store.filings("00126380").await.unwrap();
+    assert_eq!(filings.iter().map(|filing| (filing.filed_on, filing.name.as_str())).collect::<Vec<_>>(), [(day(2026, 11, 9), "잠정실적 발표")]);
+}
+
+#[tokio::test]
+async fn a_daily_limit_leaves_the_quarter_to_be_read_again() {
+    let dart = FakeOpenDart::start().await;
+    dart.state.lock().unwrap().force_dart_status = Some("020".into());
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open_for_collection(&dir.path().join("financials.db")).await.unwrap();
+    let service = Financials::new(Some(dart.client()), store, Clock::frozen(at(day(2026, 11, 9), 9, 0, 0)));
+    assert_eq!(service.read_announcements().await, Err(Failure::RateLimited));
+    dart.state.lock().unwrap().force_dart_status = None;
+    let asked = dart.requests().len();
+    assert_eq!(service.read_announcements().await, Ok(0));
+    assert_eq!(dart.requests().len(), asked + 21);
+}
+
+#[tokio::test]
+async fn notable_filing_bodies_are_read_once_as_plain_text() {
+    let dart = FakeOpenDart::start().await;
+    let filing = |receipt: &str, stock: &str, title: &str| dart_item(receipt, "20261109", "00126380", stock, "삼성전자", title, "유");
+    dart.set_page("I", 1, json!({"status": "000", "page_no": 1, "total_page": 1, "list": [
+        filing("20261109000001", "005930", "[기재정정]단일판매ㆍ공급계약체결"),
+        filing("20261109000002", "005930", "주주총회소집결의"),
+    ]}));
+    dart.state.lock().unwrap().documents.insert("20261109000001".into(), "<style>p{}</style><p>계약금액 <b>1,200억원</b></p>".into());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("financials.db");
+    let store = Store::open_for_collection(&path).await.unwrap();
+    let clock = Clock::frozen(at(day(2026, 11, 9), 9, 0, 0));
+    sync_once(&dart.client(), &store, &clock, MarketDisclosureSchedule::default()).await.unwrap();
+    let service = Financials::new(Some(dart.client()), store.clone(), clock);
+    assert_eq!(service.read_bodies(Reading::Filing).await, Ok(1));
+    assert_eq!(service.read_bodies(Reading::Filing).await, Ok(0));
+    let mut reader = <sqlx::SqliteConnection as sqlx::Connection>::connect(&format!("sqlite:{}", path.display())).await.unwrap();
+    let saved: Vec<(String, String, bool)> = sqlx::query_as("SELECT stock_code, body, correction FROM notable_filings").fetch_all(&mut reader).await.unwrap();
+    assert_eq!(saved, [("005930".to_owned(), "계약금액 1,200억원".to_owned(), true)]);
+}
+
+#[tokio::test]
+async fn filings_without_a_body_are_tried_five_times_and_never_hold_back_the_others() {
+    let dart = FakeOpenDart::start().await;
+    let filing = |receipt: &str| dart_item(receipt, "20261109", "00126380", "005930", "삼성전자", "유상증자결정", "유");
+    dart.set_page("I", 1, json!({"status": "000", "page_no": 1, "total_page": 1, "list": [filing("20261109000001"), filing("20261109000002"), filing("20261109000003"), filing("20261109000004"), filing("20261109000005")]}));
+    dart.state.lock().unwrap().documents.insert("20261109000001".into(), "<p>본문</p>".into());
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open_for_collection(&dir.path().join("financials.db")).await.unwrap();
+    let service_at = |hours: i64| Financials::new(Some(dart.client()), store.clone(), Clock::frozen(at(day(2026, 11, 9), 9, 0, 0).plus_secs(hours * 3600)));
+    sync_once(&dart.client(), &store, &Clock::frozen(at(day(2026, 11, 9), 9, 0, 0)), MarketDisclosureSchedule::default()).await.unwrap();
+    assert_eq!(store.filings("00126380").await.unwrap().len(), 5);
+    assert_eq!(service_at(0).read_bodies(Reading::Filing).await, Ok(1));
+    for hours in [24, 48, 72, 168] { assert_eq!(service_at(hours).read_bodies(Reading::Filing).await, Ok(0)); }
+    let asked = dart.requests().len();
+    assert_eq!(service_at(200).read_bodies(Reading::Filing).await, Ok(0));
+    assert_eq!(dart.requests().len(), asked);
 }

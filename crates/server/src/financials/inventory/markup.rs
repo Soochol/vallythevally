@@ -55,7 +55,7 @@ fn span(tag: &str, name: &str) -> usize {
     digits.parse().unwrap_or(1).clamp(1, MOST_SPANNED)
 }
 
-fn decoded(text: &str) -> String {
+pub(in crate::financials) fn decoded(text: &str) -> String {
     [("&nbsp;", " "), ("&#160;", " "), ("&cr;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&middot;", "·"), ("&amp;", "&")].iter().fold(text.to_owned(), |text, (entity, letter)| text.replace(entity, letter))
 }
 

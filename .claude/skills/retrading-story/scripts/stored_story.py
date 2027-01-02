@@ -55,6 +55,15 @@ def picked(item, names):
     return {name: item[name] for name in names}
 
 
+def stored_question(item):
+    quarter = item.get("quarter")
+    return {
+        **picked(item, ("title", "when", "known", "unknown", "sources")),
+        "due": item.get("due") or None,
+        "answeredBy": {"year": int(quarter[:4]), "quarter": int(quarter[5])} if quarter else None,
+    }
+
+
 def stored_story(result, source):
     if result["held"]:
         raise NotPublishable("보류된 이야기입니다")
@@ -74,6 +83,6 @@ def stored_story(result, source):
         "why": story["why"],
         "yearScenes": [picked(scene, SCENE) for scene in story["yearScenes"]],
         "fiveYearScenes": [picked(scene, SCENE) for scene in story["fiveYearScenes"]],
-        "questions": [picked(item, ("title", "when", "known", "unknown", "sources")) for item in story["questions"]],
+        "questions": [stored_question(item) for item in story["questions"]],
         "sources": cited_sources(result, source),
     }

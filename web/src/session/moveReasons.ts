@@ -13,6 +13,7 @@ import { refetchWhileMarketOpen } from "./marketOverview";
 
 export const MOVE_REASON_REFRESH_MS = 60_000;
 export const MOVE_REASON_HISTORY_PAGE_DAYS = 30;
+const MOVE_REASON_HISTORY_STALE_MS = 30 * 60_000;
 
 const historyPath = (symbol: SymbolCode, limit: number, before: KstDate | null) =>
   `/api/symbols/${encodeURIComponent(symbol)}/move-reasons/history?limit=${limit}${before === null ? "" : `&before=${before.replaceAll("-", "")}`}`;
@@ -27,6 +28,14 @@ export const moveReasonHistoryQuery = (symbol: SymbolCode, today: KstDate) =>
     initialPageParam: null as KstDate | null,
     getNextPageParam: nextMoveReasonHistoryPage,
     staleTime: Infinity,
+    ...NETWORK_READ_RETRY,
+  });
+
+export const moveReasonsBeforeQuery = (symbol: SymbolCode, before: KstDate | null) =>
+  queryOptions({
+    queryKey: ["move-reasons-before", symbol, before],
+    queryFn: async ({ signal }) => (await getJson<MoveReasonHistory>(historyPath(symbol, MOVE_REASON_HISTORY_PAGE_DAYS, before), signal)).days,
+    staleTime: MOVE_REASON_HISTORY_STALE_MS,
     ...NETWORK_READ_RETRY,
   });
 

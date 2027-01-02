@@ -24,6 +24,7 @@ pub type TransmissionLog = Arc<std::sync::Mutex<Vec<tokio::time::Instant>>>;
 const ATTEMPTS: u64 = 3;
 const REQUEST_SPACING: Duration = Duration::from_millis(250);
 pub const MARKET_DISCLOSURE_TYPES: [&str; 4] = ["B", "I", "C", "E"];
+const FAIR_DISCLOSURE: &str = "I002";
 const MAX_MARKET_DISCLOSURE_PAGES: u64 = 1000;
 const MAX_UNZIPPED_BYTES: u64 = 128 * 1024 * 1024;
 
@@ -361,18 +362,29 @@ impl Client {
     ) -> Result<Vec<MarketDisclosure>, Interrupt> {
         let mut merged = BTreeMap::new();
         for pblntf_ty in MARKET_DISCLOSURE_TYPES {
-            for row in self.market_disclosures_by_type_checked(bgn_de, end_de, pblntf_ty, fetched_at, &is_halted).await? {
+            for row in self.disclosures_by_type_checked(bgn_de, end_de, pblntf_ty, None, fetched_at, &is_halted).await? {
                 merged.insert(row.rcept_no.clone(), row);
             }
         }
         Ok(merged.into_values().collect())
     }
 
-    async fn market_disclosures_by_type_checked(
+    pub(super) async fn fair_disclosures_checked(
+        &self,
+        bgn_de: &str,
+        end_de: &str,
+        fetched_at: i64,
+        is_halted: impl Fn() -> bool,
+    ) -> Result<Vec<MarketDisclosure>, Interrupt> {
+        self.disclosures_by_type_checked(bgn_de, end_de, "I", Some(FAIR_DISCLOSURE), fetched_at, &is_halted).await
+    }
+
+    async fn disclosures_by_type_checked(
         &self,
         bgn_de: &str,
         end_de: &str,
         pblntf_ty: &str,
+        detail: Option<&str>,
         fetched_at: i64,
         is_halted: &impl Fn() -> bool,
     ) -> Result<Vec<MarketDisclosure>, Interrupt> {
@@ -383,13 +395,14 @@ impl Client {
             if page > MAX_MARKET_DISCLOSURE_PAGES {
                 return Err(Failure::InvalidResponse.into());
             }
-            let params = [
+            let mut params = vec![
                 ("bgn_de", bgn_de.to_owned()),
                 ("end_de", end_de.to_owned()),
                 ("pblntf_ty", pblntf_ty.to_owned()),
                 ("page_no", page.to_string()),
                 ("page_count", "100".to_owned()),
             ];
+            params.extend(detail.map(|detail| ("pblntf_detail_ty", detail.to_owned())));
             let value = self.direct_json("list.json", &params, is_halted).await?;
             if value["status"] == "013" {
                 return if page == 1 { Ok(Vec::new()) } else { Err(Failure::InvalidResponse.into()) };

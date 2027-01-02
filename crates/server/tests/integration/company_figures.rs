@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use domain::KstDate;
+use server::financials::{announcements::Announcement, earnings::Earnings};
 use server::api::{CompanyFigures, CompanyFiguresPage};
 use server::financials::{company_records::{ReadSnapshot, ReadState}, figures::company_figures, model::{Account, Basis, Collection, FactPeriod, Fetch, Report, Statement, Verification}};
 
@@ -31,7 +33,7 @@ fn page(reports: Vec<Report>) -> CompanyFiguresPage {
     let mut collection = Collection::default();
     collection.disclosures.push([("rcept_no".into(), RECEIPT.into()), ("rcept_dt".into(), "20250331".into())].into_iter().collect());
     for report in reports { collection.reports.insert(format!("{}/{}", report.business_year, report.report_code), report); }
-    company_figures("005930", &ReadSnapshot { state: ReadState::Ready, security: None, collection, failure: None, reason: None })
+    company_figures("005930", &ReadSnapshot { state: ReadState::Ready, security: None, collection, failure: None, reason: None }, &[])
 }
 
 fn first_quarter(extra: Vec<Row>) -> Report {
@@ -78,8 +80,25 @@ fn a_corrected_report_keeps_the_day_it_was_first_disclosed() {
     let filed = |receipt: &str, day: &str, title: &str| [("rcept_no".into(), receipt.into()), ("rcept_dt".into(), day.into()), ("report_nm".into(), title.into())].into_iter().collect();
     let mut collection = Collection { disclosures: vec![filed(RECEIPT, "20250331", "[기재정정]분기보고서 (2024.03)"), filed("20240515000001", "20240515", "분기보고서 (2024.03)"), filed("20240101000001", "20240101", "분기보고서 (2023.09)")], ..Default::default() };
     collection.reports.insert("2024/11013".into(), first_quarter(vec![]));
-    let page = company_figures("005930", &ReadSnapshot { state: ReadState::Ready, security: None, collection, failure: None, reason: None });
+    let page = company_figures("005930", &ReadSnapshot { state: ReadState::Ready, security: None, collection, failure: None, reason: None }, &[]);
     assert_eq!(page.quarters[0].disclosed_at.map(|day| day.0.to_string()).as_deref(), Some("2024-05-15"));
+}
+
+#[test]
+fn a_quarter_carries_the_day_its_earnings_were_first_announced() {
+    let day = |text: &str| KstDate::parse_yyyymmdd(text).unwrap();
+    let filed = |receipt: &str, day: &str, title: &str| [("rcept_no".into(), receipt.into()), ("rcept_dt".into(), day.into()), ("report_nm".into(), title.into())].into_iter().collect();
+    let announced_at = |days: &[&str]| {
+        let announced: Vec<_> = days.iter().map(|text| Announcement { receipt_no: (*text).into(), announced_on: day(text), is_consolidated: true, is_correction: false, earnings: None }).collect();
+        let mut collection = Collection { disclosures: vec![filed(RECEIPT, "20240515", "분기보고서 (2024.03)")], ..Default::default() };
+        collection.reports.insert("2024/11013".into(), first_quarter(vec![]));
+        let page = company_figures("005930", &ReadSnapshot { state: ReadState::Ready, security: None, collection, failure: None, reason: None }, &announced);
+        page.quarters[0].announced_at.map(|day| day.0.yyyymmdd())
+    };
+    assert_eq!(announced_at(&["20240109", "20240405", "20240430", "20240705"]).as_deref(), Some("20240405"));
+    assert_eq!(announced_at(&["20240109", "20240705"]), None);
+    let monthly = ["20240109", "20240208", "20240308", "20240408", "20240508", "20240610"];
+    assert_eq!(announced_at(&monthly), None);
 }
 
 #[test]
@@ -118,4 +137,23 @@ fn shares_come_from_the_newest_profit_per_share() {
 fn foreign_currency_statements_give_no_won_figures() {
     let page = page(vec![report("11013", "2024-03-31", "USD", &[cash("ifrs-full_CashFlowsFromUsedInOperatingActivities", "영업활동현금흐름", 100.0)])]);
     assert_eq!((page.quarters[0].operating_cash_flow, page.quarters[0].dividends_paid), (None, None));
+}
+
+#[test]
+fn an_announced_profit_is_placed_in_its_quarter_and_the_consolidated_one_wins() {
+    let day = |text: &str| KstDate::parse_yyyymmdd(text).unwrap();
+    let announced = |receipt: &str, on: &str, is_consolidated: bool, starts: &str, ends: &str, profit: f64| Announcement { receipt_no: receipt.into(), announced_on: day(on), is_consolidated, is_correction: receipt == "2", earnings: Some(Earnings { starts_on: day(starts), ends_on: day(ends), operating_profit: Some(profit) }) };
+    let mut collection = Collection::default();
+    collection.disclosures.push([("rcept_no".into(), RECEIPT.into()), ("rcept_dt".into(), "20240515".into()), ("report_nm".into(), "분기보고서 (2024.03)".into())].into_iter().collect());
+    collection.reports.insert("2024/11013".into(), first_quarter(vec![]));
+    let given = [
+        announced("1", "20240705", true, "20240401", "20240630", 10.0),
+        announced("2", "20240731", true, "20240401", "20240630", 11.0),
+        announced("3", "20240731", false, "20240401", "20240630", 5.0),
+        announced("4", "20240810", true, "20240701", "20240731", 1.0),
+        announced("5", "20250108", true, "20241001", "20241231", 20.0),
+    ];
+    let page = company_figures("005930", &ReadSnapshot { state: ReadState::Ready, security: None, collection, failure: None, reason: None }, &given);
+    let told: Vec<_> = page.announced_profits.iter().map(|one| (one.year, one.quarter, one.announced_at.0.yyyymmdd(), one.operating_profit, one.receipt_no.as_str())).collect();
+    assert_eq!(told, [(2024, 2, "20240705".to_owned(), 11.0, "2"), (2024, 4, "20250108".to_owned(), 20.0, "5")]);
 }

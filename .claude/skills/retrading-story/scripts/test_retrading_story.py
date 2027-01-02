@@ -9,7 +9,11 @@ from pathlib import Path
 from unittest import mock
 
 import checks
+import editor
+import fact_reader
 import facts
+import remote_edits
+import remote_facts
 import remote_reader
 import remote_writer
 import retrading_story
@@ -44,7 +48,7 @@ SCENES = [
 STORY = {
     "title": "이익은 늘었습니다", "lead": "3분기 영업이익은 107조원으로 1년 전의 8.8배입니다.", "why": "이익과 주가가 함께 늘었습니다.", "headlineSources": ["F2"],
     "yearScenes": SCENES, "fiveYearScenes": [],
-    "questions": [{"title": "4분기 이익", "when": "날짜 미정", "known": "3분기 영업이익은 107조원입니다.", "unknown": "4분기 실적은 아직 나오지 않았습니다.", "sources": ["N1"]}],
+    "questions": [{"title": "4분기 이익", "when": "날짜 미정", "due": "", "quarter": "2026Q4", "known": "3분기 영업이익은 107조원입니다.", "unknown": "4분기 실적은 아직 나오지 않았습니다.", "sources": ["N1"]}],
 }
 
 
@@ -267,6 +271,235 @@ class Weekly(unittest.TestCase):
         with mock.patch.object(weekly, "notify") as notify, mock.patch.object(weekly.time, "sleep") as rest:
             self.assertTrue(weekly.until(later, step))
         self.assertEqual((notify.call_count, rest.call_count), (1, 2))
+
+
+class Asking(unittest.TestCase):
+    def test_todays_price_in_the_headline_is_refused(self):
+        for lead in ("12월 30일 종가는 낮습니다.", "주가는 최고가보다 51.3% 낮습니다.", "주가가 최근 1년 최고보다 60.4% 낮아졌습니다.", "주가는 176,500원입니다."):
+            self.assertTrue(checks.price_problem(lead), lead)
+        self.assertEqual(checks.price_problem("영업이익은 1년 전보다 20% 늘었지만 주가는 힘을 쓰지 못했습니다."), [])
+
+    def test_answer_date_must_be_ahead_and_quarter_must_be_readable(self):
+        self.assertEqual(checks.question_problems({"due": "2027-01-31", "quarter": "2026Q4"}, "2026-12-30"), [])
+        self.assertEqual(len(checks.question_problems({"due": "2026-12-23", "quarter": "4분기"}, "2026-12-30")), 2)
+        self.assertEqual(len(checks.question_problems({"due": "1월 말", "quarter": ""}, "2026-12-30")), 1)
+
+    def test_question_is_stored_with_what_answers_it(self):
+        stored = stored_story.stored_question(STORY["questions"][0])
+        self.assertEqual((stored["due"], stored["answeredBy"]), (None, {"year": 2026, "quarter": 4}))
+
+
+class Filings(unittest.TestCase):
+    def filing(self, number, title="신규시설투자등", body="투자금액 44,555,485,000원, 변경 전 28,480,000,000원. 종료일 2027.04.30"):
+        return {"receiptNo": str(number), "code": "000001", "date": "20261209", "title": title, "body": body, "name": "가나전자"}
+
+    def answer(self, number, line="공장 투자금 44,555,485,000원으로 늘림", evidence="투자금액 44,555,485,000원", weight="rewrite"):
+        return {"no": number, "line": line, "evidence": evidence, "weight": weight}
+
+    def read(self, filings, *replies):
+        waiting, asked = list(replies), []
+
+        def asking(model, prompt, instructions, schema):
+            asked.append(prompt)
+            return {"items": waiting.pop(0)}, {"input": 10, "output": 5, "usd": 0.01, "seconds": 1}
+
+        batches = fact_reader.read_batch(filings, asking)
+        return {fact["receiptNo"]: fact for batch in batches for fact in batch["facts"]}, batches, asked
+
+    def test_line_is_shortened_after_it_is_checked_against_the_body(self):
+        facts_read, _, asked = self.read([self.filing(1)], [self.answer(1)])
+        self.assertEqual((facts_read["1"]["line"], facts_read["1"]["weight"], len(asked)), ("공장 투자금 446억원으로 늘림", "rewrite", 1))
+
+    def test_invented_number_or_phrase_is_asked_again_and_then_held(self):
+        wrong = [self.answer(1, line="공장 투자금 500억원"), self.answer(2), self.answer(3, evidence="없는 말")]
+        facts_read, batches, asked = self.read([self.filing(1), self.filing(2), self.filing(3)], wrong, [self.answer(1), self.answer(2, evidence="또 없는 말")])
+        self.assertEqual([facts_read[key]["line"] is None for key in "123"], [False, False, True])
+        self.assertIn("본문에 없는 숫자", asked[1])
+        self.assertEqual((len(batches), facts_read["3"]["problem"]), (2, "본문에 없는 근거 구절"))
+
+    def test_missing_answer_is_held_and_grave_filings_are_always_a_rewrite(self):
+        facts_read, _, _ = self.read([self.filing(1), self.filing(2, title="횡령ㆍ배임혐의발생")], [self.answer(2, weight="routine")], [])
+        self.assertEqual((facts_read["1"]["problem"], facts_read["2"]["weight"]), ("답이 빠짐", "rewrite"))
+
+    def test_a_day_that_is_not_in_the_body_is_refused(self):
+        body = "주주총회일 5월 12일, 종료일 2027-02-15, 기한 '27.01.22, 오는 20일 이사회"
+        self.assertEqual(checks.missing_dates("5월 12일 주주총회, 2월 15일 종료, 1월 22일 기한, 5월 20일 이사회", body), [])
+        self.assertEqual(checks.missing_dates("3월 12일로 미룸", body), ["3월 12일"])
+        facts_read, _, _ = self.read([self.filing(1)], [self.answer(1, line="종료일을 5월 30일로 미룸")], [self.answer(1)])
+        self.assertIsNotNone(facts_read["1"]["line"])
+
+    def test_one_unreadable_filing_does_not_hold_back_the_others(self):
+        def asking(model, prompt, instructions, schema):
+            if "(000001) 20261209 | 나쁜 공시" in prompt:
+                raise fact_reader.writer.WriterFailed("실패")
+            return {"items": [self.answer(number) for number in range(1, prompt.count("| ") + 1)]}, {"input": 1, "output": 1, "usd": 0.01}
+
+        filings = [self.filing(number, title="나쁜 공시" if number == 3 else "신규시설투자등") for number in range(1, 14)]
+        read = [fact["receiptNo"] for batches in fact_reader.read(filings, asking) for batch in batches for fact in batch["facts"]]
+        self.assertEqual(sorted(read, key=int), [str(number) for number in range(1, 14) if number != 3])
+
+    def test_sizes_are_written_short(self):
+        for long, short in (("622,183,620,541원", "6,222억원"), ("7,874,048,000원", "78.7억원"), ("1,200,000,000,000원", "1.2조원"), ("3,533,488원", "3,533,488원"), ("20,000,000,000원", "200억원")):
+            self.assertEqual(fact_reader.LONG_WON.sub(fact_reader.short_won, long), short)
+
+    def test_amounts_that_would_look_the_same_stay_long(self):
+        line = "배당금 1,712,345,000원에서 1,709,645,000원으로 정정"
+        self.assertEqual(fact_reader.shortened(line), line)
+
+    def test_read_filings_are_not_asked_again(self):
+        with tempfile.TemporaryDirectory() as home:
+            financials = Path(home) / "financials.db"
+            with contextlib.closing(sqlite3.connect(financials)) as database:
+                database.execute("CREATE TABLE notable_filings (receipt_no TEXT, stock_code TEXT, filed_on TEXT, title TEXT, body TEXT)")
+                database.execute("CREATE TABLE market_disclosures (rcept_no TEXT, corp_name TEXT)")
+                database.executemany("INSERT INTO notable_filings VALUES (?, '000001', ?, '제목', ?)", [("1", "20261208", "본문"), ("2", "20261209", "본문"), ("3", "20261210", None)])
+                database.commit()
+            self.assertEqual([filing["receiptNo"] for filing in remote_facts.pending(financials, home, 10)], ["2", "1"])
+            _, batches, _ = self.read([{**self.filing(2), "receiptNo": "2"}], [self.answer(1)])
+            self.assertEqual(remote_facts.put(home, batches), {"written": 1})
+            self.assertEqual([filing["receiptNo"] for filing in remote_facts.pending(financials, home, 10)], ["1"])
+
+
+class Editing(unittest.TestCase):
+    def case(self, **changes):
+        scenes = [{**SCENES[0], "from": "2026-12-01"}, {**SCENES[1], "from": "2026-12-08"}]
+        question = {"title": "4분기 이익", "when": "1월 초", "due": "2027-01-10", "answeredBy": {"year": 2026, "quarter": 4}, "known": "3분기 영업이익은 107조원입니다.", "unknown": "4분기는 아직입니다.", "sources": ["N1"]}
+        sources = [{"id": "N1", "kind": "article", "label": "기사", "date": "2026-12-02", "press": "이데일리", "article": None}, {"id": "N2", "kind": "article", "label": "수주", "date": "2026-12-15", "press": "이데일리", "article": None}]
+        story = {"code": "000001", "name": "가나전자", "date": "2026-12-20", "type": "이익은 느는데 외면받음", "model": "시험", "title": STORY["title"], "lead": STORY["lead"], "why": STORY["why"], "yearScenes": scenes, "fiveYearScenes": [], "questions": [question], "sources": sources}
+        fact = {"receiptNo": "7", "code": "000001", "date": "2026-12-22", "line": "미국 회사와 1,200억원 공급계약", "weight": "rewrite", "body": "계약금액 1,200억원, 상대 미국 회사, 종료일 2027-06-30"}
+        return {"story": story, "date": "2026-12-28", "longBars": SOURCE["longBars"], "quarters": SOURCE["quarters"], "facts": [fact], "announced": [], "earnings": [], "articles": [], "seen": ["7"], **changes}
+
+    def earnings(self):
+        return [{"receiptNo": "8", "code": "000001", "date": "2026-12-24", "year": 2026, "quarter": 4, "operatingProfit": 110e12}]
+
+    def edit(self, case, *replies):
+        waiting, asked = list(replies), []
+
+        def asking(model, prompt, instructions, schema):
+            asked.append(prompt)
+            return waiting.pop(0), {"input": 10, "output": 5, "usd": 0.01, "seconds": 1}
+
+        return editor.edit(case, "시험", stored_story.stored_question, asking), asked
+
+    def scene(self, **changes):
+        return {"from": "2026-12-08", "name": "수주", "title": "이어서 미국에서도 계약했습니다", "happened": "1,200억원 공급계약을 맺었습니다.", "thought": "일감이 늘었다", "sources": ["N2", "E1"], **changes}
+
+    def test_only_the_changed_part_is_replaced_and_its_source_is_added(self):
+        case = self.case()
+        result, _ = self.edit(case, {"changed": ["lastScene"], "lastScene": self.scene()})
+        story = result["story"]
+        self.assertEqual({name: story[name] for name in ("title", "lead", "why", "questions")}, {name: case["story"][name] for name in ("title", "lead", "why", "questions")})
+        self.assertEqual((story["date"], story["yearScenes"][0], story["yearScenes"][1]["title"]), ("2026-12-28", case["story"]["yearScenes"][0], "이어서 미국에서도 계약했습니다"))
+        self.assertEqual([source["id"] for source in story["sources"]], ["N1", "N2", "E1"])
+        self.assertEqual(result["seen"], ["7"])
+
+    def test_nothing_to_change_keeps_the_story_and_marks_the_fact_as_seen(self):
+        result, asked = self.edit(self.case(), {"changed": []})
+        self.assertEqual((result["story"], result["seen"], len(asked)), (None, ["7"], 1))
+
+    def test_invented_number_is_asked_again_and_then_the_old_story_stays(self):
+        wrong = {"changed": ["lastScene"], "lastScene": self.scene(happened="1,500억원 공급계약을 맺었습니다.")}
+        fixed, asked = self.edit(self.case(), wrong, {"changed": ["lastScene"], "lastScene": self.scene()})
+        self.assertIsNotNone(fixed["story"])
+        self.assertIn("자료에 없는 숫자 1,500억", asked[1])
+        held, _ = self.edit(self.case(), wrong, wrong)
+        self.assertEqual((held["story"], held["changed"], held["call"]["usd"]), (None, [], 0.02))
+
+    def test_earnings_must_change_the_headline_and_close_its_question(self):
+        case = self.case(earnings=self.earnings(), announced=self.earnings(), facts=[])
+        headline = {"title": "이익은 늘었습니다", "lead": "4분기 영업이익은 110조원입니다.", "why": "까닭은 자료에서 확인되지 않습니다."}
+        result, asked = self.edit(case, {"changed": ["headline"], **headline}, {"changed": ["headline", "questions"], **headline, "questions": []})
+        self.assertIn("2026년 4분기 110.0조원", asked[0])
+        self.assertIn("이미 나온 실적을 묻는 질문", asked[1])
+        self.assertEqual((result["story"]["lead"], result["story"]["questions"]), (headline["lead"], []))
+        self.assertIn("제목과 설명: 새 실적이 나왔는데 고치지 않음", editor.edit_problems({"changed": ["questions"], "questions": []}, case, editor.new_facts(case)))
+
+    def test_new_articles_and_filing_bodies_reach_the_writer_and_back_its_numbers(self):
+        article = {"date": "2026-12-23", "title": "가나전자 증설", "press": "이데일리", "body": "공장에 3,400억원을 넣는다.", "article": None}
+        reply = {"changed": ["lastScene"], "lastScene": self.scene(happened="3,400억원을 들여 공장을 늘립니다.", sources=["E2"])}
+        result, asked = self.edit(self.case(articles=[article]), reply)
+        self.assertEqual(result["problems"]["first"], [])
+        self.assertIn("종료일 2027-06-30", asked[0])
+        self.assertIn("지난 글 뒤 주가: 2026년 12월 20일", asked[0])
+
+    def test_new_scene_needs_room_on_both_sides(self):
+        case, added = self.case(), editor.new_facts(self.case())
+        reply = lambda day: {"changed": ["newScene"], "newScene": self.scene(**{"from": day, "sources": ["E1"]})}
+        self.assertEqual(editor.edit_problems(reply("2026-12-22"), case, added), [])
+        self.assertTrue(editor.edit_problems(reply("2026-12-10"), case, added))
+        self.assertTrue(editor.edit_problems(reply("2026-12-27"), case, added))
+
+    def test_scenes_older_than_a_year_are_dropped_or_cut(self):
+        days = ["2026-01-02", "2026-02-02", "2026-03-02", "2026-04-02"]
+        scenes = [{"from": "2026-01-02"}, {"from": "2026-02-02"}, {"from": "2026-04-02"}]
+        self.assertEqual([scene["from"] for scene in editor.inside_window(scenes, days, "2026-02-20")], ["2026-03-02", "2026-04-02"])
+
+    def server(self, home, stories, facts, receipts=()):
+        (home / "shared" / "history").mkdir(parents=True)
+        remote_writer.store(home / "shared", stories)
+        remote_facts.put(home / "shared", [{"call": self.CALL, "facts": facts}])
+        with contextlib.closing(sqlite3.connect(home / "shared" / "history" / "history.db")) as database:
+            database.execute("CREATE TABLE daily_bars (symbol TEXT, venue INTEGER, day INTEGER, close INTEGER)")
+            database.commit()
+        with contextlib.closing(sqlite3.connect(home / "financials.db")) as database:
+            database.execute("CREATE TABLE securities (stock_code TEXT, body TEXT)")
+            database.execute("CREATE TABLE notable_filings (receipt_no TEXT, title TEXT, body TEXT)")
+            database.executemany("INSERT INTO notable_filings VALUES (?, '제목', ?)", [("1", "본문"), ("2", None)])
+            database.execute("CREATE TABLE earnings_announcements (receipt_no TEXT, corp_code TEXT, announced_on TEXT, starts_on TEXT, ends_on TEXT, operating_profit REAL)")
+            database.execute("INSERT INTO securities VALUES ('000001', ?)", (json.dumps({"company": {"corp_code": "9"}}),))
+            database.executemany("INSERT INTO earnings_announcements VALUES (?, '9', '20261224', ?, '20261130', 1.0)", receipts)
+            database.commit()
+
+    CALL = {"task": "공시 읽기", "model": "시험", "input": 1, "output": 1, "usd": 0.1}
+
+    def fact(self, receipt, code, date, weight="rewrite", line="일"):
+        return {"receiptNo": receipt, "code": code, "date": date, "line": line, "evidence": line, "weight": weight, "problem": None}
+
+    def waiting(self, home, announced=(), failing=()):
+        def answers(port, path):
+            code = path.split("/")[1]
+            return None if code in failing else {"series": []} if "financials" in path else {"announcedProfits": list(announced)}
+
+        request = {"shared": "shared", "financials": "financials.db", "port": 1, "today": "2026-12-28"}
+        with mock.patch.multiple(remote_edits, create=True, api=answers, universe=lambda: [], articles_after=lambda *_: []):
+            return list(remote_edits.waiting(request, home))
+
+    def test_server_finds_only_stories_with_an_unseen_big_fact(self):
+        with tempfile.TemporaryDirectory() as home:
+            home, old = Path(home), self.case()["story"]
+            facts = [self.fact("1", "000001", "20261222"), self.fact("2", "000001", "20261223", "listed"), self.fact("3", "000002", "20261222", "listed"), self.fact("4", "000003", "20261219")]
+            self.server(home, [old, {**old, "code": "000002"}, {**old, "code": "000003"}], facts)
+            found = self.waiting(home)
+            self.assertEqual([(case["story"]["code"], [(item["receiptNo"], item["body"]) for item in case["facts"]]) for case in found], [("000001", [("1", "본문"), ("2", "")])])
+            remote_facts.put(home / "shared", [{"call": self.CALL, "code": "000001", "seen": found[0]["seen"]}])
+            self.assertEqual(self.waiting(home), [])
+
+    def test_a_filing_on_the_day_of_the_story_and_one_without_a_line_are_still_found(self):
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            self.server(home, [self.case()["story"]], [self.fact("1", "000001", "20261220", line=None)])
+            self.assertEqual([item["line"] for item in self.waiting(home)[0]["facts"]], ["제목"])
+            remote_facts.put(home / "shared", [{"call": self.CALL, "code": "000001", "seen": ["1"]}])
+            self.assertEqual(self.waiting(home), [])
+
+    def test_earnings_come_from_the_server_and_both_statements_are_marked_as_seen(self):
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            self.server(home, [self.case()["story"]], [], [("5", "20260901"), ("6", "20260901"), ("7", "20261101")])
+            consolidated = {"year": 2026, "quarter": 3, "announcedAt": "2026-12-24", "operatingProfit": 5.0, "receiptNo": "5"}
+            case = self.waiting(home, [consolidated])[0]
+            self.assertEqual([(item["quarter"], item["operatingProfit"], item["date"]) for item in case["earnings"]], [(3, 5.0, "2026-12-24")])
+            self.assertEqual(case["seen"], ["5", "6"])
+
+    def test_one_failing_stock_or_an_old_story_does_not_stop_the_others(self):
+        with tempfile.TemporaryDirectory() as home:
+            home, old = Path(home), self.case()["story"]
+            plain = {name: value for name, value in old.items() if name != "yearScenes"}
+            self.server(home, [old, {**old, "code": "000002"}, {**old, "code": "000003"}], [self.fact("1", "000001", "20261222"), self.fact("8", "000002", "20261222"), self.fact("9", "000003", "20261222")])
+            stories = remote_edits.latest_stories(home / "shared", "2026-12-28")
+            with mock.patch.object(remote_edits, "latest_stories", return_value={**stories, "000002": {**plain, "code": "000002"}}):
+                found = self.waiting(home, failing=("000001",))
+            self.assertEqual([case.get("failed") is None for case in found], [False, False, True])
 
 
 class Publishing(unittest.TestCase):
