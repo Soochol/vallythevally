@@ -519,7 +519,7 @@ impl SharedSupervisor {
                     self.stop_key(index, reason);
                 }
             }
-            Event::Registered { .. } | Event::Unregistered { .. } | Event::Live | Event::Down { .. } | Event::MarketOpen { .. } | Event::Lanes { .. } | Event::Source(_) | Event::HubTap(_) | Event::QuoteLag(_) => {}
+            Event::Registered { .. } | Event::Unregistered { .. } | Event::Live | Event::Down { .. } | Event::MarketOpen { .. } | Event::Lanes { .. } | Event::Source(_) | Event::HubTap(_) | Event::QuoteLag(_) | Event::FeedLate { .. } => {}
         }
     }
 

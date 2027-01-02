@@ -1,4 +1,4 @@
-mod lag;
+pub(crate) mod lag;
 pub(crate) mod read;
 mod state;
 pub(crate) mod task;

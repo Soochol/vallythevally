@@ -743,6 +743,82 @@ async fn a_session_outage_reaches_the_quote_gaps() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_late_feed_is_reported_and_renewed_on_command_and_the_gap_starts_at_the_last_book() {
+    let peer = Peer::accepting();
+    let paths = Paths::new();
+    let shared = paths.data().join("shared");
+    let wall = FakeWall::new();
+    let (commands, command_source) = mpsc::unbounded_channel();
+    let (event_sink, events) = channel();
+    let (stop, shutdown) = watch::channel(false);
+    let sink = Events::to(event_sink);
+    let parts = ChildParts {
+        key: KeyName::parse("k1").unwrap(),
+        data_dir: paths.data(),
+        connector: Arc::new(peer.clone()),
+        wall_clock: wall.clone(),
+        timings: Timings::default(),
+        commands: command_source,
+        events: sink.clone(),
+        shutdown,
+        tap: LiveTapConfig { quotes: Some(shared.clone()), ..LiveTapConfig::none() }.with_events(sink),
+    };
+    let child = Child { paths, wall, commands, events, stop, task: tokio::spawn(run_session(parts)) };
+    child.send(token(CHILD_TOKEN, 1));
+    child.send(Command::Register(stocks("r1", 2, &[RealType::OrderBook])));
+    until("첫 REG를 보냈다", || peer.count_sent("REG") >= 1).await;
+    settle().await;
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    child.seen();
+
+    let sec_now = || crate::kst::KstTime::from_unix_ms(child.wall.now_ms()).ms_of_day / 1000;
+    let mut last_book_sec = 0;
+    let mut every_tenth = tokio::time::interval(Duration::from_millis(100));
+    for _ in 0..31 {
+        every_tenth.tick().await;
+        last_book_sec = sec_now() - 7;
+        let stamp = format!("{:02}{:02}{:02}", last_book_sec / 3600, last_book_sec / 60 % 60, last_book_sec % 60);
+        peer.text(0, &format!(r#"{{"trnm":"REAL","data":[{{"type":"0D","item":"000001_AL","values":{{"21":"{stamp}","41":"+10100","61":"12"}}}}]}}"#));
+    }
+    settle().await;
+    assert_eq!(child.seen(), [Event::FeedLate { behind_secs: 7 }]);
+    assert_eq!(peer.connect_count(), 1);
+
+    let renewed_at = tokio::time::Instant::now();
+    child.send(Command::Renew);
+    until("둘째 연결의 REG를 보냈다", || peer.count_sent("REG") >= 2).await;
+    settle().await;
+    assert_eq!(peer.connect_times()[1] - renewed_at, Duration::from_secs(1));
+    let live_sec = sec_now();
+    let after = child.seen();
+    assert!(matches!(&after[0], Event::Down { reason } if reason.contains("밀려")), "{after:?}");
+    assert!(after.contains(&Event::Live), "{after:?}");
+
+    let (finish, _, _paths, date) = child.stop().await;
+    assert!(matches!(finish, Finish::Shutdown));
+    let gaps_path = shared.join("quote-minutes-live").join(date.to_string()).join("k1").join("_gaps.jsonl");
+    let gaps: Vec<(u32, u32)> = std::fs::read_to_string(&gaps_path).unwrap().lines().skip(1).map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(gaps, [(last_book_sec, live_sec)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_renew_command_before_the_child_is_live_is_ignored() {
+    let peer = Peer::accepting();
+    let child = launch_child(&peer);
+    child.send(Command::Renew);
+    child.send(token(CHILD_TOKEN, 1));
+    until("LOGIN을 보냈다", || peer.count_sent("LOGIN") == 1).await;
+    settle().await;
+    child.send(Command::Renew);
+    child.send(Command::Register(stocks("r1", 1, &[RealType::Trade])));
+    until("REG를 보냈다", || peer.count_sent("REG") == 1).await;
+    settle().await;
+    assert!(matches!(child.seen().last(), Some(Event::Live)));
+    assert_eq!(peer.connect_count(), 1);
+    child.stop().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn order_book_frames_over_synthetic_transport_emit_quote_cell_live_feed_and_current() {
     use shared_data::{
         CurrentQuoteCellEntry, QuoteCell, QuoteCellFeedLine, live_quote_cell_current_path, live_quote_cell_feed_path,

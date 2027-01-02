@@ -446,6 +446,38 @@ async fn a_hub_tap_report_reaches_the_key_status_and_starts_over_with_a_new_chil
 }
 
 #[tokio::test(start_paused = true)]
+async fn late_keys_are_renewed_one_at_a_time_and_each_renewal_is_recorded() {
+    let world = World::start(plan_for(3, 2));
+    world.pass(30).await;
+    let children = ["collect-01", "collect-02", "collect-03"].map(|key| world.launcher.only(key));
+    let renewed = || children.each_ref().map(|child| child.commands().iter().filter(|command| **command == Command::Renew).count());
+    for (child, behind_secs) in children.iter().zip([6, 8, 30]) {
+        child.emit(Event::Live);
+        child.emit(Event::FeedLate { behind_secs });
+    }
+    world.pass(1).await;
+    assert_eq!(renewed(), [1, 0, 0]);
+
+    children[0].emit(Event::Down { reason: "밀림".to_owned() });
+    children[0].emit(Event::FeedLate { behind_secs: 40 });
+    children[0].emit(Event::Live);
+    world.pass(1).await;
+    assert_eq!(renewed(), [1, 0, 1]);
+
+    children[1].emit(Event::FeedLate { behind_secs: 9 });
+    children[1].emit(Event::Down { reason: "끊김".to_owned() });
+    children[1].emit(Event::Live);
+    children[2].emit(Event::Live);
+    world.pass(1).await;
+    assert_eq!(renewed(), [1, 0, 1], "끊겼다 이어진 키의 옛 신호로 새 연결을 끊지 않는다");
+
+    let recorded: Vec<(String, u64)> =
+        world.journal_of("feed_renewed").iter().map(|record| (record["key"].as_str().unwrap().to_owned(), record["behind_secs"].as_u64().unwrap())).collect();
+    assert_eq!(recorded, [("collect-01".to_owned(), 6), ("collect-03".to_owned(), 30)]);
+    world.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_key_status_keeps_the_last_five_minutes_of_quote_lag_newest_first() {
     let world = World::start(plan_for(2, 2));
     world.pass(30).await;

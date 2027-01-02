@@ -6,9 +6,12 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::calendar::Day;
+use crate::kst::KstTime;
 use crate::plan::PlanFile;
 use crate::protocol::{REGISTER_BATCH_SIZE, STOCK_ITEM_SUFFIX};
 use crate::raw_read::{RawContent, RawItem, read_day_by_key};
+use crate::shared::quotes::lag::late_behind_secs;
+use crate::shared::quotes::read::{mentions_quote_type, read_books};
 use crate::supervise::{journal_path, read_lossy};
 
 const STOCKS_BATCH_SUFFIX: &str = "-stocks";
@@ -129,22 +132,30 @@ fn timeline_of(items: impl Iterator<Item = RawItem>) -> KeyTimeline {
     let mut down_since: Option<i64> = None;
     let mut saw_real = false;
     let mut seen_any = false;
+    let mut last_book: Option<(i64, String)> = None;
     for item in items {
         let RawItem::Record(record) = item else { continue };
         match record.content {
             RawContent::Down { .. } => {
-                down_since.get_or_insert(record.recv_ms);
+                let lost_from_ms = last_book.take().and_then(|(recv_ms, text)| late_book_ms(recv_ms, &text));
+                down_since.get_or_insert(lost_from_ms.unwrap_or(record.recv_ms));
             }
             RawContent::Live => {
                 timeline.confirmations.push(record.recv_ms);
+                let lost_from_ms = last_book.take().and_then(|(recv_ms, text)| late_book_ms(recv_ms, &text));
                 match down_since.take() {
                     Some(start) => timeline.gaps.push(Gap { from_ms: start, to_ms: record.recv_ms }),
-                    None if saw_real => timeline.gaps.push(Gap { from_ms: timeline.last_ms, to_ms: record.recv_ms }),
+                    None if saw_real => timeline.gaps.push(Gap { from_ms: lost_from_ms.unwrap_or(timeline.last_ms), to_ms: record.recv_ms }),
                     None => {}
                 }
             }
             RawContent::Frame(text) => match frame_head(&text) {
-                FrameHead::Real => saw_real = true,
+                FrameHead::Real => {
+                    saw_real = true;
+                    if mentions_quote_type(&text) {
+                        last_book = Some((record.recv_ms, text));
+                    }
+                }
                 FrameHead::AcceptedRegistration => timeline.confirmations.push(record.recv_ms),
                 FrameHead::Other => {}
             },
@@ -155,6 +166,14 @@ fn timeline_of(items: impl Iterator<Item = RawItem>) -> KeyTimeline {
     }
     timeline.open_since = down_since;
     timeline
+}
+
+fn late_book_ms(recv_ms: i64, text: &str) -> Option<i64> {
+    let received_sec = KstTime::from_unix_ms(recv_ms).ms_of_day / 1000;
+    let mut book_sec = None;
+    read_books(text, |_, row| book_sec = Some(row.sec)).ok()?;
+    let behind_secs = late_behind_secs(received_sec, book_sec?)?;
+    Some((recv_ms.div_euclid(1000) - i64::from(behind_secs)) * 1000)
 }
 
 enum FrameHead {
@@ -279,7 +298,7 @@ fn gaps_of(stock: &StockCoverage, handoff: Option<&(String, String, i64)>, timel
                 if resumed > from_last {
                     gaps.push(Gap { from_ms: from_last, to_ms: resumed });
                 }
-                gaps.extend(to_timeline.gaps.iter().filter(|gap| gap.from_ms >= resumed).copied());
+                gaps.extend(to_timeline.gaps.iter().filter(|gap| gap.to_ms > resumed || gap.from_ms >= resumed).map(|gap| Gap { from_ms: gap.from_ms.max(resumed), to_ms: gap.to_ms }));
             }
             _ => {
                 if let Some(day_last_ms) = timelines.values().map(|timeline| timeline.last_ms).max()
@@ -314,6 +333,48 @@ fn coalesce(mut gaps: Vec<Gap>) -> Vec<Gap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::raw_read::RawRecord;
+
+    fn outage_after_a_book_stamped(hhmmss: &str, announced: bool) -> Vec<Gap> {
+        let nine_ms = 1_795_359_600_000 + 9 * 3_600_000;
+        let record = |after_ms: i64, content: RawContent| RawItem::Record(RawRecord { recv_ms: nine_ms + after_ms, content });
+        let book = format!(r#"{{"trnm":"REAL","data":[{{"type":"0D","item":"005930_AL","values":{{"21":"{hhmmss}","41":"+10100","61":"12"}}}}]}}"#);
+        let mut items = vec![record(0, RawContent::Live), record(100_000, RawContent::Frame(book))];
+        if announced {
+            items.push(record(130_200, RawContent::Down { reason: "끊김".to_owned() }));
+        }
+        items.push(record(132_400, RawContent::Live));
+        let gaps = timeline_of(items.into_iter()).gaps;
+        gaps.into_iter().map(|gap| Gap { from_ms: gap.from_ms - nine_ms, to_ms: gap.to_ms - nine_ms }).collect()
+    }
+
+    #[test]
+    fn an_outage_while_books_were_late_starts_at_the_time_of_the_last_book() {
+        assert_eq!(outage_after_a_book_stamped("090109", true), [Gap { from_ms: 69_000, to_ms: 132_400 }]);
+        assert_eq!(outage_after_a_book_stamped("090109", false), [Gap { from_ms: 69_000, to_ms: 132_400 }]);
+    }
+
+    #[test]
+    fn an_outage_while_books_were_on_time_starts_when_the_link_went_down() {
+        assert_eq!(outage_after_a_book_stamped("090139", true), [Gap { from_ms: 130_200, to_ms: 132_400 }]);
+    }
+
+    #[test]
+    fn an_outage_of_the_receiving_key_that_reaches_back_before_the_handoff_is_kept_from_the_resumption() {
+        let timeline = |last_ms: i64, confirmations: Vec<i64>, gaps: Vec<Gap>| KeyTimeline { last_ms, confirmations, gaps, open_since: None };
+        let mut timelines = KeyTimelines::new();
+        timelines.insert(Some("collect-02".to_owned()), timeline(5_000, vec![1_000], Vec::new()));
+        timelines.insert(Some("spare-01".to_owned()), timeline(50_000, vec![1_000, 10_000], vec![Gap { from_ms: 9_000, to_ms: 19_000 }]));
+        let journal = vec![JournalFact::Handoff {
+            at: "2026-11-17T09:00:06+09:00".to_owned(),
+            at_ms: 6_000,
+            from: "collect-02".to_owned(),
+            to: "spare-01".to_owned(),
+            stocks: vec!["000050".to_owned()],
+        }];
+        let stocks = build_coverage(&CoverageInput { plan: None, journal: &journal, timelines: &timelines, symbol_messages: &BTreeMap::new() });
+        assert_eq!(stocks[0].gaps, [Gap { from_ms: 5_000, to_ms: 19_000 }]);
+    }
 
     #[test]
     fn unconfirmed_handoff_keeps_source_gaps_and_records_gap_to_day_end() {

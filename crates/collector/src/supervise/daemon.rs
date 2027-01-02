@@ -17,6 +17,7 @@ use super::child_slot::{ChildSlot, GoneOutcome, SlotTimer, SupervisedSlot, hash_
 use super::handoff::{effective_plan, registrations_of};
 use super::journal::{Journal, JournalEvent, has_event, journal_path, kst_stamp, last_handoff};
 use super::process::{ChildMessage, Launcher};
+use super::renewal::{Renewal, RenewalQueue};
 use super::settings::{Settings, SocketSetting};
 use super::status::{Alert, AlertKind, DaemonStatus, DayPhase, KeyState, KeyStatus, RestProgress, Today};
 use super::tokens::{Halted, Issue, IssueLane, KeyTokens};
@@ -227,6 +228,7 @@ pub struct Supervisor {
     handed: Option<usize>,
     housekeeping_at: Instant,
     market_open: MarketOpenWatch,
+    renewals: RenewalQueue,
 }
 
 fn expected_plan_role(active_role: KeyRole, key: &KeyName, handoff: Option<&(KeyName, KeyName)>) -> KeyRole {
@@ -316,6 +318,7 @@ impl Supervisor {
         alerts.drain(..alerts.len().saturating_sub(ALERT_LIMIT));
         let handed = handoff.as_ref().and_then(|(from, _)| keys.iter().position(|runtime| &runtime.name == from));
         Ok(Supervisor {
+            renewals: RenewalQueue::new(keys.len()),
             date,
             data_dir,
             plan,
@@ -699,6 +702,8 @@ impl Supervisor {
         match message {
             ChildMessage::Exited(code) => {
                 let Some(stop) = self.keys[index].slot.take_exit() else { return };
+                self.renewals.forget_report(index);
+                self.renewals.finished(index);
                 self.record(JournalEvent::ChildExited { key, code });
                 self.child_gone(index, stop);
             }
@@ -757,11 +762,15 @@ impl Supervisor {
             Event::Live => {
                 self.keys[index].receiving = true;
                 self.keys[index].down = false;
+                self.renewals.forget_report(index);
+                self.renewals.finished(index);
+                self.renew_most_late();
             }
             Event::Down { reason } => {
                 tracing::warn!(%key, %reason, "자식이 연결 끊김을 알렸습니다");
                 self.keys[index].receiving = false;
                 self.keys[index].down = true;
+                self.renewals.forget_report(index);
             }
             Event::TokenInvalid { generation } => {
                 self.record(JournalEvent::TokenInvalid { key, generation });
@@ -775,6 +784,11 @@ impl Supervisor {
                 recent.truncate(QUOTE_LAG_MINUTES_KEPT - 1);
                 recent.push_front(minute);
             }
+            Event::FeedLate { .. } if !self.keys[index].receiving => {}
+            Event::FeedLate { behind_secs } => {
+                self.renewals.report_late(index, behind_secs, Instant::now());
+                self.renew_most_late();
+            }
             Event::Usage { .. } | Event::JobStats { .. } | Event::Lanes { .. } | Event::Source(_) => {}
             Event::Halted { reason, action } => {
                 tracing::error!(%key, %reason, %action, "자식이 멈췄다고 알렸습니다");
@@ -786,6 +800,17 @@ impl Supervisor {
                 }
             }
         }
+    }
+
+    fn renew_most_late(&mut self) {
+        let Some(Renewal { index, behind_secs }) = self.renewals.start_most_late(Instant::now()) else { return };
+        if !self.keys[index].slot.send_if_ready(&Command::Renew) {
+            self.renewals.finished(index);
+            return;
+        }
+        let key = self.name(index);
+        tracing::warn!(%key, behind_secs, "시세가 밀려 이 키의 연결을 다시 잇습니다");
+        self.record(JournalEvent::FeedRenewed { key, behind_secs });
     }
 
     async fn shut_down(&mut self) {
