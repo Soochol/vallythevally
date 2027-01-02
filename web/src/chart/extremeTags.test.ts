@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { extremeChange, extremeLabelSlot, extremeShift, type ExtremeSurface, ExtremeTags } from "./extremeTags";
+import { extremeChange, extremeLabelSlot, extremePlacement, type ExtremeSurface, ExtremeTags } from "./extremeTags";
 
 test("현재가 대비는 현재가에서 최고가·최저가까지의 등락률이다", () => {
   expect(extremeChange(60_000, 50_000, "last")).toBe("+20.00%");
@@ -45,24 +45,35 @@ describe("최고·최저 글자 자리", () => {
 describe("매매 표시와 겹치지 않는 자리", () => {
   const arrow = { left: 496, right: 504, top: 290, bottom: 296 };
   const text = { left: 480, right: 520, top: 277, bottom: 288 };
-  const at = (marks: ExtremeSurface["marks"], y = 300) => extremeShift("high", 500, y, 80, { ...SURFACE, legend: [], marks });
+  const open = { ...SURFACE, legend: [] };
+  const at = (marks: ExtremeSurface["marks"], surface: ExtremeSurface = open, x = 500) => extremePlacement("high", x, 300, 80, { ...surface, marks });
+  const moved = (mark: typeof arrow, by: number) => ({ ...mark, left: mark.left + by, right: mark.right + by });
 
-  test("같은 봉에서 판 세모와 수량 글자 바깥으로 나간다", () => {
-    expect(at([arrow])).toBe(10);
-    expect(at([arrow, text])).toBe(23);
-    expect(at([text, arrow])).toBe(23);
+  test("옆으로 떨어져 있거나 봉 반대쪽에 있는 표시와는 겹치지 않아 제자리에 둔다", () => {
+    expect(at([moved(arrow, 45)])).toEqual({ kind: "outside" });
+    expect(at([{ ...arrow, top: 320, bottom: 326 }])).toEqual({ kind: "outside" });
+    expect(at([{ ...arrow, top: 240, bottom: 246 }])).toEqual({ kind: "outside" });
   });
 
-  test("옆으로 떨어져 있거나 봉 반대쪽에 있는 표시에는 밀리지 않는다", () => {
-    expect(at([{ ...arrow, left: 541, right: 549 }])).toBe(0);
-    expect(at([{ ...arrow, top: 320, bottom: 326 }])).toBe(0);
-    expect(at([{ ...arrow, top: 240, bottom: 246 }])).toBe(0);
+  test("같은 봉에서 판 세모와 겹치면 세모와 수량 글자의 오른쪽에 둔다", () => {
+    expect(at([arrow])).toEqual({ kind: "beside", direction: "right", arrowCenter: 513, labelLeft: 522, labelTop: 283 });
+    expect(at([arrow, text])).toEqual({ kind: "beside", direction: "right", arrowCenter: 529, labelLeft: 538, labelTop: 283 });
   });
 
-  test("최저는 아래쪽으로 나가고 패널을 벗어날 만큼은 밀지 않는다", () => {
-    const below = { left: 510, right: 518, top: 300, bottom: 306 };
-    expect(extremeShift("low", 500, 300, 80, { ...SURFACE, marks: [below] })).toBe(6);
-    expect(at([{ ...arrow, top: 22, bottom: 28 }], 32)).toBe(3);
+  test("최저는 봉 아래에서 같은 규칙으로 비킨다", () => {
+    const below = { left: 496, right: 504, top: 304, bottom: 310 };
+    expect(extremePlacement("low", 500, 300, 80, { ...open, marks: [below] })).toEqual({ kind: "beside", direction: "right", arrowCenter: 513, labelLeft: 522, labelTop: 301 });
+  });
+
+  test("오른쪽이 화면 끝이나 다른 매매 표시, 범례에 막히면 왼쪽에 둔다", () => {
+    const left = { kind: "beside", direction: "left", arrowCenter: 471, labelLeft: 382, labelTop: 283 };
+    expect(at([arrow, text], { ...open, paneWidth: 600 })).toEqual(left);
+    expect(at([arrow, text, moved(text, 60)])).toEqual(left);
+    expect(at([arrow, text], { ...open, legend: [{ left: 560, top: 270, right: 700, bottom: 290 }] })).toEqual(left);
+  });
+
+  test("양쪽이 다 막히면 숨긴다", () => {
+    expect(at([arrow, text, moved(text, 60), moved(text, -60)])).toEqual({ kind: "covered" });
   });
 });
 

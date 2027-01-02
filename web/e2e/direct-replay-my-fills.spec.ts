@@ -127,7 +127,7 @@ test("탐색 중에는 차트와 시간 막대에 그날 체결이 모두 보이
   await saveShot(page, "replay-my-fills-2-chart-dots");
 });
 
-test("최고가 봉에서 팔고 최저가 봉에서 사면 최고·최저 화살표와 글자가 매매 세모와 수량 바깥으로 나간다", async ({ page, scenario }) => {
+test("최고가 봉에서 팔고 최저가 봉에서 사면 최고·최저 화살표와 글자가 매매 세모 옆으로 비키고 체결 표시가 나타나도 y축은 그대로다", async ({ page, scenario }) => {
   const { bars1m } = generateDay(GROUP_B);
   const highest = Math.max(...bars1m.map((bar) => bar.h));
   const lowest = Math.min(...bars1m.map((bar) => bar.l));
@@ -138,27 +138,50 @@ test("최고가 봉에서 팔고 최저가 봉에서 사면 최고·최저 화�
   const peak = bars1m.find((bar) => bar.h === highest)!;
   const trough = bars1m.find((bar) => bar.l === lowest)!;
   const settings = WIDE_CHART.windows.map((entry) => (entry.kind === "chart" ? { ...entry, chartSettings: { ...entry.chartSettings!, showExtremes: true } } : entry));
+  const held = holdExecutionDay(scenario, DATE);
   await openFills(page, scenario, {
     plan: { ...WIDE_CHART, windows: settings },
     history: { [TODAY]: BOUGHT_TODAY, [DATE]: [hynix("0000101", "buy", 5, lowest, timeOf(trough)), hynix("0000102", "sell", 5, highest, timeOf(peak))] },
   });
   await openExplore(page, CHART);
   await pointMinute(page, 9, 9);
-  await expect.poll(() => chartMarksOf(page)).toHaveLength(2);
-  const outwardGaps = () => frame(page, CHART).evaluate((root) => ["high", "low"].map((side) => {
+  await held.received;
+  const extremes = () => frame(page, CHART).evaluate((root) => ["high", "low"].map((side) => {
     const tag = root.querySelector(`.chart-extreme[data-extreme=${side}]`)!;
-    const price = tag.parentElement!.getBoundingClientRect().y + new DOMMatrix(getComputedStyle(tag).transform).f;
+    const pane = tag.parentElement!.getBoundingClientRect();
+    const at = new DOMMatrix(getComputedStyle(tag).transform);
+    const x = pane.x + at.e;
+    const price = pane.y + at.f;
+    const sidewaysGap = (box: DOMRect) => Math.max(box.left - x, x - box.right);
     const arrow = tag.querySelector(":scope > i")!.getBoundingClientRect();
     const label = tag.querySelector(":scope > span")!.getBoundingClientRect();
-    return side === "high" ? { arrow: price - arrow.bottom, label: arrow.top - label.bottom } : { arrow: arrow.top - price, label: label.top - arrow.bottom };
+    return {
+      price,
+      arrow: sidewaysGap(arrow),
+      label: sidewaysGap(label),
+      reach: side === "high" ? price - label.top : label.bottom - price,
+      shown: getComputedStyle(tag).visibility === "visible",
+    };
   }));
-  const TRADE_MARK_DEPTH = 22;
   await expect(async () => {
-    for (const gap of await outwardGaps()) {
-      expect(gap.arrow).toBeGreaterThan(TRADE_MARK_DEPTH);
-      expect(gap.label).toBeGreaterThanOrEqual(0);
+    for (const tag of await extremes()) expect(tag.label).toBeLessThan(0);
+  }).toPass();
+  const before = await extremes();
+  expect(await chartMarksOf(page)).toEqual([]);
+  held.release();
+  await expect.poll(() => chartMarksOf(page)).toHaveLength(2);
+  const TRADE_ARROW_HALF_WIDTH = 4;
+  const LABEL_LANE = 17;
+  await expect(async () => {
+    for (const tag of await extremes()) {
+      expect(tag.shown).toBe(true);
+      expect(tag.arrow).toBeGreaterThan(TRADE_ARROW_HALF_WIDTH);
+      expect(tag.label).toBeGreaterThan(tag.arrow);
+      expect(tag.reach).toBeLessThanOrEqual(LABEL_LANE + 0.5);
     }
   }).toPass();
+  const after = await extremes();
+  for (const [index, tag] of after.entries()) expect(tag.price).toBe(before[index]!.price);
   await saveShot(page, "replay-my-fills-extremes");
 });
 

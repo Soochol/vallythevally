@@ -65,7 +65,7 @@ import { PaneLeftAxes } from "./paneLeftAxis";
 import { cutHistory } from "./dayCutoff";
 import { ohlcSource } from "./drawings/magnet";
 import type { DrawingTarget } from "./drawings/panelTarget";
-import { EXTREME_LANE_PX, type ExtremeBox, extremeChange, type ExtremeTag, ExtremeTags, MARK_LANE_PX } from "./extremeTags";
+import { EXTREME_LANE_PX, type ExtremeBox, extremeChange, type ExtremeTag, ExtremeTags } from "./extremeTags";
 import { FineBars } from "./fineBars";
 import type { JumpBadgeState } from "./jumpBadge";
 import { type FetchJump, JumpableFeed } from "./jumpFeed";
@@ -1670,7 +1670,7 @@ export class ChartController {
   }
 
   private syncPriceMargins(): void {
-    const extremeLane = this.view?.settings.showExtremes ? EXTREME_LANE_PX + (this.markBoxes().length > 0 ? MARK_LANE_PX : 0) : 0;
+    const extremeLane = this.view?.settings.showExtremes ? EXTREME_LANE_PX : 0;
     this.axisSizer.syncPriceMargins(this.legend.ohlcBottom, this.chart.panes()[0]?.getHeight() ?? 0, extremeLane);
   }
 
