@@ -264,7 +264,7 @@ def collect(request):
         "overview": {"previous": overview(previous)}, "closed": reason,
     }
     if slot == "06":
-        source["news"] = overnight_news(port, max(f"{previous} 20:00", request.get("since", "")), day, last)
+        source["news"] = overnight_news(port, max(f"{previous} 16:00", request.get("since", "")), day, last)
         return source
     source["overview"]["today"] = overview(day)
     if slot == "16":

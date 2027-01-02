@@ -14,6 +14,9 @@ SURGE_PERCENT = 20
 MOVED_THEME_PERCENT = 2
 RISEN_THEMES = 5
 FALLEN_THEMES = 3
+SHOWN_RISEN = 8
+SHOWN_FALLEN = 6
+SHOWN_LEADERS = 3
 UNTHEMED = ("신규상장",)
 LIMIT_PERCENT = 30.5
 STREAK_MIN_EOK = 80
@@ -188,14 +191,9 @@ def leader_facts(boards):
     return facts
 
 
-def cooled_stocks(prices, day):
-    entries = [(code, high, close) for code in prices.rows if (high := prices.change(code, day, "high")) is not None and (close := prices.change(code, day)) is not None]
-    return sorted(entries, key=lambda entry: entry[2] - entry[1])[:8]
-
-
 def surged_stocks(prices, day):
-    found = [(code, change) for code in prices.rows if (change := prices.change(code, day)) is not None and change >= SURGE_PERCENT]
-    return sorted(found, key=lambda entry: -entry[1])
+    found = [(code, high, close) for code in prices.rows if (high := prices.change(code, day, "high")) is not None and high >= SURGE_PERCENT and (close := prices.change(code, day)) is not None]
+    return sorted(found, key=lambda entry: -entry[2])
 
 
 def moved_themes(prices, day):
@@ -205,16 +203,23 @@ def moved_themes(prices, day):
     return risen + fallen
 
 
+def shown_themes(prices, day):
+    ranked = [entry for entry in prices.ranked_themes(day) if entry["name"] not in UNTHEMED]
+    return [entry for entry in ranked if entry["median"] > 0][:SHOWN_RISEN], [entry for entry in reversed(ranked) if entry["median"] < 0][:SHOWN_FALLEN]
+
+
+def evening_change(prices, code, day):
+    row = prices.rows.get(code, {}).get(day)
+    return prices.change(code, day, "evening") if row and row["last"] >= EVENING_FROM else None
+
+
 def moved_themes_fact(prices, day):
     return "크게 움직인 테마: " + (moved((entry["name"], entry["median"]) for entry in moved_themes(prices, day)) or "없음")
 
 
 def surged_fact(prices, day):
-    return f"크게 오른 종목({SURGE_PERCENT}% 이상): " + (moved((prices.names[code], change) for code, change in surged_stocks(prices, day)) or "없음")
-
-
-def cooled_fact(prices, day):
-    return "장중 높이 올랐다가 식은 종목(최고 → 종가): " + ", ".join(f"{prices.names[code]} {percent_text(high)} → {percent_text(close)}" for code, high, close in cooled_stocks(prices, day))
+    listed = ", ".join(f"{prices.names[code]} {percent_text(high)} → {percent_text(close)}" for code, high, close in surged_stocks(prices, day))
+    return f"크게 오른 종목(장중 {SURGE_PERCENT}% 이상, 장중 최고 → 종가): {listed or '없음'}"
 
 
 def closing_bell_facts(source, prices):
@@ -231,7 +236,7 @@ def closing_bell_facts(source, prices):
         *facts, *leader_facts(source["leaders"]),
         "오른 테마\n" + "\n".join(theme_text(entry) for entry in ranked[:12] if entry["median"] > 0),
         "내린 테마\n" + "\n".join(theme_text(entry) for entry in ranked[-10:] if entry["median"] < 0),
-        "대형주: " + moved(entry for entry in large if entry[1] is not None), surged_fact(prices, day), cooled_fact(prices, day), moved_themes_fact(prices, day), calendar_fact(source),
+        "대형주: " + moved(entry for entry in large if entry[1] is not None), surged_fact(prices, day), moved_themes_fact(prices, day), calendar_fact(source),
     ]
 
 
@@ -266,9 +271,9 @@ def streak_facts(prices, day):
 def evening_moves(prices, day):
     entries = []
     for code, rows in prices.rows.items():
-        row = rows.get(day)
-        if row and row["last"] >= EVENING_FROM and prices.change(code, day) is not None and prices.change(code, day, "evening") is not None:
-            entries.append((code, prices.change(code, day), prices.change(code, day, "evening"), abs(row["evening"] / row["close"] - 1)))
+        row, close, evening = rows.get(day), prices.change(code, day), evening_change(prices, code, day)
+        if close is not None and evening is not None:
+            entries.append((code, close, evening, abs(row["evening"] / row["close"] - 1)))
     always = [entry for entry in entries if entry[0] in EVENING_ALWAYS]
     others = sorted([entry for entry in entries if entry[0] not in EVENING_ALWAYS], key=lambda entry: -entry[3])
     return always + others[:10]

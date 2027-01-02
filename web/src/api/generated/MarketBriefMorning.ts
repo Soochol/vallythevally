@@ -3,9 +3,7 @@ import type { KstDate } from "./KstDate";
 import type { MarketBriefEvent } from "./MarketBriefEvent";
 import type { MarketBriefGauge } from "./MarketBriefGauge";
 import type { MarketBriefLinked } from "./MarketBriefLinked";
-import type { MarketBriefMoment } from "./MarketBriefMoment";
 import type { MarketBriefNote } from "./MarketBriefNote";
 import type { MarketBriefStep } from "./MarketBriefStep";
-import type { MarketBriefView } from "./MarketBriefView";
 
-export type MarketBriefMorning = { session: KstDate, overnight: boolean, priced: KstDate, gauges: Array<MarketBriefGauge>, moments: Array<MarketBriefMoment>, story: Array<MarketBriefStep>, linked: Array<MarketBriefLinked>, world: Array<MarketBriefView>, rest: Array<MarketBriefNote>, schedule: Array<MarketBriefEvent>, };
+export type MarketBriefMorning = { session: KstDate, overnight: boolean, priced: KstDate, gauges: Array<MarketBriefGauge>, story: Array<MarketBriefStep>, linked: Array<MarketBriefLinked>, company: Array<MarketBriefNote>, rest: Array<MarketBriefNote>, schedule: Array<MarketBriefEvent>, };

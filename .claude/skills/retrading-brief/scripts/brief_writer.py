@@ -13,7 +13,7 @@ GUIDES = Path(__file__).resolve().parents[1]
 WRITER_MODEL = "claude-sonnet-5-6"
 CHECKER_MODEL = "claude-sonnet-5-6"
 LAST_NEWS = {"06": "06:50", "16": "15:58", "20": "19:58"}
-MOST_PICKS = {"06": 30, "16": 26, "20": 18}
+MOST_PICKS = {"06": 38, "16": 30, "20": 24}
 ABROAD_PICKS = 18
 ROUND_PICKS = 40
 TITLES_AT_ONCE = 2200
@@ -84,15 +84,16 @@ def fact_texts(source):
 
 def material(source, facts, articles):
     listed = lambda texts: "\n\n".join(f"{key} {text}" for key, text in texts.items())
-    return f"기준 시각: {source['date']} {LAST_NEWS[source['slot']]}\n\n[우리 자료]\n{listed(facts)}\n\n[기사와 공시]\n{listed(articles)}"
+    told = "\n".join(f"- {line}" for line in source.get("told", []))
+    return f"기준 시각: {source['date']} {LAST_NEWS[source['slot']]}\n\n[우리 자료]\n{listed(facts)}\n\n[기사와 공시]\n{listed(articles)}" + (f"\n\n[정규장 마감 시황에 이미 쓴 소식]\n{told}" if told else "")
 
 
 def tidy(brief, source):
-    return brief_checks.without_idle_themes(brief_checks.with_known_names(brief, source), source)
+    return brief_checks.without_unreported(brief_checks.with_known_names(brief, source))
 
 
 def unsaid(brief, source, articles):
-    return brief_checks.unsaid_large_tech(brief, source, articles) + brief_checks.unsaid_themes(brief, source, articles) + brief_checks.unsaid_gauges(brief, source, articles)
+    return brief_checks.unsaid_large_tech(brief, source, articles) + brief_checks.unsaid_gauges(brief, source, articles)
 
 
 def place_of(entry):
@@ -180,6 +181,7 @@ class Desk:
 def write_brief(source, model=WRITER_MODEL, checker=CHECKER_MODEL, ask=writer.ask):
     desk = Desk(source, model, checker, ask)
     drafts = [desk.review(desk.draft(desk.given))]
+    drafts[0]["missed"] += brief_checks.unexplained_themes(drafts[0]["brief"], source, desk.articles)
     if problem_lines(drafts[0]):
         drafts.append(desk.rewrite(drafts[0]) if whole_again(drafts[0]) else desk.fix(drafts[0]))
         if wrong_core(drafts[-1]):

@@ -80,8 +80,13 @@ export function BriefSection({ title, note, children }: SectionProps) {
   );
 }
 
-export function StockRates({ stocks }: { readonly stocks: readonly MarketBriefStock[] }) {
-  return <ul className="brief-rates">{stocks.map((stock) => <li key={stock.code}><StockName {...stock} />{stock.percent !== null && <Rate value={stock.percent} />}</li>)}</ul>;
+export function StockMove({ percent, evening }: Pick<MarketBriefStock, "percent" | "evening">) {
+  if (percent === null) return null;
+  return <span className="brief-move"><Rate value={percent} />{evening !== null && <><i role="img" aria-label="저녁">→</i><Rate value={evening} /></>}</span>;
+}
+
+export function StockRates({ stocks }: { readonly stocks: readonly Pick<MarketBriefStock, "code" | "name" | "percent" | "evening">[] }) {
+  return <ul className="brief-rates">{stocks.map((stock) => <li key={stock.code}><StockName {...stock} /><StockMove {...stock} /></li>)}</ul>;
 }
 
 export function Issues({ title, issues }: { readonly title: string; readonly issues: readonly MarketBriefIssue[] }) {
@@ -94,7 +99,7 @@ export function Issues({ title, issues }: { readonly title: string; readonly iss
             <h3 className="page-part-title">{issue.title}</h3>
             <p>{issue.text} <Sources ids={issue.sources} /></p>
             {issue.themes.length > 0 && <><h4>테마</h4><ul className="brief-rates">{issue.themes.map(({ name, percent }) => <li key={name}>{name}<Rate value={percent} /></li>)}</ul></>}
-            {issue.stocks.length > 0 && <><h4>종목</h4><StockRates stocks={issue.stocks} /></>}
+            {issue.stocks.length > 0 && <><h4>{issue.stocks.some(({ evening }) => evening !== null) ? "종목 · 정규장 종가 → 저녁" : "종목"}</h4><StockRates stocks={issue.stocks} /></>}
           </li>
         ))}
       </ol>
@@ -107,9 +112,26 @@ export function Notes({ title, notes }: { readonly title: string; readonly notes
   return (
     <BriefSection title={title}>
       <ul className="brief-notes">
-        {notes.map((note) => <li key={note.title}><b>{note.title}</b><div><p>{note.text} <Sources ids={note.sources} /></p>{note.themes.length > 0 && <p className="brief-moves">{note.themes.map(({ name, percent }) => <span key={name}>{name !== note.title && `${name} `}<Rate value={percent} /></span>)}</p>}</div></li>)}
+        {notes.map((note) => <li key={note.title}><b>{note.title}</b><p>{note.text} <Sources ids={note.sources} /></p></li>)}
       </ul>
     </BriefSection>
+  );
+}
+
+export function CompanyNotes({ notes }: { readonly notes: readonly MarketBriefNote[] }) {
+  return (
+    <ul className="brief-company">
+      {notes.map(({ title, text, stocks, sources }) => {
+        const own = stocks.find(({ name }) => name === title);
+        return (
+          <li key={`${title}${text}`}>
+            <b>{own === undefined ? title : <StockName {...own} />}</b>
+            <p>{text} <Sources ids={sources} /></p>
+            <div>{stocks.map((stock) => <span key={stock.code}>{stock !== own && <StockName {...stock} />} <StockMove {...stock} /></span>)}</div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
