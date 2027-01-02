@@ -2,6 +2,7 @@ TEXT = {"type": "string"}
 SOURCES = {"type": "array", "minItems": 1, "items": TEXT}
 ONE_SOURCE = {**SOURCES, "maxItems": 1}
 AREAS = ["금리·환율", "원자재", "정책·국제", "아시아·유럽", "산업·기업"]
+IN_ORDER = ("story", "beats")
 LEAST_KEPT = {"story": 3, "issues": 2, "korea": 3}
 
 
@@ -51,11 +52,47 @@ def picks_schema(most):
     return one({"picks": {"type": "array", "maxItems": most, "items": {"type": "integer"}}})
 
 
-def verdict_schema(labels):
-    return one({
-        "problems": {"type": "array", "items": one({"where": {"type": "string", "enum": labels}, "quote": TEXT, "problem": TEXT})},
-        "missed": several({"source": TEXT, "why": TEXT}, 0, 2),
-    })
+def verdict_schema(labels, with_missed=True):
+    problems = {"type": "array", "items": one({"where": {"type": "string", "enum": labels}, "quote": TEXT, "problem": TEXT})}
+    return one({"problems": problems, **({"missed": several({"source": TEXT, "why": TEXT}, 0, 2)} if with_missed else {})})
+
+
+def removable(whole, field):
+    return whole["properties"][field].get("minItems") == 0
+
+
+def patch_schema(whole, brief):
+    places = {}
+    for field, shape in whole["properties"].items():
+        if shape.get("maxItems") == 0:
+            continue
+        if field in HEAD:
+            places[field] = several(shape["properties"], 0, 1)
+            continue
+        at = {"type": "integer", "minimum": 1 if field in IN_ORDER or shape["minItems"] == shape["maxItems"] else 0, "maximum": len(brief[field])}
+        places[field] = several({"at": at, **shape["items"]["properties"]}, 0, shape["maxItems"])
+    labels = [entry["label"] for entry in entries(brief) if entry["field"] not in HEAD and removable(whole, entry["field"])]
+    return one({**places, **({"removed": {"type": "array", "items": {"type": "string", "enum": labels}}} if labels else {})})
+
+
+def patched(brief, patch, whole):
+    fixed, added = dict(brief), {}
+    for field, changes in patch.items():
+        if field == "removed" or not changes:
+            continue
+        if field in HEAD:
+            fixed[field] = changes[0]
+            continue
+        items = list(brief[field])
+        for change in changes:
+            item = {key: value for key, value in change.items() if key != "at"}
+            if 1 <= change["at"] <= len(items):
+                items[change["at"] - 1] = item
+            elif change["at"] == 0:
+                added.setdefault(field, []).append(item)
+        fixed[field] = items
+    kept = without(fixed, set(patch.get("removed", [])))
+    return {field: [*value, *added.get(field, [])][:whole["properties"][field]["maxItems"]] if isinstance(value, list) else value for field, value in kept.items()}
 
 
 def entries(brief):
@@ -73,9 +110,9 @@ def linked_names(item):
     return [name for key in ("themes", "figures", "us", "stocks") for name in item.get(key, [])]
 
 
-def printed(brief):
+def printed(listed):
     lines = []
-    for entry in entries(brief):
+    for entry in listed:
         item = entry["item"]
         extra = " ".join(filter(None, (item.get("time"), item.get("when"), f"{item['step']}번째 줄" if "step" in item else None, ", ".join(linked_names(item)))))
         lines.append(f"[{entry['label']}] {extra + ' | ' if extra else ''}{entry['text']} ({', '.join(entry['sources'])})")

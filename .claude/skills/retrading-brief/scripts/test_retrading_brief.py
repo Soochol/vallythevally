@@ -243,6 +243,12 @@ class Checks(unittest.TestCase):
         self.assertEqual([gap.split(":")[0] for gap in brief_checks.unsaid_large_tech(brief, source, articles)], ["알파벳 -1.59%"])
         self.assertEqual(brief_checks.unsaid_large_tech({"story": [titled("구글 해킹", "코드가 나갔습니다.", "N1")]}, source, articles), [])
 
+    def test_unusual_gauge_is_told_under_its_other_names(self):
+        source = {"us": {"unusual": [{"name": "미국 10년 금리"}, {"name": "구리"}]}}
+        brief = {"story": [titled("물가 걱정", "10년물 금리가 올랐습니다.", "N1")]}
+        found = brief_checks.unsaid_gauges(brief, source, {"N1": "국채금리", "N2": "구리 관세"})
+        self.assertEqual((len(found), "지표 구리" in found[0], "기사 N2를" in found[0]), (1, True, True))
+
     def test_large_theme_move_must_be_told(self):
         source = {**SOURCE, "slot": "16", "themes": [*THEMES, {"name": "신규상장", "symbols": ["000002"]}]}
         brief = {"issues": [], "rest": []}
@@ -263,42 +269,76 @@ class Checks(unittest.TestCase):
         self.assertIsNotNone(brief_checks.FORECAST.search("하루 최고치로 마감"))
 
 
+def patch(**changes):
+    return {**{field: [] for field in BRIEF}, "removed": [], **changes}
+
+
+def doubt(label):
+    return {"problems": [{"where": label, "quote": "알렸다", "problem": "자료에 없음"}]}
+
+
 class Writing(unittest.TestCase):
-    def write(self, briefs, verdicts):
+    def write(self, answers, verdicts):
         prompts = []
 
         def ask(model, prompt, instructions, schema):
             prompts.append(prompt)
             if "problems" in schema["properties"]:
                 return {"missed": [], "problems": [], **verdicts.pop(0)}, {"usd": 0.1}
-            return copy.deepcopy(briefs.pop(0)), {"usd": 0.1}
+            return copy.deepcopy(answers.pop(0)), {"usd": 0.1}
 
-        return brief_writer.write_brief(SOURCE, ask=ask), prompts
+        result = brief_writer.write_brief(SOURCE, ask=ask)
+        return result, prompts, [spent["role"] for spent in result["attempts"]]
 
     def test_checked_brief_is_written_once(self):
-        result, prompts = self.write([BRIEF], [{}])
-        self.assertEqual((result["held"], len(prompts), result["brief"]), (False, 2, BRIEF))
+        result, _, roles = self.write([BRIEF], [{}])
+        self.assertEqual((result["held"], roles, result["brief"]), (False, ["write", "check"], BRIEF))
+
+    def test_only_the_wrong_item_is_sent_back_and_rechecked(self):
+        fixed = titled("가나전자 계약", "2,738억원 계약입니다.", "N1", stocks=["가나전자"])
+        result, prompts, roles = self.write([BRIEF, patch(issues=[{"at": 1, **fixed}])], [doubt("issues 1"), {}])
+        self.assertEqual((roles, result["brief"]["issues"]), (["write", "check", "fix", "recheck"], [fixed, *BRIEF["issues"][1:]]))
+        self.assertEqual(("issues 1" in prompts[3], "issues 2" in prompts[3]), (True, False))
+
+    def test_item_wrong_after_the_fix_is_removed_without_another_call(self):
+        wrong = {**BRIEF, "rest": [titled("가나전자", "9,999억원 공급계약", "N1")]}
+        result, _, roles = self.write([wrong, patch()], [{}])
+        self.assertEqual((roles, result["held"], result["brief"]["rest"], len(result["problems"]["final"])), (["write", "check", "fix"], False, [], 1))
+
+    def test_doubt_about_an_unchanged_core_item_stays_and_is_asked_once_more(self):
+        added = {"at": 0, **titled("가나전자", "상대 미공개", "N1")}
+        result, _, roles = self.write([BRIEF, patch(rest=[added]), patch()], [doubt("issues 3"), {}])
+        self.assertEqual(roles, ["write", "check", "fix", "recheck", "fix"])
+        self.assertEqual(([label for label, _ in result["problems"]["final"]], len(result["brief"]["issues"]), len(result["brief"]["rest"])), (["issues 3"], 2, 2))
 
     def test_missed_news_is_asked_for(self):
-        result, prompts = self.write([BRIEF, BRIEF], [{"missed": [{"source": "N1", "why": "큰 계약"}, {"source": "N99", "why": "없는 기사"}]}, {}])
-        fixing = prompts[2].split("[고칠 것]")[1]
-        self.assertEqual(("빠진 큰 소식 N1: 큰 계약" in fixing, "N99" in fixing, result["problems"]["missed"]), (True, False, []))
+        missed = {"missed": [{"source": "N1", "why": "큰 계약"}, {"source": "N99", "why": "없는 기사"}]}
+        added = {"at": 0, **titled("가나전자", "상대 미공개", "N1")}
+        for changes, left in ((patch(rest=[added]), 0), (patch(), 1)):
+            result, prompts, _ = self.write([BRIEF, changes], [copy.deepcopy(missed), {}])
+            fixing = prompts[2].split("[고칠 것]")[1]
+            self.assertEqual(("빠진 큰 소식 N1: 큰 계약" in fixing, "N99" in fixing, len(result["problems"]["missed"])), (True, False, left))
 
-    def test_leftover_item_is_dropped_after_three_rewrites(self):
-        wrong = {**BRIEF, "rest": [titled("가나전자", "9,999억원 공급계약", "N1")]}
-        result, prompts = self.write([wrong] * 4, [{}] * 4)
-        self.assertEqual((len(prompts), result["held"], result["brief"]["rest"], len(result["problems"]["final"])), (8, False, [], 1))
-
-    def test_best_attempt_is_kept(self):
+    def test_wrong_headline_rewrites_the_whole_then_only_itself_then_holds(self):
         wrong = {**BRIEF, "headline": sentence("9,999억원 계약을 알렸다", "N1")}
-        longer = {**BRIEF, "summary": sentence("가" * 151, "N1")}
-        result, _ = self.write([wrong, longer, wrong, wrong], [{}] * 4)
-        self.assertEqual((result["held"], result["brief"], len(result["problems"]["style"])), (False, longer, 1))
+        for last, held in ((BRIEF["headline"], False), (sentence("8,888억원 계약을 알렸다", "N1"), True)):
+            result, _, roles = self.write([wrong, wrong, patch(headline=[last])], [{}, {}, {}])
+            self.assertEqual((roles, result["held"]), (["write", "check", "write", "check", "fix", "recheck"], held))
 
-    def test_headline_or_most_issues_that_stay_wrong_are_held(self):
-        for labels in (["headline"], ["issues 1", "issues 2"]):
-            verdict = {"problems": [{"where": label, "quote": "알렸다", "problem": "자료에 없음"} for label in labels]}
-            self.assertTrue(self.write([BRIEF] * 4, [verdict] * 4)[0]["held"])
+    def test_too_few_issues_left_are_held(self):
+        verdict = {"problems": [*doubt("issues 1")["problems"], *doubt("issues 2")["problems"]]}
+        self.assertTrue(self.write([BRIEF, patch(), patch()], [verdict])[0]["held"])
+
+    def test_patch_keeps_places_removes_and_stays_within_size(self):
+        whole = brief_shape.schema("20", [])
+        brief = {**BRIEF, "rest": [titled(str(number), "글", "N1") for number in range(7)]}
+        new = {"at": 0, **titled("새", "글", "N1")}
+        changes = patch(rest=[{"at": 3, **titled("고침", "글", "N1")}, new, new], removed=["rest 1"])
+        self.assertEqual([item["title"] for item in brief_shape.patched(brief, changes, whole)["rest"]], ["1", "고침", "3", "4", "5", "6", "새"])
+        shape = brief_shape.patch_schema(whole, brief)["properties"]
+        self.assertEqual((shape["issues"]["items"]["properties"]["at"]["minimum"], shape["removed"]["items"]["enum"][0]), (1, "rest 1"))
+        quiet = {"headline": BRIEF["headline"], "summary": BRIEF["summary"], **{field: [] for field in ("story", "abroad", "moments", "korea", "world", "rest")}}
+        self.assertNotIn("moments", brief_shape.patch_schema(brief_shape.schema("06", [], has_flow=False), quiet)["properties"])
 
     def test_long_break_titles_are_picked_in_rounds(self):
         news = [{"date": "2026-12-30", "time": "20:00:00", "pressName": "시험", "title": f"소식 {number}"} for number in range(5)] + [{"date": "2026-12-30", "time": "20:00:00", "pressName": "시험", "title": "오늘의 운세"}]
@@ -510,7 +550,7 @@ class Scheduled(unittest.TestCase):
 
     def test_held_brief_is_written_once_more_and_never_published(self):
         calls, told, _ = self.posted([self.result(held=True), self.result(held=True)])
-        self.assertEqual((calls, len(told)), ([("propose",), ("propose", "--again")], 1))
+        self.assertEqual((calls, len(told)), ([("propose",), ("propose", "--rewrite")], 1))
         self.assertIn("틀린 숫자", told[0])
 
     def test_missed_news_is_published_and_told(self):

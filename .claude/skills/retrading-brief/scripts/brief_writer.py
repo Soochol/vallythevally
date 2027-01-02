@@ -11,13 +11,17 @@ import writer
 
 GUIDES = Path(__file__).resolve().parents[1]
 WRITER_MODEL = "claude-sonnet-5-6"
-CHECKER_MODEL = "claude-opus-5-6"
+CHECKER_MODEL = "claude-sonnet-5-6"
 LAST_NEWS = {"06": "06:50", "16": "15:58", "20": "19:58"}
 MOST_PICKS = {"06": 30, "16": 26, "20": 18}
 ABROAD_PICKS = 18
 ROUND_PICKS = 40
 TITLES_AT_ONCE = 2200
-MOST_REWRITES = 3
+MOST_PATCHED = 6
+CORE = ("headline", "summary", "story", "issues")
+SHORT_FACT = 1500
+NUMBERED = re.compile(r"\b[NF]\d+\b")
+PATCHING = "고칠 것에 적힌 항목만 다시 씁니다. at은 [지금 시황]의 항목 번호이고 0은 새 항목입니다. 바꾸지 않을 칸은 빈 목록으로 둡니다. 근거가 없는 숫자는 빼거나 근거 번호를 바로잡습니다. 빠진 소식은 맞는 항목을 고쳐 넣거나 새 항목으로 더합니다."
 NOT_NEWS = re.compile(r"\[AI시그널\]|오늘 날씨|운세|부고|인사\]|포토|\[표\]|로또")
 SLOTS = ("06", "16", "20")
 
@@ -83,40 +87,109 @@ def material(source, facts, articles):
     return f"기준 시각: {source['date']} {LAST_NEWS[source['slot']]}\n\n[우리 자료]\n{listed(facts)}\n\n[기사와 공시]\n{listed(articles)}"
 
 
+def tidy(brief, source):
+    return brief_checks.without_idle_themes(brief_checks.with_known_names(brief, source), source)
+
+
+def unsaid(brief, source, articles):
+    return brief_checks.unsaid_large_tech(brief, source, articles) + brief_checks.unsaid_themes(brief, source, articles) + brief_checks.unsaid_gauges(brief, source, articles)
+
+
+def place_of(entry):
+    return entry["field"], json.dumps(entry["item"], ensure_ascii=False, sort_keys=True)
+
+
+def wrong_core(draft):
+    return [(label, problem) for label, problem in draft["wrong"] if label.split()[0] in CORE]
+
+
+def problem_lines(draft, core_only=False):
+    listed = wrong_core(draft) if core_only else draft["wrong"] + draft["style"]
+    return [f"- {label}: {problem}" for label, problem in listed] + [f"- {problem}" for problem in draft["missed"]]
+
+
+def whole_again(draft):
+    places = {label for label, _ in draft["wrong"] + draft["style"]}
+    return bool({label for label, _ in draft["wrong"]} & set(brief_shape.HEAD)) or len(places) + len(draft["missed"]) > MOST_PATCHED
+
+
+class Desk:
+    def __init__(self, source, model, checker, ask):
+        self.source, self.model, self.checker, self.ask = source, model, checker, ask
+        self.facts, self.articles = fact_texts(source), article_texts(source["articles"])
+        self.texts, self.given, self.spent = {**self.facts, **self.articles}, material(source, self.facts, self.articles), []
+        slot = source["slot"]
+        self.schema = brief_shape.schema(slot, [theme["name"] for theme in source["themes"]], bool(brief_flow.session(source)[1]), list(us_market.figure_values(source["us"])) if slot == "06" else None)
+
+    def asked(self, role, model, prompt, instructions, schema):
+        reply, cost = self.ask(model, prompt, instructions, schema)
+        self.spent.append({**cost, "role": role, "model": model})
+        return reply
+
+    def part(self, keys):
+        facts = {key: text for key, text in self.facts.items() if key in keys or len(text) <= SHORT_FACT}
+        return material(self.source, facts, {key: text for key, text in self.articles.items() if key in keys})
+
+    def draft(self, prompt):
+        return tidy(self.asked("write", self.model, prompt, guide("writer.md", self.source["slot"]), self.schema), self.source)
+
+    def review(self, brief):
+        listed = brief_shape.entries(brief)
+        reply = self.asked("check", self.checker, f"{self.given}\n\n[시황]\n{brief_shape.printed(listed)}", guide("checker.md", self.source["slot"]), brief_shape.verdict_schema([entry["label"] for entry in listed]))
+        return self.judged(brief, self.doubts(listed, reply), [item for item in reply["missed"] if item["source"] in self.articles])
+
+    def review_changes(self, brief, before):
+        listed, old = brief_shape.entries(brief), {place_of(entry) for entry in brief_shape.entries(before["brief"])}
+        changed = [entry for entry in listed if place_of(entry) not in old]
+        cited = {key for entry in changed for key in entry["sources"]}
+        doubts = before["doubts"]
+        if changed:
+            reply = self.asked("recheck", self.checker, f"{self.part(cited)}\n\n[시황]\n{brief_shape.printed(changed)}", guide("checker.md", self.source["slot"]), brief_shape.verdict_schema([entry["label"] for entry in changed], with_missed=False))
+            doubts = doubts + self.doubts(changed, reply)
+        return self.judged(brief, doubts, [item for item in before["skipped"] if item["source"] not in cited])
+
+    @staticmethod
+    def doubts(listed, reply):
+        places = {entry["label"]: place_of(entry) for entry in listed}
+        return [(places[item["where"]], f"\"{item['quote']}\": {item['problem']}") for item in reply["problems"] if item["where"] in places]
+
+    def judged(self, brief, doubts, skipped):
+        labels = {place_of(entry): entry["label"] for entry in brief_shape.entries(brief)}
+        return {
+            "brief": brief, "doubts": doubts, "skipped": skipped,
+            "wrong": brief_checks.problems(brief, self.texts, self.source) + [(labels[place], problem) for place, problem in doubts if place in labels],
+            "missed": [f"빠진 큰 소식 {item['source']}: {item['why']}" for item in skipped] + unsaid(brief, self.source, self.articles),
+            "style": brief_checks.style(brief),
+        }
+
+    def fix(self, before, core_only=False):
+        lines = problem_lines(before, core_only)
+        told = [entry for entry in brief_shape.entries(before["brief"]) if any(line.startswith(f"- {entry['label']}:") for line in lines)]
+        keys = {key for entry in told for key in entry["sources"]} | set(NUMBERED.findall("\n".join(lines)))
+        if any(entry["field"] == "korea" for entry in told):
+            keys |= set(self.facts)
+        prompt = f"{self.part(keys)}\n\n[지금 시황]\n{brief_shape.printed(brief_shape.entries(before['brief']))}\n\n[고칠 것]\n" + "\n".join(lines) + f"\n\n{PATCHING}"
+        patch = self.asked("fix", self.model, prompt, guide("writer.md", self.source["slot"]), brief_shape.patch_schema(self.schema, before["brief"]))
+        return self.review_changes(tidy(brief_shape.patched(before["brief"], patch, self.schema), self.source), before)
+
+    def rewrite(self, before):
+        answer = json.dumps(before["brief"], ensure_ascii=False)
+        return self.review(self.draft(f"{self.given}\n\n[앞서 쓴 답]\n{answer}\n\n[고칠 것]\n" + "\n".join(problem_lines(before)) + "\n\n고칠 것만 고쳐 전체를 다시 냅니다. 근거가 없는 숫자는 빼거나 근거 번호를 바로잡습니다."))
+
+
 def write_brief(source, model=WRITER_MODEL, checker=CHECKER_MODEL, ask=writer.ask):
-    slot, facts, articles = source["slot"], fact_texts(source), article_texts(source["articles"])
-    texts, given = {**facts, **articles}, material(source, facts, articles)
-    schema = brief_shape.schema(slot, [theme["name"] for theme in source["themes"]], bool(brief_flow.session(source)[1]), list(us_market.figure_values(source["us"])) if slot == "06" else None)
-    spent = []
-
-    def written(prompt):
-        brief, cost = ask(model, prompt, guide("writer.md", slot), schema)
-        spent.append({**cost, "role": "writer"})
-        return brief
-
-    def reviewed(answer):
-        brief = brief_checks.without_idle_themes(brief_checks.with_known_names(answer, source), source)
-        labels = [entry["label"] for entry in brief_shape.entries(brief)]
-        reply, cost = ask(checker, f"{given}\n\n[시황]\n{brief_shape.printed(brief)}", (GUIDES / "checker.md").read_text(), brief_shape.verdict_schema(labels))
-        spent.append({**cost, "role": "checker"})
-        wrong = brief_checks.problems(brief, texts, source) + [(item["where"], f"\"{item['quote']}\": {item['problem']}") for item in reply["problems"]]
-        missed = [f"빠진 큰 소식 {item['source']}: {item['why']}" for item in reply["missed"] if item["source"] in articles]
-        return {"brief": brief, "wrong": wrong, "missed": missed + brief_checks.unsaid_large_tech(brief, source, articles) + brief_checks.unsaid_themes(brief, source, articles) + brief_checks.unsaid_gauges(brief, source), "style": brief_checks.style(brief)}
-
-    def left(attempt):
-        return len(attempt["wrong"]), len(attempt["missed"]), len(attempt["style"])
-
-    attempts = [reviewed(written(given))]
-    while any(left(attempts[-1])) and len(attempts) <= MOST_REWRITES:
-        last = attempts[-1]
-        listed = "\n".join([f"- {label}: {problem}" for label, problem in last["wrong"] + last["style"]] + [f"- {problem}" for problem in last["missed"]])
-        attempts.append(reviewed(written(f"{given}\n\n[앞서 쓴 답]\n{json.dumps(last['brief'], ensure_ascii=False)}\n\n[고칠 것]\n{listed}\n\n고칠 것만 고쳐 전체를 다시 냅니다. 근거가 없는 숫자는 빼거나 근거 번호를 바로잡습니다.")))
-    best = min(attempts, key=left)
-    failed = {label for label, _ in best["wrong"]}
+    desk = Desk(source, model, checker, ask)
+    drafts = [desk.review(desk.draft(desk.given))]
+    if problem_lines(drafts[0]):
+        drafts.append(desk.rewrite(drafts[0]) if whole_again(drafts[0]) else desk.fix(drafts[0]))
+        if wrong_core(drafts[-1]):
+            drafts.append(desk.fix(drafts[-1], core_only=True))
+    last = drafts[-1]
+    failed = {label for label, _ in last["wrong"]}
     return {
-        "date": source["date"], "slot": slot, "model": model, "checker": checker, "held": brief_shape.must_hold(best["brief"], failed),
-        "brief": brief_shape.without(best["brief"], failed), "facts": facts,
+        "date": source["date"], "slot": source["slot"], "model": model, "checker": checker, "held": brief_shape.must_hold(last["brief"], failed),
+        "brief": brief_shape.without(last["brief"], failed), "facts": desk.facts,
         "articles": {f"N{number}": {key: item[key] for key in ("date", "time", "pressName", "title", "seq", "pressCode", "categoryCode", "link") if key in item} for number, item in enumerate(source["articles"], 1)},
-        "problems": {"rounds": [left(attempt) for attempt in attempts], "first": [list(problem) for problem in attempts[0]["wrong"]], "final": [list(problem) for problem in best["wrong"]], "missed": best["missed"], "style": [list(problem) for problem in best["style"]]},
-        "attempts": spent,
+        "problems": {"rounds": [[len(draft[kind]) for kind in ("wrong", "missed", "style")] for draft in drafts], "first": [list(problem) for problem in drafts[0]["wrong"]], "final": [list(problem) for problem in last["wrong"]], "missed": last["missed"], "style": [list(problem) for problem in last["style"]]},
+        "attempts": desk.spent,
     }
