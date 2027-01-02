@@ -337,7 +337,7 @@ class Writing(unittest.TestCase):
         self.assertEqual([item["title"] for item in brief_shape.patched(brief, changes, whole)["rest"]], ["1", "고침", "3", "4", "5", "6", "새"])
         shape = brief_shape.patch_schema(whole, brief)["properties"]
         self.assertEqual((shape["issues"]["items"]["properties"]["at"]["minimum"], shape["removed"]["items"]["enum"][0]), (1, "rest 1"))
-        quiet = {**BRIEF, "story": [], "abroad": [], "moments": [], "korea": [], "world": []}
+        quiet = {"headline": BRIEF["headline"], "summary": BRIEF["summary"], **{field: [] for field in ("story", "abroad", "moments", "korea", "world", "rest")}}
         self.assertNotIn("moments", brief_shape.patch_schema(brief_shape.schema("06", [], has_flow=False), quiet)["properties"])
 
     def test_long_break_titles_are_picked_in_rounds(self):
