@@ -90,7 +90,7 @@ export interface LadderMarketOptions {
 export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGap: boolean, windowId?: WindowId, options?: LadderMarketOptions): LadderMarket {
   const windowVisible = useWindowVisible();
   const liveClock = useLiveGate();
-  const venue = useShownVenue(code);
+  const venue = useShownVenue(code, windowId);
   const replayEnabled = useBookReplayEnabled(code, windowId);
   const replayOrderLock = useBookReplayOrderLock(code, windowId);
   const replay = useBookReplay(code, windowId, true);

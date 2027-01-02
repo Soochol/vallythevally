@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { REPLAY_VENUE_TITLE } from "../../lib/venue";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
 import { formatDecimal } from "../../lib/format";
@@ -15,6 +16,7 @@ import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/u
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
 import { formatThresholdWon, presetOf } from "../../layout/windows/tradeHighlight";
+import { useReplayAwareVenue } from "../market-window/useShownVenue";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { useShownRejection } from "../market-window/feedStatus";
@@ -51,8 +53,12 @@ function isBusy(entries: readonly TapeEntry[]): boolean {
 }
 
 export function TradesWindow({ id }: { id: WindowId }) {
-  const venue = useVenue();
-  return <MarketWindowGate id={id}>{(code) => <TradesBody key={`${code}:${venue}`} id={id} code={code} venue={venue} />}</MarketWindowGate>;
+  return <MarketWindowGate id={id}>{(code) => <ReplayAwareTrades id={id} code={code} />}</MarketWindowGate>;
+}
+
+function ReplayAwareTrades({ id, code }: { id: WindowId; code: SymbolCode }) {
+  const venue = useReplayAwareVenue(code, id);
+  return <TradesBody key={`${code}:${venue}`} id={id} code={code} venue={venue} />;
 }
 
 interface TradesContentSnapshot {
@@ -66,6 +72,7 @@ interface TradesContentSnapshot {
 }
 
 function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue: Venue }) {
+  const appVenue = useVenue();
   const collapsed = useSymbolRowCollapsed(id);
   const figure = useLayoutStore((s) => {
     const win = s.layout.windows.find((w) => w.id === id);
@@ -122,7 +129,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
           strengthTrend: replay.strengthTrend,
           cumulative: replay.cumVolume,
           previousClose,
-          integratedOnly: replay.venue === "combined" && venue !== "combined",
+          integratedOnly: replay.venue === "combined" && appVenue !== "combined",
         }
       : replay.kind === "live"
         ? {
@@ -132,7 +139,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
             strengthTrend: liveStrengthTrend,
             cumulative: cumulativeDayVolume(state, effectiveVenue, quote.volume, activeDayAnchor?.liveTotals),
             previousClose,
-            integratedOnly: state.historyVenue === "combined" && venue !== "combined",
+            integratedOnly: state.historyVenue === "combined" && appVenue !== "combined",
           }
         : null;
 
@@ -204,7 +211,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
     <TrendSpark points={strengthSpark} direction={strengthTone ?? "flat"} label="체결강도 추이" testId="trade-strength-trend" />
   );
   const integratedBadge = integratedOnly && (
-    <span className="mw-integrated" data-testid="trade-integrated-only" title="이 종목은 선택한 거래소로 조회되지 않아 통합 값을 보입니다">
+    <span className="mw-integrated" data-testid="trade-integrated-only" title={replayEnabled ? REPLAY_VENUE_TITLE : "이 종목은 선택한 거래소로 조회되지 않아 통합 값을 보입니다"}>
       <span>통합</span><span className="tr-detail"> 기준</span>
     </span>
   );

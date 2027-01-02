@@ -260,12 +260,14 @@ export class ChartTimeTravel {
     this.dayCutoffState = LIVE_DAY_CUTOFF;
     const wasReturningToLive = this.clearReturningToLive() || wasExitingJump;
     const periodOnly = prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && prev.period !== next.period;
-    const regularOnly = prev !== null && prev.symbol === next.symbol && prev.venue === next.venue && prev.period === next.period;
+    const samePeriod = prev !== null && prev.symbol === next.symbol && prev.period === next.period;
+    const regularOnly = samePeriod && prev.venue === next.venue;
+    const venueOnly = samePeriod && prev.venue !== next.venue;
     this.preserveMicroOnReset = regularOnly && isIntraday(next.period);
     const activeDate = this.host.feed().activeDate;
     const wasInJumpMode = activeDate !== null;
     const activeKeep = prevPendingKeep ?? prevSettlingKeep;
-    if (regularOnly && !wasReturningToLive && isIntraday(next.period)) {
+    if (samePeriod && !wasReturningToLive && isIntraday(next.period)) {
       if (prevEnteringJump !== null) {
         this.jumpInterval = prevEnteringJump.interval;
         this.pendingKeep = { date: prevEnteringJump.date, interval: prevEnteringJump.interval };
@@ -279,25 +281,25 @@ export class ChartTimeTravel {
     }
     const today = kstDateOf(nowSeconds());
     const prevDayDate = !wasReturningToLive ? targetDateOf(prevDayState) : null;
-    if (regularOnly && next.period === "D" && !wasReturningToLive && prevDayDate !== null && prevDayDate < today) {
+    if (samePeriod && next.period === "D" && !wasReturningToLive && prevDayDate !== null && prevDayDate < today) {
       this.dayCutoffState = { kind: "pendingLoad", date: prevDayDate };
       this.jumpInterval = null;
       this.pendingKeep = null;
       return undefined;
     }
-    if (regularOnly && !wasReturningToLive && activeKeep !== null) {
+    if (samePeriod && !wasReturningToLive && activeKeep !== null) {
       this.jumpInterval = activeKeep.interval;
       this.pendingKeep = activeKeep;
       return undefined;
     }
     const minuteModeDate = !wasReturningToLive ? (activeDate ?? (prevEnteringJump?.forceMode ? prevEnteringJump.date : null)) : null;
-    const intradayPair = periodOnly && isIntraday(prev.period) && isIntraday(next.period);
+    const intradayPair = (periodOnly || venueOnly) && isIntraday(prev.period) && isIntraday(next.period);
     const carryDayToIntraday = periodOnly && prev.period === "D" && isIntraday(next.period) && prevDayDate !== null && prevDayDate < today;
     const carryIntradayToDay = periodOnly && isIntraday(prev.period) && next.period === "D" && minuteModeDate !== null && minuteModeDate < today;
     const pendingDirectEnter = !wasReturningToLive && intradayPair && prevEnteringJump !== null && prevEnteringJump.forceMode ? prevEnteringJump : null;
     const keepsJump = wasInJumpMode && intradayPair && !wasReturningToLive;
     const keepsPastView = keepsJump || pendingDirectEnter !== null;
-    const keepEnabled = periodOnly && !wasReturningToLive && !carryIntradayToDay && (Boolean(next.keepDateOnPeriodChange) || keepsPastView || carryDayToIntraday);
+    const keepEnabled = !wasReturningToLive && (venueOnly || (periodOnly && !carryIntradayToDay && (Boolean(next.keepDateOnPeriodChange) || keepsPastView || carryDayToIntraday)));
     const liveAtEnd = (!wasInJumpMode && activeCutoffOf(prevDayState) === null && !wasArchiveTickReplay) || keepsJump;
     const prevDayFallback = prevDayDate !== null ? { date: prevDayDate, interval: dayInterval(prevDayDate) } : null;
     const awaitingDayTarget = prevDayState.kind === "pendingLoad" || prevDayState.kind === "entering";

@@ -10,7 +10,7 @@ import type { ChartSettings } from "../../chart/settings";
 import { readThemeTokens } from "../../chart/theme";
 import { windowId } from "../../layout/kinds";
 import { PERIOD_LABEL } from "../../lib/symbol";
-import { shownVenue, venueLabel } from "../../lib/venue";
+import { venueLabel } from "../../lib/venue";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { showJumpFailure } from "../../stores/jumpFailure";
 import { useMarketSource } from "../../stores/kiwoomLink";
@@ -23,7 +23,9 @@ import type { ChartSource } from "../../api/savedSource";
 import type { HoverBar } from "../../chart/chartTypes";
 import { useChartCellRuntime } from "../grid/useChartCellRuntime";
 import { JumpFailureDrop } from "../jump/JumpFailureDrop";
+import { useChartVenue } from "../market-window/useShownVenue";
 import { marketFeatureOn } from "../status/marketFeed";
+import { useWindowReplayKey } from "../tick-replay/scope";
 import { usePhoneStockStore } from "./store";
 
 export const PHONE_STOCK_CELL_ID = windowId("phone-stock-chart");
@@ -150,9 +152,10 @@ export function PhoneStockChart({
   onHoverBar,
 }: PhoneStockChartProps) {
   const appVenue = useVenue();
+  const replaying = useWindowReplayKey(PHONE_STOCK_CELL_ID, symbol) !== null;
   const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
   const regularCalendarSupported = marketFeatureOn(useMarketSource(), "regularCalendarBars");
-  const venue = shownVenue(symbol, appVenue, info);
+  const venue = useChartVenue(symbol, PHONE_STOCK_CELL_ID);
 
   const sectionEl = useRef<HTMLElement>(null);
   const chartEl = useRef<HTMLDivElement>(null);
@@ -321,6 +324,7 @@ export function PhoneStockChart({
         venueAnchor={venueAnchor}
         venue={venue}
         appVenue={appVenue}
+        replaying={replaying}
         sourceAnchor={sourceAnchor}
         source={source}
         status={status}

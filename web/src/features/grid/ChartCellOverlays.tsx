@@ -29,6 +29,7 @@ export interface ChartCellOverlaysProps {
   readonly venueAnchor: HTMLElement | null;
   readonly venue: Venue | null;
   readonly appVenue: Venue;
+  readonly replaying: boolean;
   readonly sourceAnchor: HTMLElement | null;
   readonly source: ChartSource | null;
   readonly status: CellStatus;
@@ -51,6 +52,7 @@ export function ChartCellOverlays({
   venueAnchor,
   venue,
   appVenue,
+  replaying,
   sourceAnchor,
   source,
   status,
@@ -82,7 +84,7 @@ export function ChartCellOverlays({
           재생 시각으로
         </button>
       )}
-      {venueAnchor && venue !== null && venue !== appVenue && createPortal(<VenueFallbackBadge />, venueAnchor)}
+      {venueAnchor && venue !== null && venue !== appVenue && createPortal(<VenueFallbackBadge replaying={replaying} />, venueAnchor)}
       {sourceAnchor && source !== null && createPortal(<SavedBadge source={source} />, sourceAnchor)}
       {showLoading && (
         <div
