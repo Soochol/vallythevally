@@ -666,6 +666,7 @@ export function activeFilterTokens(
   if (filters.ret !== null) out.push({ key: "ret", label: `수익률 ${RET_FULL[filters.ret] ?? ""}` });
   if (filters.style !== null) out.push({ key: "style", label: STYLE_SHORT[filters.style] ?? "" });
   if (filters.tag !== null) out.push({ key: "tag", label: `#${filters.tag}` });
+  if (filters.broken !== null) out.push({ key: "broken", label: "규칙 어김" });
   if (filters.sym !== null) out.push({ key: "sym", label: symbolNames.get(filters.sym) ?? filters.sym });
   if (filters.pattern !== null) {
     const terms = parsePatternFilter(filters.pattern);

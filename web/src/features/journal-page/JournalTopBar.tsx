@@ -12,6 +12,8 @@ import type { DayRange } from "../../journal/realizedSales";
 import { useJournalTags } from "./journalTags";
 import type { JournalFilterKey, JournalSummary } from "./journalTypes";
 
+const BROKEN_CHOICE = "#broken";
+
 interface Props extends HistoryStatusProps {
   readonly periodLabel: string;
   readonly range: DayRange;
@@ -20,6 +22,8 @@ interface Props extends HistoryStatusProps {
   readonly symbols: readonly (readonly [string, string])[];
   readonly tokens: readonly { readonly key: JournalFilterKey; readonly label: string }[];
   readonly summary: JournalSummary;
+  readonly summaryShown: boolean;
+  readonly hasRules: boolean;
 }
 
 export function JournalTopBar({
@@ -30,6 +34,8 @@ export function JournalTopBar({
   symbols,
   tokens,
   summary,
+  summaryShown,
+  hasRules,
   ...status
 }: Props) {
   const period = useJournalStore((s) => s.period);
@@ -44,7 +50,7 @@ export function JournalTopBar({
   const clearFilter = useJournalStore((s) => s.clearFilter);
   const shown: DayRange = [range[0] < today ? range[0] : today, range[1] < today ? range[1] : today];
   const tone = toneClass(summary.net);
-  const { header, bandHidden } = useBandHidden();
+  const { header, bandHidden } = useBandHidden(summaryShown);
   return (
     <header ref={header} className="jrn-top">
       <PageFloat>
@@ -88,9 +94,12 @@ export function JournalTopBar({
           <Select
             label="태그 거르기"
             className="jrn-select"
-            value={filters.tag ?? ""}
-            options={[{ value: "", label: "전체 태그" }, ...tagKeys.map((key) => ({ value: key, label: `#${nameOf(key)}` }))]}
-            onChange={(next) => setFilter("tag", next === "" ? null : next)}
+            value={filters.broken !== null ? BROKEN_CHOICE : (filters.tag ?? "")}
+            options={[{ value: "", label: "전체 태그" }, ...(hasRules ? [{ value: BROKEN_CHOICE, label: "규칙 어김" }] : []), ...tagKeys.map((key) => ({ value: key, label: `#${nameOf(key)}` }))]}
+            onChange={(next) => {
+              setFilter("broken", next === BROKEN_CHOICE ? true : null);
+              setFilter("tag", next === "" || next === BROKEN_CHOICE ? null : next);
+            }}
           />
           <div className="jrn-tokens" aria-label="적용된 조건">
             {tokens.map((tk) => (

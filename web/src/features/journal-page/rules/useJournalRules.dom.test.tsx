@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NO_JOURNAL_RULES } from "../../../persist/journalRules";
 import { useUiStore } from "../../../stores/ui";
-import { MAX_JOURNAL_RULES, readRuleSpec } from "./ruleModel";
+import { MAX_JOURNAL_RULES, readRuleSpec, ruleSince } from "./ruleModel";
 import { resetDemoRules, useJournalRules } from "./useJournalRules";
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   resetDemoRules();
   useUiStore.getState().setJournalRules(NO_JOURNAL_RULES);
@@ -87,9 +88,28 @@ describe("규칙 저장", () => {
   it("꺼 둔 채 저장된 규칙은 지키는 규칙으로 읽지 않고 저장소에 남긴다", () => {
     useUiStore.getState().setJournalRules([{ id: "off", kind: "stop", percent: 1, on: false }, { id: "on", kind: "stop", percent: 3, on: true }]);
     const { result } = renderHook(() => useJournalRules(false));
-    expect(result.current.rules).toEqual([{ id: "on", kind: "stop", percent: 3 }]);
+    expect(result.current.rules).toEqual([{ id: "on", kind: "stop", percent: 3, since: null }]);
     act(() => { result.current.add({ kind: "add", when: "down" }); });
     expect(saved().map(({ id }) => id).slice(0, 2)).toEqual(["off", "on"]);
+  });
+
+  it("만든 때를 남기고, 값을 고치면 그때부터 다시 센다", () => {
+    vi.useFakeTimers({ now: Date.parse("2026-11-02T09:00:00+09:00") });
+    const { result } = renderHook(() => useJournalRules(false));
+    act(() => { result.current.add({ kind: "stop", percent: 2 }); });
+    const made = Date.now();
+    const { id } = saved()[0]!;
+    vi.advanceTimersByTime(60_000);
+    act(() => result.current.change(id, { kind: "stop", percent: 2 }));
+    expect(result.current.rules[0]!.since).toBe(made);
+    act(() => result.current.change(id, { kind: "stop", percent: 3 }));
+    expect(result.current.rules[0]!.since).toBe(made + 60_000);
+  });
+
+  it("만든 때를 적지 않던 규칙은 id에서 읽는다", () => {
+    const made = Date.parse("2026-12-24T10:00:00+09:00");
+    expect(ruleSince({ id: `r${made.toString(36)}ab12`, kind: "stop", on: true })).toBe(made);
+    expect(ruleSince({ id: "rule", kind: "stop", on: true })).toBeNull();
   });
 
   it("전에 저장한 규칙은 같은 뜻의 새 규칙으로 읽는다", () => {

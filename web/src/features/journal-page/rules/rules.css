@@ -97,3 +97,5 @@
 @media (width < 80rem) {
   .jrn-rules { grid-template-columns: minmax(0, 1fr); gap: var(--s5); }
 }
+.jrn-broken-dot { display: inline-grid; flex: none; align-self: center; place-items: center; width: 18px; height: 18px; margin: calc(var(--s2) * -1) 0 calc(var(--s2) * -1) calc(var(--s1) * -1); vertical-align: middle; }
+.jrn-broken-dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warning); }

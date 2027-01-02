@@ -18,7 +18,7 @@ export type RuleSpec =
 
 export type RuleKind = RuleSpec["kind"];
 export type FoundKind = Exclude<RuleKind, "pattern">;
-export type JournalRule = RuleSpec & { readonly id: string };
+export type JournalRule = RuleSpec & { readonly id: string; readonly since: number | null };
 
 export const MAX_JOURNAL_RULES = 20;
 export const DAY_START = 8 * 60;
@@ -153,15 +153,24 @@ export function readRuleSpec(stored: Readonly<Record<string, unknown>>): RuleSpe
   }
 }
 
+const RULE_ID_TIME = /^r([0-9a-z]{8})/;
+const FIRST_RULE_TIME = Date.UTC(2025, 0, 1);
+
+export function ruleSince({ id, since }: StoredJournalRule): number | null {
+  if (typeof since === "number") return since;
+  const made = parseInt(RULE_ID_TIME.exec(id)?.[1] ?? "", 36);
+  return made >= FIRST_RULE_TIME && made <= Date.now() ? made : null;
+}
+
 export function readRules(stored: readonly StoredJournalRule[]): readonly JournalRule[] {
   return stored.flatMap((entry) => {
     const spec = entry.on ? readRuleSpec(entry) : null;
-    return spec === null ? [] : [{ ...spec, id: entry.id }];
+    return spec === null ? [] : [{ ...spec, id: entry.id, since: ruleSince(entry) }];
   });
 }
 
 export const specKey = (spec: RuleSpec): string =>
-  JSON.stringify(Object.entries(spec).filter(([key]) => key !== "id").sort());
+  JSON.stringify(Object.entries(spec).filter(([key]) => key !== "id" && key !== "since").sort());
 
 export const sameSpec = (a: RuleSpec, b: RuleSpec): boolean => specKey(a) === specKey(b);
 

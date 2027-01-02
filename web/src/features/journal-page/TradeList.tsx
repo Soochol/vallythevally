@@ -4,6 +4,9 @@ import { SlidingPlate } from "../overlay/PagePlate";
 import { Segmented } from "../ui/Segmented";
 import { formatPct, formatWon, toneClass } from "./journalEngine";
 import type { JournalSort } from "./journalTypes";
+import { BrokenDot } from "./rules/BrokenDot";
+import type { Judgements } from "./rules/ruleJudgement";
+import type { SymbolName } from "./rules/ruleText";
 import { SALE_STATUS_TEXT, type OpenSale, type SaleStatus } from "./realizedTrades";
 import { openStatus, type SymbolRow } from "./symbolRows";
 
@@ -14,15 +17,15 @@ interface Props {
   readonly rows: readonly SymbolRow[];
   readonly soldPeriod: string;
   readonly saleStatusOf: (sale: OpenSale) => SaleStatus;
+  readonly judged: Judgements;
+  readonly symbolName: SymbolName;
   readonly sort: JournalSort;
   readonly activeKey: string | null;
   readonly filtered: boolean;
   readonly syncing: boolean;
-  readonly demoOffered: boolean;
   readonly onSort: (sort: JournalSort) => void;
   readonly onSelect: (row: SymbolRow) => void;
   readonly onClear: () => void;
-  readonly onDemo: () => void;
 }
 
 const toned = (value: number): string => (toneClass(value) === "" ? "" : `jrn-${toneClass(value)}`);
@@ -40,10 +43,12 @@ function SectionHead({ title, basis, total }: { readonly title: string; readonly
   );
 }
 
-function SymbolRowButton({ row, active, status, onSelect }: {
+function SymbolRowButton({ row, active, status, judged, symbolName, onSelect }: {
   readonly row: SymbolRow;
   readonly active: boolean;
   readonly status: SaleStatus | null;
+  readonly judged: Judgements;
+  readonly symbolName: SymbolName;
   readonly onSelect: (row: SymbolRow) => void;
 }) {
   const { trades, sales, held } = row;
@@ -74,6 +79,7 @@ function SymbolRowButton({ row, active, status, onSelect }: {
       <span className="jrn-r-meta">
         <span>{what}</span>
         {status !== null && <span>{SALE_STATUS_TEXT[status]}</span>}
+        <BrokenDot trades={trades} judged={judged} symbolName={symbolName} />
       </span>
       <span className={`jrn-r-ret ${toned(row.retPct)}`}>{formatPct(row.retPct)}</span>
     </button>
@@ -87,15 +93,15 @@ export function TradeList({
   rows,
   soldPeriod,
   saleStatusOf,
+  judged,
+  symbolName,
   sort,
   activeKey,
   filtered,
   syncing,
-  demoOffered,
   onSort,
   onSelect,
   onClear,
-  onDemo,
 }: Props) {
   const rowButton = (row: SymbolRow) => (
     <SymbolRowButton
@@ -103,6 +109,8 @@ export function TradeList({
       row={row}
       active={activeKey === row.key}
       status={openStatus(row.sales.map(saleStatusOf))}
+      judged={judged}
+      symbolName={symbolName}
       onSelect={onSelect}
     />
   );
@@ -131,28 +139,14 @@ export function TradeList({
         {heldRows.map(rowButton)}
         {rows.length > 0 && <SectionHead title="판 종목" basis={`${soldPeriod} 실현손익`} total={null} />}
         {rows.map(rowButton)}
-        {rows.length === 0 && heldRows.length === 0 && (heldNotice === null || filtered || syncing) && (
+        {rows.length === 0 && heldRows.length === 0 && (filtered || syncing) && (
           <div className="jrn-empty" data-testid="journal-empty-state">
-            <p>
-              {syncing
-                ? "체결 내역을 불러오는 중입니다"
-                : filtered
-                  ? "조건에 맞는 거래가 없습니다"
-                  : "이 기간에는 매매한 거래가 없습니다"}
-            </p>
-            <div className="jrn-empty-actions">
-              {filtered ? (
-                <button type="button" className="jrn-route-btn" onClick={onClear}>
-                  조건 지우기
-                </button>
-              ) : (
-                demoOffered && (
-                  <button type="button" className="jrn-route-btn jrn-route-primary" data-testid="journal-enable-demo" onClick={onDemo}>
-                    예시 데이터 체험
-                  </button>
-                )
-              )}
-            </div>
+            <p>{syncing ? "체결 내역을 불러오는 중입니다" : "조건에 맞는 거래가 없습니다"}</p>
+            {filtered && (
+              <div className="jrn-empty-actions">
+                <button type="button" className="jrn-route-btn" onClick={onClear}>조건 지우기</button>
+              </div>
+            )}
           </div>
         )}
       </div>

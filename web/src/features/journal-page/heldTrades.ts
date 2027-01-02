@@ -156,7 +156,7 @@ export function matchesHeldFilter(
   afterCost: boolean,
   patterns: PatternIndex,
 ): boolean {
-  if (filters.pair !== null || filters.matrixCell !== null || filters.hold !== null || filters.ret !== null) return false;
+  if (filters.pair !== null || filters.matrixCell !== null || filters.hold !== null || filters.ret !== null || filters.broken !== null) return false;
   return matchTradeFilter(trade, filters, notes, afterCost, patterns);
 }
 

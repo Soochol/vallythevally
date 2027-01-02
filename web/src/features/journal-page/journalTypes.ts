@@ -63,6 +63,7 @@ export interface JournalFilters {
   readonly sym: string | null;
   readonly pattern: string | null;
   readonly day: string | null;
+  readonly broken: true | null;
 }
 
 export type JournalFilterKey = keyof JournalFilters;
@@ -251,6 +252,7 @@ export const EMPTY_FILTERS: JournalFilters = {
   sym: null,
   pattern: null,
   day: null,
+  broken: null,
 };
 
 export const TF_TO_PERIOD: Record<JournalTf, Period> = {
