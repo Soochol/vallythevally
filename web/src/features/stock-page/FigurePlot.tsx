@@ -20,6 +20,8 @@ export function FigureStage({ children }: { readonly children: (width: number) =
   return <div ref={stage} className="stock-plot" style={{ minHeight: FIGURE_HEIGHT }}>{width > 0 && children(width)}</div>;
 }
 
+export const barsThatFit = (width: number): number => Math.min(MOST_BARS, Math.max(QUARTERS_A_YEAR, Math.floor(width / FEWEST_BAR_ROOM)));
+
 interface Bar extends PeriodValue {
   readonly other: number | null;
 }
@@ -28,7 +30,7 @@ export function FigureBars({ book, span, figure, width }: { readonly book: Compa
   const { tip, showTip, hideTip } = usePointerTip();
   const pair = PAIRS[figure];
   const found: readonly Bar[] = pair === undefined ? book[span][figure].map((point) => ({ ...point, other: null })) : pairedValues(book[span], pair);
-  const shown = found.slice(-Math.min(MOST_BARS, Math.max(QUARTERS_A_YEAR, Math.floor(width / FEWEST_BAR_ROOM))));
+  const shown = found.slice(-barsThatFit(width));
   const isStacked = pair?.kind === "stacked";
   const totalOf = ({ value, other }: Bar) => value + (isStacked ? other ?? 0 : 0);
   const values = shown.flatMap((bar) => (isStacked ? [totalOf(bar)] : bar.other === null ? [bar.value] : [bar.value, bar.other]));

@@ -6,9 +6,10 @@ import type { KstDate } from "../../api/generated/KstDate";
 import { formatPrice, formatWon, MINUS } from "../../lib/format";
 import { object, subject, topic, toward } from "../../lib/josa";
 import { formatSignedWon } from "../symbol-card/symbolCardModel";
+import { inventoryQuarters, type InventoryQuarter, inventoryTotal, WHOLE_COMPANY } from "./inventoryModel";
 import { type DayClose, quarterValues } from "./stockPageModel";
 
-export type FigureKey = "revenue" | "operatingIncome" | "margin" | "roe" | "operatingCashFlow" | "capitalSpending" | "freeCash" | "debtRatio" | "returned" | "dps";
+export type FigureKey = "revenue" | "operatingIncome" | "margin" | "roe" | "operatingCashFlow" | "capitalSpending" | "freeCash" | "inventory" | "finishedGoods" | "debtRatio" | "returned" | "dps";
 export type ValuationKey = "per" | "pbr";
 export type RowKey = FigureKey | ValuationKey;
 export type Span = "quarters" | "years";
@@ -44,7 +45,7 @@ const both = (a: number | null, b: number | null, join: (a: number, b: number) =
 
 const samePeriod = (a: PeriodValue) => (b: PeriodValue): boolean => a.year === b.year && a.quarter === b.quarter;
 
-function bookOf(page: FinancialsPage | undefined, rows: readonly CompanyFigures[], span: Span): CompanyBook[Span] {
+function bookOf(page: FinancialsPage | undefined, rows: readonly CompanyFigures[], inventories: readonly InventoryQuarter[], span: Span): CompanyBook[Span] {
   const revenue = reported(page, "revenue", span);
   const operatingIncome = reported(page, "operating_income", span);
   const cashRows = revenue.length === 0 ? [] : rows;
@@ -56,6 +57,8 @@ function bookOf(page: FinancialsPage | undefined, rows: readonly CompanyFigures[
       return sales === undefined || sales.value <= 0 ? [] : [{ ...income, value: (income.value / sales.value) * 100 }];
     }),
     roe: reported(page, "owner_roe", span),
+    inventory: inventories.map(({ parts, ...period }) => ({ ...period, value: inventoryTotal(parts) })),
+    finishedGoods: inventories.some(({ parts }) => parts.finished > 0) ? inventories.map(({ parts, ...period }) => ({ ...period, value: parts.finished })) : [],
     debtRatio: reported(page, "debt_ratio", span),
     dps: span === "years" ? reported(page, "dps", span) : [],
     operatingCashFlow: pick(cashRows, (row) => row.operatingCashFlow),
@@ -68,14 +71,14 @@ function bookOf(page: FinancialsPage | undefined, rows: readonly CompanyFigures[
 }
 
 export const companyBook = (quarterly: FinancialsPage | undefined, annual: FinancialsPage | undefined, figures: CompanyFiguresPage | undefined): CompanyBook => ({
-  quarters: bookOf(quarterly, figures?.quarters ?? [], "quarters"),
-  years: bookOf(annual, figures?.years ?? [], "years"),
+  quarters: bookOf(quarterly, figures?.quarters ?? [], inventoryQuarters(figures?.inventories ?? [], WHOLE_COMPANY), "quarters"),
+  years: bookOf(annual, figures?.years ?? [], [], "years"),
 });
 
 function isCurrent(series: Series, newest: PeriodValue | undefined): boolean {
   const last = series.at(-1);
   if (last === undefined || newest === undefined) return last !== undefined;
-  return last.quarter === null ? last.year >= newest.year - 1 : samePeriod(last)(newest);
+  return last.quarter === null ? last.year >= newest.year - 1 : periodOrder(last, newest) >= 0;
 }
 
 export const newestQuarter = (book: CompanyBook): PeriodValue | undefined => book.quarters.operatingIncome.at(-1) ?? book.quarters.roe.at(-1);
@@ -90,9 +93,11 @@ export const yearBefore = (series: Series): PeriodValue | null => {
   return last === undefined ? null : series.find((point) => point.year === last.year - 1 && point.quarter === last.quarter) ?? null;
 };
 
-export const periodLabel = ({ year, quarter }: PeriodValue): string => (quarter === null ? String(year) : `${String(year).slice(2)}.${quarter}Q`);
+type Period = Pick<PeriodValue, "year" | "quarter">;
 
-export const periodName = ({ year, quarter }: PeriodValue): string => (quarter === null ? `${year}년` : `${year}년 ${quarter}분기`);
+export const periodLabel = ({ year, quarter }: Period): string => (quarter === null ? String(year) : `${String(year).slice(2)}.${quarter}Q`);
+
+export const periodName = ({ year, quarter }: Period): string => (quarter === null ? `${year}년` : `${year}년 ${quarter}분기`);
 
 const PERCENT_KEYS: ReadonlySet<RowKey> = new Set<RowKey>(["margin", "roe", "debtRatio"]);
 
@@ -114,6 +119,8 @@ export const ROW_NAMES: Readonly<Record<RowKey, string>> = {
   operatingCashFlow: "영업현금흐름",
   capitalSpending: "설비투자",
   freeCash: "남은 현금",
+  inventory: "재고",
+  finishedGoods: "그중 완제품",
   debtRatio: "부채비율",
   per: "PER",
   pbr: "PBR",
@@ -121,7 +128,7 @@ export const ROW_NAMES: Readonly<Record<RowKey, string>> = {
   dps: "주당 배당금",
 };
 
-export const FIGURE_NOTES: Readonly<Record<FigureKey, string>> = {
+export const FIGURE_NOTES: Readonly<Record<Exclude<FigureKey, "inventory">, string>> = {
   revenue: "물건과 서비스를 팔아 번 돈 전체입니다",
   operatingIncome: "매출에서 만들고 파는 데 든 돈을 뺀 이익입니다",
   margin: "매출 100원에서 영업이익이 몇 원 남았는지 봅니다",
@@ -129,6 +136,7 @@ export const FIGURE_NOTES: Readonly<Record<FigureKey, string>> = {
   operatingCashFlow: "영업으로 실제 들어온 현금입니다. 영업이익과 나란히 놓으면 이익이 현금으로 들어왔는지 알 수 있습니다",
   capitalSpending: "공장과 장비에 쓴 현금입니다. 영업으로 들어온 현금과 견줘 봅니다",
   freeCash: "영업현금흐름에서 설비투자를 뺀 돈입니다. 0보다 작으면 번 현금보다 설비에 더 많이 썼다는 뜻입니다",
+  finishedGoods: "재고 가운데 다 만들었거나 팔려고 사 둔 물건입니다",
   debtRatio: "자기 돈 100원에 빚이 몇 원인지 봅니다",
   returned: "그 기간에 실제로 나간 배당금과 자사주를 산 돈입니다. 배당은 정한 분기와 나간 분기가 다를 수 있습니다",
   dps: "한 주에 한 해 동안 준 배당금입니다",
@@ -137,7 +145,7 @@ export const FIGURE_NOTES: Readonly<Record<FigureKey, string>> = {
 export const QUESTIONS: readonly { readonly title: string; readonly rows: readonly RowKey[] }[] = [
   { title: "얼마나 버나", rows: ["revenue", "operatingIncome", "margin", "roe"] },
   { title: "현금이 들어오나", rows: ["operatingCashFlow", "capitalSpending", "freeCash"] },
-  { title: "빚은 어떤가", rows: ["debtRatio"] },
+  { title: "재고와 빚은 어떤가", rows: ["inventory", "finishedGoods", "debtRatio"] },
   { title: "비싼가, 얼마나 돌려주나", rows: ["per", "pbr", "returned", "dps"] },
 ];
 

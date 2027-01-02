@@ -144,7 +144,7 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
       </div>
 
       <div className="page-sections">
-        <FiguresSection code={code} book={book} isPending={awaitsQuarters} steps={steps} days={days} peers={peers} />
+        <FiguresSection code={code} book={book} inventories={figures?.inventories ?? []} isPending={awaitsQuarters} steps={steps} days={days} peers={peers} />
         {days.length > 1 && (
           <section className="page-section stock-market" aria-label="가격과 수급" id="stock-market">
             <CompareSection name={name} market={info.market} days={days} peers={peers} onOpenChart={() => sendSymbol({ code, name })} />

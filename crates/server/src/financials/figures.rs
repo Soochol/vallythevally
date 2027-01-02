@@ -123,6 +123,7 @@ pub fn company_figures(symbol: &str, snapshot: &ReadSnapshot) -> CompanyFiguresP
         symbol: SymbolCode(symbol.into()),
         quarters: collect(Span::Quarter),
         years: collect(Span::Year),
+        inventories: Vec::new(),
         earning_shares: collection.reports.values().filter_map(|report| earning_shares(report, collection)).max_by_key(|(day, _)| *day).map(|(_, shares)| shares),
     }
 }

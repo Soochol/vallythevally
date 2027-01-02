@@ -1,5 +1,6 @@
 import type { Bar } from "../../src/api/generated/Bar";
 import type { CompanyFigures } from "../../src/api/generated/CompanyFigures";
+import type { CompanyInventory } from "../../src/api/generated/CompanyInventory";
 import type { CompanyFiguresPage } from "../../src/api/generated/CompanyFiguresPage";
 import type { FinancialPoint } from "../../src/api/generated/FinancialPoint";
 import type { Fundamentals } from "../../src/api/generated/Fundamentals";
@@ -98,6 +99,13 @@ const YEAR_PROFITS = [[2021, 51.6], [2022, 43.4], [2023, -6.6], [2024, 32.7], [2
 
 const DISCLOSED = ["05-15", "08-14", "11-05"] as const;
 
+const inventoryOf = (year: number, quarter: number, index: number): CompanyInventory => {
+  const chips = { finished: 7e12, inProgress: (18 + index) * 1e12, materials: 4e12, other: 0 };
+  const phones = { finished: 8e12, inProgress: 1e12, materials: 15e12, other: 0 };
+  const whole = { finished: 15e12, inProgress: (19 + index) * 1e12, materials: 19e12, other: 0 };
+  return { year, quarter, whole, segments: [{ name: "반도체 부문", parts: chips }, { name: "휴대폰 부문", parts: phones }] };
+};
+
 const figuresOf = (year: number, quarter: number | null, profit: number): CompanyFigures => ({
   year, quarter,
   disclosedAt: quarter === null || quarter === 4 ? `${year + 1}-03-12` : `${year}-${DISCLOSED[quarter - 1]!}`,
@@ -153,6 +161,7 @@ export function serveStockPage(scenario: Scenario, story: StockStory | null, old
       earningShares: 5_846_279_000,
       quarters: QUARTER_PROFITS.map((profit, index) => figuresOf(2023 + Math.floor(index / 4), (index % 4) + 1, profit)),
       years: YEAR_PROFITS.map(([year, profit]) => figuresOf(year, null, profit)),
+      inventories: QUARTER_PROFITS.map((_, index) => inventoryOf(2023 + Math.floor(index / 4), (index % 4) + 1, index)),
     } satisfies CompanyFiguresPage,
   });
   const history = { symbol: STOCK, from: INVESTOR_DATES[0]!, to: "2026-11-09", coverage: { kind: "whole_range" }, source: "kiwoom", skippedDays: [], undatedRows: [] };
