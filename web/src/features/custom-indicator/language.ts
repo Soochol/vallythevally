@@ -1,29 +1,11 @@
-import { useEffect, useState } from "react";
 import wasmUrl from "../../wasm/script/script_bg.wasm?url";
+import { retryable, useLoaded } from "../code-editor/useLoaded";
 import { indicatorLanguage, type IndicatorLanguage } from "./indicatorLanguage";
 
-let loading: Promise<IndicatorLanguage> | null = null;
+export const loadIndicatorLanguage = retryable(async (): Promise<IndicatorLanguage> => {
+  const module = await import("../../wasm/script/script.js");
+  await module.default({ module_or_path: wasmUrl });
+  return indicatorLanguage(module);
+});
 
-export function loadIndicatorLanguage(): Promise<IndicatorLanguage> {
-  loading ??= (async () => {
-    const module = await import("../../wasm/script/script.js");
-    await module.default({ module_or_path: wasmUrl });
-    return indicatorLanguage(module);
-  })();
-  return loading;
-}
-
-export function useIndicatorLanguage(): IndicatorLanguage | null {
-  const [language, setLanguage] = useState<IndicatorLanguage | null>(null);
-  useEffect(() => {
-    let alive = true;
-    loadIndicatorLanguage().then(
-      (loaded) => alive && setLanguage(loaded),
-      () => alive && setLanguage(null),
-    );
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return language;
-}
+export const useIndicatorLanguage = (): IndicatorLanguage | null => useLoaded(loadIndicatorLanguage).value;

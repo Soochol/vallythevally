@@ -1,15 +1,17 @@
 import { type MutableRefObject, useEffect, useRef } from "react";
 import { acceptCompletion, autocompletion, closeCompletion, completionKeymap, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
-import { defaultKeymap, history, historyField, historyKeymap } from "@codemirror/commands";
+import { defaultKeymap } from "@codemirror/commands";
 import { bracketMatching, foldGutter, foldKeymap, foldService, indentService, indentUnit } from "@codemirror/language";
 import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
 import { EditorState, Prec, RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, hoverTooltip, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, ViewPlugin, type DecorationSet, type Tooltip, type ViewUpdate } from "@codemirror/view";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { ScriptEntry } from "../../wasm/script/script";
+import { changeBetween } from "../custom-indicator/code/change";
 import { userNames } from "../custom-indicator/code/lexer";
 import { barsOfLoopAt, highlightLine, offsetAt } from "./codeTokens";
 import { accept, nameAt, prefixAt } from "./completion";
+import { type EditPace, paceOf } from "./editPace";
 import type { LanguageService } from "./languageService";
 import "./codeEditor.css";
 import { NAME_PATTERN } from "../../lib/codeName";
@@ -283,13 +285,15 @@ const PHRASES = EditorState.phrases.of({
   close: "닫기",
 });
 
-export type EditorMemory = MutableRefObject<unknown>;
+type Travel = "undo" | "redo";
 
-const REMEMBERED = { history: historyField };
+export type EditorMemory = MutableRefObject<unknown>;
 
 export interface CodeEditorProps {
   source: string;
-  onChange: (next: string) => void;
+  onChange: (next: string, pace: EditPace) => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
   diagnostics: ReadonlyArray<EditorDiagnostic>;
   service: EditorLanguage | null;
   formatTick?: number;
@@ -299,12 +303,16 @@ export interface CodeEditorProps {
   memory?: EditorMemory;
 }
 
-export function CodeEditor({ source, onChange, diagnostics, service, formatTick = 0, ariaLabel = "전략 코드", extensions: added = [], editorRef, memory }: CodeEditorProps) {
+export function CodeEditor({ source, onChange, onUndo, onRedo, diagnostics, service, formatTick = 0, ariaLabel = "전략 코드", extensions: added = [], editorRef, memory }: CodeEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const serviceRef = useRef<EditorLanguage | null>(service);
   const onChangeRef = useRef(onChange);
   const sourceRef = useRef(source);
+  const travel = useRef({ undo: onUndo, redo: onRedo });
+  const travelling = useRef(false);
+  const rendered = useRef(source);
+  const awaited = useRef<Travel | null>(null);
 
   useEffect(() => {
     serviceRef.current = service;
@@ -315,7 +323,12 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
   }, [onChange]);
 
   useEffect(() => {
+    travel.current = { undo: onUndo, redo: onRedo };
+  }, [onUndo, onRedo]);
+
+  useEffect(() => {
     sourceRef.current = source;
+    rendered.current = source;
   }, [source]);
 
   useEffect(() => {
@@ -358,13 +371,20 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
       };
     });
 
+    const go = (way: Travel) => (view: EditorView): boolean => {
+      if (view.state.doc.toString() === rendered.current) {
+        travelling.current = true;
+        travel.current[way]?.();
+      } else awaited.current = way;
+      return true;
+    };
+
     const extensions: Extension[] = [
       PHRASES,
       editorTheme,
       lineNumbers(),
       highlightActiveLineGutter(),
       highlightActiveLine(),
-      history(),
       bracketMatching(),
       indentFold,
       indentUnit.of(INDENT),
@@ -386,7 +406,9 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
         ]),
       ),
       keymap.of([
-        ...historyKeymap,
+        { key: "Mod-z", run: go("undo"), preventDefault: true },
+        { key: "Mod-Shift-z", run: go("redo"), preventDefault: true },
+        { key: "Mod-y", run: go("redo"), preventDefault: true },
         ...foldKeymap,
         ...FILTERED_DEFAULT_KEYMAP,
         { key: "Tab", run: insertSpaces },
@@ -398,26 +420,42 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
         autocorrect: "off",
         autocomplete: "off",
       }),
+      Prec.highest(EditorView.domEventHandlers({
+        keydown(event, view) {
+          if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.key.toLowerCase() !== "z") return false;
+          event.preventDefault();
+          return go("redo")(view);
+        },
+      })),
+      EditorView.domEventHandlers({
+        beforeinput(event, view) {
+          const way = event.inputType === "historyUndo" ? "undo" : event.inputType === "historyRedo" ? "redo" : null;
+          if (way === null) return false;
+          event.preventDefault();
+          return go(way)(view);
+        },
+      }),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return;
         const next = update.state.doc.toString();
         if (next !== sourceRef.current) {
           sourceRef.current = next;
-          onChangeRef.current(next);
+          travelling.current = false;
+          onChangeRef.current(next, paceOf(update.transactions));
         }
       }),
       ...added,
     ];
 
     const state = memory?.current
-      ? EditorState.fromJSON(memory.current, { extensions }, REMEMBERED)
+      ? EditorState.fromJSON(memory.current, { extensions })
       : EditorState.create({ doc: sourceRef.current, extensions });
     const view = new EditorView({ state, parent: host });
     viewRef.current = view;
     if (editorRef) editorRef.current = view;
 
     return () => {
-      if (memory) memory.current = view.state.toJSON(REMEMBERED);
+      if (memory) memory.current = view.state.toJSON();
       view.destroy();
       viewRef.current = null;
       if (editorRef) editorRef.current = null;
@@ -429,13 +467,19 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
     if (!view) return;
     const current = view.state.doc.toString();
     if (current === source) return;
-    const anchor = Math.min(view.state.selection.main.anchor, source.length);
-    view.dispatch({
-      changes: { from: 0, to: current.length, insert: source },
-      selection: { anchor },
-    });
+    const changes = changeBetween(current, source);
+    view.dispatch({ changes, ...(travelling.current ? { selection: { anchor: changes.from + changes.insert.length }, scrollIntoView: true } : {}) });
+    travelling.current = false;
     closeCompletion(view);
   }, [source]);
+
+  useEffect(() => {
+    const way = awaited.current;
+    if (way === null || viewRef.current?.state.doc.toString() !== source) return;
+    awaited.current = null;
+    travelling.current = true;
+    travel.current[way]?.();
+  });
 
   useEffect(() => {
     const view = viewRef.current;

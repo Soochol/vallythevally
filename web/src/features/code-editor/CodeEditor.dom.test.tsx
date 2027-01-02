@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { acceptCompletion, startCompletion } from "@codemirror/autocomplete";
-import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,25 +56,13 @@ describe("편집기 기억", () => {
     first.unmount();
   };
 
-  it("다시 열면 그 전에 친 것을 Ctrl+Z로 되돌린다", () => {
-    const memory: EditorMemory = { current: null };
-    typed(memory);
-    const onChange = vi.fn();
-    const { container } = render(<CodeEditor source={"plot(close)\nplot(open)"} onChange={onChange} diagnostics={[]} service={null} memory={memory} />);
-    fireEvent.keyDown(viewIn(container).contentDOM, { key: "z", code: "KeyZ", ctrlKey: true });
-    expect(viewIn(container).state.doc.toString()).toBe("plot(close)");
-    expect(onChange).toHaveBeenLastCalledWith("plot(close)");
-  });
-
-  it("닫힌 동안 바뀐 코드는 한 번의 고침으로 얹고, 되돌리면 닫기 전 코드가 된다", () => {
+  it("닫힌 동안 바뀐 코드로 다시 열고 고친 것으로 알리지 않는다", () => {
     const memory: EditorMemory = { current: null };
     typed(memory);
     const onChange = vi.fn();
     const { container } = render(<CodeEditor source="plot(high)" onChange={onChange} diagnostics={[]} service={null} memory={memory} />);
     expect(viewIn(container).state.doc.toString()).toBe("plot(high)");
     expect(onChange).not.toHaveBeenCalled();
-    undo(viewIn(container));
-    expect(viewIn(container).state.doc.toString()).toBe("plot(close)\nplot(open)");
   });
 
   it("닫힌 동안 더 길어진 코드에 오류가 있어도 다시 열려 오류 줄을 보인다", () => {
@@ -87,6 +74,55 @@ describe("편집기 기억", () => {
     );
     expect(viewIn(container).state.doc.toString()).toBe(longer);
     expect(container.querySelector(".cm-lintRange-error")?.textContent).toContain("import");
+  });
+});
+
+describe("되돌리기", () => {
+  const viewIn = (container: HTMLElement) => EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement)!;
+  const editor = (source: string, extra: Partial<Parameters<typeof CodeEditor>[0]> = {}) => <CodeEditor source={source} onChange={vi.fn()} diagnostics={[]} service={null} {...extra} />;
+
+  it.each([
+    ["Ctrl+Z", { key: "z", code: "KeyZ", ctrlKey: true }, "undo"],
+    ["Ctrl+Shift+Z", { key: "Z", code: "KeyZ", keyCode: 90, ctrlKey: true, shiftKey: true }, "redo"],
+    ["Caps Lock을 켠 Ctrl+Shift+Z", { key: "z", code: "KeyZ", keyCode: 90, ctrlKey: true, shiftKey: true }, "redo"],
+    ["Ctrl+Y", { key: "y", code: "KeyY", ctrlKey: true }, "redo"],
+  ] as const)("%s는 판의 이력을 움직이고 코드를 스스로 바꾸지 않는다", (_, key, way) => {
+    const history = { undo: vi.fn(), redo: vi.fn() };
+    const { container } = render(editor("plot(close)", { onUndo: history.undo, onRedo: history.redo }));
+    fireEvent.keyDown(viewIn(container).contentDOM, key);
+    expect(history[way]).toHaveBeenCalledTimes(1);
+    expect(viewIn(container).state.doc.toString()).toBe("plot(close)");
+  });
+
+  it("친 글자가 판에 닿기 전에 누른 되돌리기는 닿은 뒤에 한다", () => {
+    const onUndo = vi.fn();
+    const { container, rerender } = render(editor("a", { onUndo }));
+    viewIn(container).dispatch({ changes: { from: 1, insert: "b" }, userEvent: "input.type" });
+    fireEvent.keyDown(viewIn(container).contentDOM, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(onUndo).not.toHaveBeenCalled();
+    rerender(editor("ab", { onUndo }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    rerender(editor("ab", { onUndo }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it("되돌린 코드가 들어오면 커서는 바뀐 자리로 간다", () => {
+    const { container, rerender } = render(editor("a = 1\nb = 2", { onUndo: () => rerender(editor("a = 10\nb = 2")) }));
+    fireEvent.keyDown(viewIn(container).contentDOM, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect(viewIn(container).state.doc.toString()).toBe("a = 10\nb = 2");
+    expect(viewIn(container).state.selection.main.head).toBe("a = 10".length);
+  });
+
+  it.each([
+    ["글자 치기", { insert: "x" }, "input.type", "typing"],
+    ["줄바꿈", { insert: "\n" }, "input", "whole"],
+    ["붙여 넣기", { insert: "x" }, "input.paste", "whole"],
+    ["숫자 끌기", { insert: "2" }, "input.scrub", "gesture"],
+  ] as const)("%s를 구분해 알린다", (_, change, userEvent, pace) => {
+    const onChange = vi.fn();
+    const { container } = render(editor("plot(close)", { onChange }));
+    viewIn(container).dispatch({ changes: { from: 0, ...change }, userEvent });
+    expect(onChange).toHaveBeenLastCalledWith(expect.any(String), pace);
   });
 });
 

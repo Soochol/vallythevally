@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { CheckIcon, ChevronIcon, GlyphIcon, MoreIcon, UndoIcon } from "../../ui/icons";
 import { CodeHead } from "../code-panel/CodeHead";
+import { useCopiedCode } from "../code-panel/useCopiedCode";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { MenuGlyph } from "../menu/MenuGlyph";
 import { TextButton } from "../ui/WindowRows";
@@ -8,31 +9,12 @@ import type { IndicatorEditorProps } from "./IndicatorEditor";
 import { MAX_DESCRIPTION_CHARS, MAX_NAME_CHARS } from "./panelSession";
 import { saveLabel, saveText } from "./saveStatus";
 
-const COPIED_CODE_MS = 2000;
-
 export interface EditorHeadProps extends Pick<IndicatorEditorProps,
   "name" | "onRename" | "base" | "description" | "onDescribe" | "view" | "status" | "copied" | "onRetry" | "onLogin" | "restore" | "canUndo" | "onUndo"
   | "onCopy" | "chart" | "removal" | "removed" | "source" | "loading" | "onLoading" | "load" | "onClose"> {
   readonly dictionaryOpen: boolean;
   onToggleDictionary(): void;
-}
-
-function useCopiedCode(source: string): { readonly said: string | null; copy(): void } {
-  const [said, setSaid] = useState<string | null>(null);
-  useLayoutEffect(() => {
-    if (said === null) return;
-    const timer = setTimeout(() => setSaid(null), COPIED_CODE_MS);
-    return () => clearTimeout(timer);
-  }, [said]);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(source);
-      setSaid("코드를 복사했습니다");
-    } catch {
-      setSaid("코드를 복사하지 못했습니다");
-    }
-  };
-  return { said, copy: () => void copy() };
+  readonly onFormat: (() => void) | null;
 }
 
 function removalHint(conditions: number): string {
@@ -63,6 +45,7 @@ export function EditorHead(props: EditorHeadProps) {
     ...(base ? [] : [{ kind: "action", label: description === "" ? "설명 적기" : "설명 고치기", icon: <MenuGlyph name="pen" />, onSelect: () => setDescribing(true) } satisfies MenuItem]),
     ...(props.onCopy ? [{ kind: "action", label: "복사본 만들기", icon: <MenuGlyph name="copy" />, onSelect: props.onCopy } satisfies MenuItem] : []),
     { kind: "action", label: "코드 전체 복사", icon: <GlyphIcon name="code" />, disabled: props.source.trim() === "", onSelect: copiedCode.copy },
+    ...(props.onFormat ? [{ kind: "action", label: "서식 맞추기", icon: <MenuGlyph name="list" />, onSelect: props.onFormat } satisfies MenuItem] : []),
   ];
   const undoing: MenuItem[] = [
     ...(restore ? [{ kind: "action", label: "처음 코드로", icon: <MenuGlyph name="undo" />, hint: restore.changed ? "고친 코드를 버립니다" : undefined, disabled: !restore.changed, onSelect: restore.run } satisfies MenuItem] : []),
@@ -123,7 +106,7 @@ export function EditorHead(props: EditorHeadProps) {
         )}
         actions={(
           <>
-            <button type="button" className="icon-btn" aria-label="되돌리기" title="되돌리기" disabled={!props.canUndo} onClick={props.onUndo}><UndoIcon /></button>
+            <button type="button" className="icon-btn" aria-label="되돌리기" title="되돌리기 (Ctrl+Z)" disabled={!props.canUndo} onClick={props.onUndo}><UndoIcon /></button>
             <TextButton ref={loadButton} expanded={props.loading} aria-haspopup="dialog" onClick={() => props.onLoading(!props.loading)}>불러오기<ChevronIcon /></TextButton>
             <TextButton pressed={dictionaryOpen} onClick={props.onToggleDictionary}>함수 사전</TextButton>
             <button ref={moreButton} type="button" className="icon-btn" aria-label="더 보기" title="더 보기" aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}><MoreIcon /></button>

@@ -3,7 +3,10 @@ import type { ReactNode } from "react";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
 import type { Screens } from "../../api/generated/Screens";
 import { useUpdateCommands } from "../../api/screener";
+import type { WindowId } from "../../layout/kinds";
 import type { Hold } from "../../lib/customCondition";
+import { ensureCustomIndicators } from "../../stores/customIndicators";
+import { openIndicatorCode } from "./indicatorCodeLink";
 import {
   dayLabel,
   formatKstHm,
@@ -48,10 +51,14 @@ export function StatePanel({ title, children, action, tone, icon, busy }: { titl
 
 export const holdReplacesResult = (hold: Hold, hasResult: boolean): boolean => hold.kind === "broken" || !hasResult;
 
-export function HoldPanel({ hold }: { readonly hold: Hold }) {
+export function HoldPanel({ hold, windowId }: { readonly hold: Hold; readonly windowId: WindowId | null }) {
+  const { remedy } = hold;
+  const action = remedy?.kind === "reload" ? <RetryButton onClick={() => void ensureCustomIndicators()} />
+    : remedy?.kind === "code" ? <button type="button" className="btn btn-sm flex-none phone:hidden" onClick={() => openIndicatorCode({ indicatorId: remedy.indicatorId, window: windowId })}>코드 열기</button>
+    : undefined;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <StatePanel title={hold.kind === "broken" ? "찾지 않았습니다" : "아직 찾지 않았습니다"} tone={hold.kind === "broken" ? "warning" : undefined}>{hold.message}</StatePanel>
+      <StatePanel title={hold.kind === "broken" ? "찾지 않았습니다" : "아직 찾지 않았습니다"} tone={hold.kind === "broken" ? "warning" : undefined} action={action}>{hold.message}</StatePanel>
     </div>
   );
 }

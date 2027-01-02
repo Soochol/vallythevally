@@ -159,6 +159,40 @@ it("이름 끝의 공백은 저장하는 이름에 남지 않는다", async () =
   expect(names()).toEqual(["내 평균"]);
 });
 
+describe("다시 하기", () => {
+  const mine = async () => {
+    await saveEntry({ id: "mine", name: "내 것", source: 'plot(close, "값")', look: { place: null, plots: [] } });
+    return opened({ kind: "mine", indicatorId: "mine", configId: null, chart: CELL, beside: CELL });
+  };
+  const text = (session: PanelSession) => session.snapshot().panel.source;
+
+  it("되돌린 것을 차례로 다시 하고, 새로 고치면 다시 할 것이 없다", async () => {
+    const session = await mine();
+    session.write('plot(open, "값")', "whole");
+    session.write('plot(high, "값")', "whole");
+    session.undo();
+    session.undo();
+    session.redo();
+    expect(text(session)).toBe('plot(open, "값")');
+    session.redo();
+    expect(text(session)).toBe('plot(high, "값")');
+    session.undo();
+    session.write('plot(low, "값")', "whole");
+    session.redo();
+    expect(text(session)).toBe('plot(low, "값")');
+  });
+
+  it("다시 한 것도 한 번에 하나씩 되돌린다", async () => {
+    const session = await mine();
+    session.write('plot(open, "값")', "whole");
+    session.write('plot(high, "값")', "whole");
+    session.undo();
+    session.redo();
+    session.undo();
+    expect(text(session)).toBe('plot(open, "값")');
+  });
+});
+
 describe("새 지표", () => {
   it("아무것도 적지 않고 닫으면 지표도 차트의 선도 남지 않는다", async () => {
     const session = opened({ kind: "new", chart: CELL, beside: CELL });
@@ -239,6 +273,17 @@ describe("숫자와 색만 바꾸기", () => {
     session.undo();
     expect(lines()[0]!.spec).toMatchObject({ period: 5 });
     expect(session.snapshot().panel.source).toContain("sma(close, 5)");
+  });
+
+  it("되돌린 숫자를 다시 하면 기본 지표가 다시 바뀌고, 또 되돌릴 수 있다", () => {
+    const session = openMa();
+    session.tuneNumber(0, 7);
+    session.undo();
+    session.redo();
+    expect(lines()[0]!.spec).toMatchObject({ period: 7 });
+    expect(session.snapshot().panel.source).toContain("sma(close, 7)");
+    session.undo();
+    expect(lines()[0]!.spec).toMatchObject({ period: 5 });
   });
 
   it("검사기가 받지 않는 숫자는 설정도 코드도 그대로 두고 복사본을 만들지 않는다", () => {

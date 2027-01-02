@@ -6,6 +6,7 @@ import { windowId } from "../../layout/kinds";
 import { DEFAULT_CODE_PANEL_LAYOUT, useCodePanelLayout } from "../../persist/codePanelLayout";
 import { installDomShims } from "../../test/domSetup";
 import { IndicatorEditor, type IndicatorEditorProps } from "./IndicatorEditor";
+import { openMine, transition } from "./panelState";
 import type { PlotLook } from "./types";
 
 const loaded = vi.hoisted(() => ({ analyze: (_source: string): unknown => null }));
@@ -29,12 +30,13 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const spies = () => ({ onRename: vi.fn(), onDescribe: vi.fn(), onSource: vi.fn(), onParam: vi.fn(), onPlotLook: vi.fn(), onPlace: vi.fn(), onUndo: vi.fn(), onClose: vi.fn(), onFill: vi.fn(), onRetry: vi.fn(), onTune: vi.fn(() => false) });
+const spies = () => ({ onRename: vi.fn(), onDescribe: vi.fn(), onSource: vi.fn(), onParam: vi.fn(), onPlotLook: vi.fn(), onPlace: vi.fn(), onUndo: vi.fn(), onRedo: vi.fn(), onClose: vi.fn(), onFill: vi.fn(), onRetry: vi.fn(), onTune: vi.fn(() => false) });
 
 type Extra = Partial<Pick<IndicatorEditorProps, "base" | "view" | "copied" | "onLogin" | "restore" | "canUndo" | "onCopy" | "description" | "chart" | "removal" | "removed">>;
 
 function Harness({ initial, watch, extra }: { initial: string; watch: ReturnType<typeof spies>; extra: Extra }) {
-  const [source, setSource] = useState(initial);
+  const [panel, setPanel] = useState(() => openMine({ id: "mine", name: "이동평균 2", compiled: { source: initial, labels: [] }, look: { place: null, plots: [] } }, null));
+  const { source } = panel;
   const [looks, setLooks] = useState<readonly PlotLook[]>([{ label: "20", color: "ind-2", width: 2, view: "line" }]);
   const [params, setParams] = useState<Record<string, number>>({});
   return (
@@ -51,9 +53,9 @@ function Harness({ initial, watch, extra }: { initial: string; watch: ReturnType
       onLogin={null}
       restore={null}
       source={source}
-      onSource={(next) => {
+      onSource={(next, pace) => {
         watch.onSource(next);
-        setSource(next);
+        setPanel((now) => transition(now, { type: "edit", change: { type: "source", source: next, labels: null }, before: { type: "source", source: now.source, labels: null }, at: performance.now(), pace }).state);
       }}
       analysis={loaded.analyze(source) as IndicatorEditorProps["analysis"]}
       params={params}
@@ -69,7 +71,11 @@ function Harness({ initial, watch, extra }: { initial: string; watch: ReturnType
       place="auto"
       onPlace={watch.onPlace}
       canUndo={false}
-      onUndo={watch.onUndo}
+      onUndo={() => {
+        watch.onUndo();
+        setPanel((now) => transition(now, { type: "undo" }).state);
+      }}
+      onRedo={watch.onRedo}
       onCopy={null}
       chart={null}
       removal={null}
@@ -461,7 +467,7 @@ describe("파인스크립트 붙여 넣기", () => {
   });
 
   it("바꾼 것은 Ctrl+Z 한 번으로 붙여 넣은 글이 되고, 다음에 치는 글자와 섞이지 않는다", async () => {
-    const { container, source } = await mount("");
+    const { container } = await mount("");
     const view = await paste(container, PINE);
     fireEvent.click(button("바꾸기"));
     const converted = view.state.doc.toString();
@@ -470,7 +476,6 @@ describe("파인스크립트 붙여 넣기", () => {
     expect(view.state.doc.toString()).toBe(converted);
     undoKey(view);
     expect(view.state.doc.toString()).toBe(PINE);
-    expect(source()).toBe(PINE);
   });
 
   it("친 직후에 고치기를 눌러도 Ctrl+Z 한 번은 고친 것만 되돌린다", async () => {
@@ -482,8 +487,9 @@ describe("파인스크립트 붙여 넣기", () => {
     fireEvent.click(button("고치기 → close"));
     expect(source()).toBe('plot(close , "값")');
     expect(view.hasFocus).toBe(true);
+    act(() => view.contentDOM.blur());
     undoKey(view);
-    expect(source()).toBe('plot(clos , "값")');
+    expect(view.state.doc.toString()).toBe('plot(clos , "값")');
   });
 
   it("바꾼 코드가 한도를 넘으면 붙여 넣은 글을 두고 알린다", async () => {

@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CustomIndicatorInput } from "../../api/generated/CustomIndicatorInput";
 import * as api from "../../api/customIndicators";
@@ -70,7 +71,7 @@ afterEach(() => {
   usePersistStore.setState({ phase: { kind: "restoring" } });
 });
 
-const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })}>{children}</QueryClientProvider>;
+const wrapper = ({ children }: { children: ReactNode }) => <MemoryRouter><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } })}>{children}</QueryClientProvider></MemoryRouter>;
 
 const editorText = () => screen.findByRole("textbox", { name: "지표 코드" });
 
@@ -214,7 +215,7 @@ it("이 차트에서 빼면 내 지표는 남고, 다시 넣을 수 있다", asy
 it("기본 지표의 더 보기에는 지우기와 처음 코드로가 없다", async () => {
   await open({ kind: "builtin", configId: "m5", chart: CELL, beside: CELL });
   await press("더 보기");
-  expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["복사본 만들기", "코드 전체 복사", "이 차트에서 빼기"]);
+  expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["복사본 만들기", "코드 전체 복사", "서식 맞추기", "이 차트에서 빼기"]);
 });
 
 it("서버가 지우기를 거절하면 불러오기 목록에 지웠다고 남기지 않는다", async () => {

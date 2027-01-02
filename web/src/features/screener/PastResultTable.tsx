@@ -532,7 +532,7 @@ export function PastResults(props: PastResultsProps) {
     return (
       <section aria-label="과거 결과" className="relative flex min-h-0 flex-1 flex-col">
         <PastBlockBand blocks={props.blocks} onEdit={props.onEdit} />
-        <HoldPanel hold={props.hold} />
+        <HoldPanel hold={props.hold} windowId={props.windowId} />
       </section>
     );
   }

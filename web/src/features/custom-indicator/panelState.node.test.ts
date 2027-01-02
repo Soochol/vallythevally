@@ -26,7 +26,7 @@ describe("기본 지표의 코드를 연 판", () => {
     const { state, effects } = play(openOriginal(doc), event(write("a(", null), write("a", ["5"])));
     expect(effects).toEqual([]);
     expect(state).toMatchObject({ stage: "original", source: "a(" });
-    expect(canUndo(state)).toBe(false);
+    expect(play(state, { type: "undo" })).toMatchObject({ state: { stage: "original", source: "a", history: [] }, effects: [] });
   });
 
   it("처음 맞는 코드로 고치면 복사본을 저장하고 그 자리에 바꿔 넣는다", () => {
@@ -135,5 +135,41 @@ describe("내 지표를 고치는 판", () => {
     const { state } = play(openMine(doc, null), event(write("ab", ["5"]), write("a", ["5"]), 0), event(write("abc", ["5"]), write("ab", ["5"]), 2000), { type: "undo" });
     expect(state.source).toBe("ab");
     expect(canUndo(state)).toBe(true);
+  });
+});
+
+describe("친 것을 되돌리는 단위", () => {
+  const typing = (source: string, before: string, at: number, labels: string[] | null = ["5"]): PanelEvent => ({ type: "edit", change: write(source, labels), before: write(before, labels), at, pace: "typing" });
+  const whole = (source: string, before: string, at: number): PanelEvent => ({ type: "edit", change: write(source, ["5"]), before: write(before, ["5"]), at, pace: "whole" });
+  const mine = openMine(doc, null);
+  const undoneSources = (state: PanelState): string[] => (canUndo(state) ? [state.source, ...undoneSources(transition(state, { type: "undo" }).state)] : [state.source]);
+
+  it("이어 친 글자는 하나로 묶고 잠깐 멈추면 나눈다", () => {
+    const { state } = play(mine, typing("ab", "a", 0), typing("abc", "ab", 300), typing("abcd", "abc", 900));
+    expect(undoneSources(state)).toEqual(["abcd", "abc", "a"]);
+  });
+
+  it("줄바꿈이나 넣기는 바로 이어도 따로 되돌린다", () => {
+    const { state } = play(mine, typing("ab", "a", 0), whole("ab\n", "ab", 10), whole("ab\nc", "ab\n", 20), typing("ab\ncd", "ab\nc", 30));
+    expect(undoneSources(state)).toEqual(["ab\ncd", "ab\nc", "ab\n", "ab", "a"]);
+  });
+
+  it("기본 지표를 이어 고치다 복사본이 생겨도 한 번에 치기 전으로 간다", () => {
+    const { state } = play(openOriginal(doc), typing("a(", "a", 0, null), typing("a(b)", "a(", 200), typing("a(bc)", "a(b)", 400));
+    expect(state.stage).toBe("copy");
+    expect(undoneSources(state)).toEqual(["a(bc)", "a"]);
+  });
+
+  it("복사본을 되돌리면 그 전에 적던 코드와 이력이 남는다", () => {
+    const { state } = play(openOriginal(doc), typing("a(", "a", 0, null), typing("a(b)", "a(", 2000));
+    const back = play(state, { type: "undo" });
+    expect(back.state).toMatchObject({ stage: "original", source: "a(" });
+    expect(types(back.effects)).toEqual(["uncopy", "draft", "discard"]);
+    expect(undoneSources(back.state)).toEqual(["a(", "a"]);
+  });
+
+  it("차트가 기본 지표의 숫자를 바꾸면 되돌아갈 코드도 새 숫자를 따른다", () => {
+    const { state } = play(openOriginal(doc), typing("a(", "a", 0, null), { type: "mirror", compiled: { source: "z", labels: ["5"] }, look });
+    expect(play(state, { type: "undo" }).state.source).toBe("z");
   });
 });

@@ -24,6 +24,8 @@ export interface SnippetPlan {
   readonly label: string;
 }
 
+export type LineOf = (entry: DictionaryEntry) => string;
+
 const HOLE_WORDS = new Set(["and", "or", "not", "if", "else", "return"]);
 const HOLE_OPS = new Set(["(", "[", ",", ...ASSIGN_OPS, "+", "-", "*", "/", "//", "%", "**", "<", ">", "<=", ">=", "==", "!="]);
 const KEYWORDS = new Set(["def", "return", "if", "elif", "else", "for", "in", "and", "or", "not", "True", "False"]);
@@ -178,6 +180,7 @@ function firstAccepted(source: string, accepts: Accepts, candidates: readonly ((
 }
 
 const newLineLabel = (entry: DictionaryEntry) => (entry.kind === "recipe" ? `새 줄: ${entry.ko}` : `새 줄: ${entry.ko} 그리기`);
+const ownLineCandidate = (source: string, offset: number, entry: DictionaryEntry, lineOf: LineOf) => () => planned(source, "line", [atEndOfBlock(source, offset, fitted(lineOf(entry), source))], newLineLabel(entry));
 const lineCandidate = (source: string, offset: number, entry: DictionaryEntry, label: string) => () => planned(source, "line", lineChanges(source, offset, entry), label);
 
 function inlineCandidate(source: string, selection: CodeSelection, entry: DictionaryEntry): () => SnippetPlan | null {
@@ -188,8 +191,9 @@ function inlineCandidate(source: string, selection: CodeSelection, entry: Dictio
   };
 }
 
-export function planInsert(source: string, selection: CodeSelection, entry: DictionaryEntry, accepts: Accepts): SnippetPlan | null {
-  return firstAccepted(source, accepts, [inlineCandidate(source, selection, entry), lineCandidate(source, selection.to, entry, newLineLabel(entry))]);
+export function planInsert(source: string, selection: CodeSelection, entry: DictionaryEntry, accepts: Accepts, lineOf?: LineOf): SnippetPlan | null {
+  const line = lineOf ? ownLineCandidate(source, selection.to, entry, lineOf) : lineCandidate(source, selection.to, entry, newLineLabel(entry));
+  return firstAccepted(source, accepts, [inlineCandidate(source, selection, entry), line]);
 }
 
 export function planDrop(source: string, spot: DropSpot, entry: DictionaryEntry, accepts: Accepts): SnippetPlan | null {

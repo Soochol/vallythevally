@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
 import type { ScriptAnalysis, ScriptEntry, ScriptFormat } from "../../wasm/script/script";
 import wasmUrl from "../../wasm/script/script_bg.wasm?url";
+import { type Loaded, retryable, useLoaded } from "./useLoaded";
 
 export interface LanguageService {
   analyze(source: string): ScriptAnalysis;
@@ -9,28 +9,10 @@ export interface LanguageService {
   describe(source: string, name: string): ScriptEntry | null;
 }
 
-let loading: Promise<LanguageService> | null = null;
+export const loadLanguageService = retryable(async (): Promise<LanguageService> => {
+  const module = await import("../../wasm/script/script.js");
+  await module.default({ module_or_path: wasmUrl });
+  return { analyze: module.analyze, format: module.formatSource, complete: module.complete, describe: module.describe };
+});
 
-export function loadLanguageService(): Promise<LanguageService> {
-  loading ??= (async () => {
-    const module = await import("../../wasm/script/script.js");
-    await module.default({ module_or_path: wasmUrl });
-    return { analyze: module.analyze, format: module.formatSource, complete: module.complete, describe: module.describe };
-  })();
-  return loading;
-}
-
-export function useLanguageService(): LanguageService | null {
-  const [service, setService] = useState<LanguageService | null>(null);
-  useEffect(() => {
-    let alive = true;
-    loadLanguageService().then(
-      (loaded) => alive && setService(loaded),
-      () => alive && setService(null),
-    );
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return service;
-}
+export const useLanguageService = (): Loaded<LanguageService> => useLoaded(loadLanguageService);

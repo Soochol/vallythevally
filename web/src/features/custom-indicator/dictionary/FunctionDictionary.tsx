@@ -2,6 +2,7 @@ import { type DragEvent, type KeyboardEvent, useRef, useState } from "react";
 import { EmptyState } from "../../overlay/State";
 import { Segmented } from "../../ui/Segmented";
 import { rovingIndex } from "../../ui/roving";
+import { type DictionaryBook, grouped, type Section, type Tab } from "./book";
 import { searchDictionary } from "./dictionary";
 import { ExampleChart } from "./ExampleChart";
 import { FUNCTIONS } from "./functions";
@@ -13,22 +14,13 @@ import "./dictionary.css";
 
 export { SNIPPET_MIME };
 
-type Tab = "do" | "fn" | "in";
-
-const TABS = [{ value: "do", label: "예시" }, { value: "fn", label: "함수" }, { value: "in", label: "재료" }] as const;
-
-interface Section {
-  readonly title: string;
-  readonly entries: readonly DictionaryEntry[];
-}
-
-const grouped = (groups: readonly string[], entries: readonly DictionaryEntry[]): Section[] => groups.map((title) => ({ title, entries: entries.filter((entry) => entry.group === title) }));
-
 const SECTIONS: Record<Tab, readonly Section[]> = {
   do: grouped(RECIPE_GROUPS, RECIPES),
   fn: grouped(FUNCTION_GROUPS, [...FUNCTIONS, ...SYNTAX]),
   in: grouped(MATERIAL_GROUPS, MATERIALS),
 };
+
+const INDICATOR_BOOK: DictionaryBook = { tabs: [{ value: "do", label: "예시" }, { value: "fn", label: "함수" }, { value: "in", label: "재료" }], sections: SECTIONS, dragNote: "끌어서 코드나 차트에", search: searchDictionary };
 
 const keyOf = (entry: DictionaryEntry) => `${entry.kind}:${entry.name}`;
 
@@ -38,6 +30,7 @@ function Signature({ text }: { text: string }) {
 }
 
 export interface FunctionDictionaryProps {
+  book?: DictionaryBook;
   runExample: RunExample;
   onInsert(entry: DictionaryEntry): void;
   onDragStart?(entry: DictionaryEntry): void;
@@ -45,7 +38,7 @@ export interface FunctionDictionaryProps {
   initialTab?: Tab;
 }
 
-export function FunctionDictionary({ runExample, onInsert, onDragStart, onDragEnd, initialTab = "do" }: FunctionDictionaryProps) {
+export function FunctionDictionary({ book = INDICATOR_BOOK, runExample, onInsert, onDragStart, onDragEnd, initialTab = "do" }: FunctionDictionaryProps) {
   const [tab, setTab] = useState<Tab>(initialTab);
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState<string | null>(null);
@@ -53,8 +46,8 @@ export function FunctionDictionary({ runExample, onInsert, onDragStart, onDragEn
   const list = useRef<HTMLDivElement>(null);
   const searching = query.trim() !== "";
 
-  const results = searching ? searchDictionary(query) : null;
-  const sections: readonly Section[] = results ? [{ title: "예시", entries: results.recipes }, { title: "함수와 재료", entries: results.entries }] : SECTIONS[tab];
+  const results = searching ? book.search(query) : null;
+  const sections: readonly Section[] = results ? [{ title: "예시", entries: results.recipes }, { title: "함수와 재료", entries: results.entries }] : book.sections[tab];
   const unavailable: readonly UnavailableEntry[] = results?.unavailable ?? [];
   const keys = [...sections.flatMap((section) => section.entries.map(keyOf)), ...unavailable.map((entry) => entry.name)];
   const tabStop = current !== null && keys.includes(current) ? current : keys[0];
@@ -146,7 +139,7 @@ export function FunctionDictionary({ runExample, onInsert, onDragStart, onDragEn
           <Segmented<Tab>
             label="함수 사전 갈래"
             variant="plain"
-            options={TABS}
+            options={book.tabs}
             value={searching ? null : tab}
             mode="pressed"
             onChange={(next) => {
@@ -155,7 +148,7 @@ export function FunctionDictionary({ runExample, onInsert, onDragStart, onDragEn
               if (list.current) list.current.scrollTop = 0;
             }}
           />
-          <span className="fd-note">끌어서 코드나 차트에</span>
+          <span className="fd-note">{book.dragNote}</span>
         </div>
       </div>
       <div ref={list} className="fd-list">

@@ -52,7 +52,7 @@ describe("끊긴 조건", () => {
   ])("찾을 수 없는 지표는 서버가 거절하는 까닭 그대로를 알린다", (source, refusal) => {
     const read = script.indicatorVerdict(source, { output: { from: "variable", name: "signal" }, test: { kind: "holds" } }, [], new Float64Array(), 1, null);
     expect(read).toEqual({ kind: "refused", key: null, message: refusal });
-    expect(messageOf(holds("signal"), shelfOf(source))).toEqual({ kind: "broken", message: refusal.replaceAll("`", "") });
+    expect(messageOf(holds("signal"), shelfOf(source))).toMatchObject({ kind: "broken", message: refusal.replaceAll("`", "") });
   });
 
   it("지표를 지우면 끊기고 되살리면 다시 찾는다", () => {
@@ -82,13 +82,19 @@ describe("끊긴 조건", () => {
   it("일봉에서만 되는 지표를 다른 주기에 두면 그 이유를 보인다", () => {
     const shelf = shelfOf("signal = program_net > 0");
     expect(messageOf(holds("signal"), shelf)).toBeNull();
-    expect(messageOf({ ...holds("signal"), period: "1m" }, shelf)).toEqual({ kind: "broken", message: "program_net를 쓰는 지표로는 일봉에서만 종목을 찾을 수 있습니다. 봉 주기를 일봉으로 고르세요." });
+    expect(messageOf({ ...holds("signal"), period: "1m" }, shelf)).toMatchObject({ kind: "broken", message: "program_net를 쓰는 지표로는 일봉에서만 종목을 찾을 수 있습니다. 봉 주기를 일봉으로 고르세요." });
   });
 
   it("조건검색이 못 쓰는 지표는 그 이유를 보인다", () => {
     const entry = entryOf(SOURCE);
     const shelf: Shelf = { status: "ready", entries: [{ ...entry, definition: { ...entry.definition!, unscreenable: "`vwap`은 조건식에서 쓸 수 없습니다." } }] };
-    expect(messageOf(holds("signal"), shelf)).toEqual({ kind: "broken", message: "vwap은 조건식에서 쓸 수 없습니다." });
+    expect(messageOf(holds("signal"), shelf)).toMatchObject({ kind: "broken", message: "vwap은 조건식에서 쓸 수 없습니다." });
+  });
+
+  it("고칠 수 있는 지표는 그 코드를, 불러오지 못한 목록은 다시 불러오기를 알려 주고 지운 지표에는 없다", () => {
+    expect(messageOf(holds("gone"), shelfOf(SOURCE))?.remedy).toEqual({ kind: "code", indicatorId: holds("gone").indicatorId });
+    expect(messageOf(holds("signal"), { status: "error", entries: [] })?.remedy).toEqual({ kind: "reload" });
+    expect(messageOf(holds("signal"), { status: "ready", entries: [] })?.remedy).toBeUndefined();
   });
 
   it("조건식 안의 끊긴 조건은 몇 번째인지 알리고 하나라도 끊기면 전체를 멈춘다", () => {

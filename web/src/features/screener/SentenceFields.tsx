@@ -233,7 +233,7 @@ export function SentenceCondition({ ids, line, index, custom, code, pastBlockRea
   const showPreviousDayNote = minutePeriod !== null && (line.kind === "volume_percent" || (line.kind === "price_compare" && line.bar !== "same"));
   const longMinuteHighN = minutePeriod !== null && checked.ok && (checked.condition.kind === "new_high" || checked.condition.kind === "new_low") && checked.condition.n >= 200 ? checked.condition.n : null;
   const openCode = (indicatorId: string, reveal?: ScriptSpan) => (code ? code.open(indicatorId, line.key, reveal) : openIndicatorCode({ indicatorId, window: null, reveal }));
-  const createBlank = code?.openBlank ?? (() => openIndicatorCode({ indicatorId: null, window: null }));
+  const createBlank = () => (code ? code.openBlank(line) : openIndicatorCode({ indicatorId: null, window: null }));
   return <div className="min-w-0 flex-1">
     <div className="sentence-condition flex flex-wrap items-center gap-x-1 gap-y-1 leading-relaxed">
       <button ref={kindButton} type="button" aria-label={`${ui.label} 종류`} aria-haspopup="dialog" aria-expanded={kindQuery !== null} className="sentence-kind" title={line.kind === "rank" ? RANK_TOOLTIP : undefined} onClick={() => setKindQuery("")}>{entry?.name ?? CHOICE_LABEL[ui.kind]}<ChevronIcon /></button>

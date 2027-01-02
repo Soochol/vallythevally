@@ -13,6 +13,7 @@ import { discardEntry, MAX_CUSTOM_INDICATORS, saveEntry, useCustomIndicators, ty
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import type { ScriptIndicator, ScriptIndicatorAnalysis } from "../../wasm/script/script";
+import type { EditPace } from "../code-editor/editPace";
 import { customConfigsOf } from "../indicator-dialog/customConfig";
 import { newCustomIndicator } from "../indicator-dialog/newCustomIndicator";
 import { usedColors } from "../indicator-dialog/indicatorForm";
@@ -24,7 +25,7 @@ import { freshName, numberedName } from "./code/names";
 import { usableLabels } from "./drawnLabels";
 import { followedCode, patchedParam, patchedPlot, replaceWithCopy, restoreOriginals, retuned, shownPlace } from "./panelChart";
 import { readDraft, writeDraft } from "./panelDrafts";
-import { canUndo, openFresh, openMine, openOriginal, savedOf, transition, type Change, type Compiled, type LookPatch, type PanelEffect, type PanelEvent, type PanelState, type Saved } from "./panelState";
+import { canUndo, openFresh, openMine, openOriginal, savedOf, transition, type Arranged, type Change, type Compiled, type LookPatch, type PanelEffect, type PanelEvent, type PanelState, type Saved, type Step } from "./panelState";
 
 export const MAX_NAME_CHARS = 40;
 export const MAX_DESCRIPTION_CHARS = 80;
@@ -58,6 +59,8 @@ export interface BaseCode {
   readonly tag: "기본 지표" | "기본 조건";
 }
 
+type Forward = { readonly changes: readonly Change[] } | { readonly slot: string; readonly arranged: Arranged };
+
 export interface PanelSession {
   readonly target: IndicatorCodeTarget;
   readonly base: BaseCode | null;
@@ -66,7 +69,7 @@ export interface PanelSession {
   line(): IndicatorConfig | null;
   drawn(): readonly IndicatorConfig[];
   edit(change: Change): void;
-  write(source: string): void;
+  write(source: string, pace?: EditPace): void;
   followCode(read: ReadCode): void;
   outgrown(): boolean;
   openLatest(): void;
@@ -78,6 +81,7 @@ export interface PanelSession {
   restoreOrigin(): void;
   retry(): void;
   undo(): void;
+  redo(): void;
   revert(): void;
   end(): void;
 }
@@ -132,7 +136,7 @@ function prepare(target: IndicatorCodeTarget, compiled: (source: string) => Comp
   return { state: openOriginal(copy, target.draft ?? null), originalIds: builtin.ids, copyStyle: builtin.style, base: { label: KINDS[clicked.spec.kind].label, about, tag: "기본 지표" } };
 }
 
-export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: IndicatorCodeTarget) => void = () => {}, seed: BaseConditionSeed | null = null): Opened {
+export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, onGone: () => void, allows: SpecCheck = () => true, onChangedElsewhere: (target: IndicatorCodeTarget) => void = () => {}, seed: BaseConditionSeed | null = null, earlier: PanelState["history"] = []): Opened {
   const labelsOf = (source: string): string[] | null => {
     const analysis = analyze(source);
     return analysis.ok ? usableLabels(analysis.indicator) : null;
@@ -145,7 +149,7 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
   let written = seed?.read;
   let latest = written;
   const listeners = new Set<() => void>();
-  let snapshot: PanelSnapshot = { panel: prepared.state, save: "saved" };
+  let snapshot: PanelSnapshot = { panel: { ...prepared.state, history: earlier }, save: "saved" };
   let lineId: string | null = target.kind === "mine" ? target.configId : null;
   let copyStyle = prepared.copyStyle;
   let beforeCopy: { readonly settings: ChartSettings; readonly replaced: readonly string[] } | null = null;
@@ -157,6 +161,10 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
   let saves = 0;
   let listed = target.kind === "mine";
   let ended = false;
+  let undone: readonly Forward[] = [];
+  const arrange = (arranged: Arranged) => {
+    if (cellId !== null) asOneSettingsStep(() => useLayoutStore.getState().patchPeriodSettings(cellId, arranged.profile, (current) => retuned(current, arranged)));
+  };
 
   const publish = (next: Partial<PanelSnapshot>) => {
     snapshot = { ...snapshot, ...next };
@@ -249,7 +257,7 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
   };
 
   const announceCopy = () => {
-    const available = () => !ended && state().history.length === 1 && state().history[0]!.kind === "copy";
+    const available = () => !ended && state().history.at(-1)?.kind === "copy";
     useSelectionStore.getState().showToast(`‘${state().name}’ 복사본을 만들었습니다`, { available, run: () => session.undo() });
   };
 
@@ -284,10 +292,7 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
       const profile = newProfile;
       withoutSettingsHistory(() => useLayoutStore.getState().patchPeriodSettings(cell.id, profile, (current) => removeIndicator(current, id)));
     },
-    retune({ arranged }) {
-      if (cellId === null) return;
-      asOneSettingsStep(() => useLayoutStore.getState().patchPeriodSettings(cellId, arranged.profile, (current) => retuned(current, arranged)));
-    },
+    retune: ({ arranged }) => arrange(arranged),
     follow({ from, to }) {
       const config = line();
       const [previous, next] = [indicatorOf(from), indicatorOf(to)];
@@ -339,6 +344,8 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     send({ type: "mirror", compiled: compiledOf(built.source), look: built.look });
   };
 
+  const arrangedIn = (cell: NonNullable<ReturnType<typeof cellOf>>): Arranged => ({ profile: periodProfileOf(cell.period), indicators: originalsOf(cell.chartSettings, originalIds), panels: cell.chartSettings.panels });
+
   const tune = (change: BuiltinChange, slot: string): boolean => {
     const ref = builtinRef();
     const cell = cellOf(cellId);
@@ -350,8 +357,9 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     const next = tunedBuiltin(cell.chartSettings, ref, change, allows);
     if (!next) return false;
     if (next === cell.chartSettings) return true;
-    const before = { profile: periodProfileOf(cell.period), indicators: originalsOf(cell.chartSettings, originalIds), panels: cell.chartSettings.panels };
+    const before = arrangedIn(cell);
     asOneSettingsStep(() => useLayoutStore.getState().setChartSettings(cell.id, next));
+    undone = [];
     send({ type: "tuned", slot, before, at: performance.now() });
     return true;
   };
@@ -387,12 +395,13 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     }
   };
 
-  const edit = (change: Change) => {
+  const edit = (change: Change, pace: EditPace = "gesture") => {
     if (ended) return;
     if (change.type === "param") endPreview();
     if (change.type === "look" && tune(change, `look:${change.label}:${Object.keys(change.patch).join()}`)) return;
     if (change.type === "place" && tune(change, "place")) return;
-    send({ type: "edit", change, before: before(change), at: performance.now() });
+    undone = [];
+    send({ type: "edit", change, before: before(change), at: performance.now(), pace });
   };
 
   const outgrown = (): boolean => state().stage === "original" && state().source !== state().compiled.source && seed?.outgrown(written!.from) === true;
@@ -411,9 +420,18 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     return definition === null || seed.refusal(definition) !== null;
   };
 
-  const write = (source: string) => {
+  const write = (source: string, pace?: EditPace) => {
     if (state().stage === "original" && source === state().compiled.source) written = latest;
-    edit({ type: "source", source, labels: refusedAsCondition(source) ? null : labelsOf(source) });
+    edit({ type: "source", source, labels: refusedAsCondition(source) ? null : labelsOf(source) }, pace);
+  };
+
+  const forwardOf = (step: Step | undefined): Forward | null => {
+    if (step?.kind === "edit") return { changes: step.changes.map(before) };
+    if (step?.kind === "tune") {
+      const cell = cellOf(cellId);
+      return cell ? { slot: step.slot, arranged: arrangedIn(cell) } : null;
+    }
+    return step?.kind === "copy" && step.source !== state().source ? { changes: [{ type: "source", source: state().source, labels: null }] } : null;
   };
 
   const documentOf = (entry: LibraryEntry | undefined) => (entry ? JSON.stringify([entry.name, entry.source, entry.look, entry.description, entry.originSource]) : null);
@@ -470,7 +488,10 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
       if (AUTO_NAME.test(panel.name)) edit({ type: "name", name: freshName(clippedName(name), takenNames()) });
       if (panel.description.trim() === "") edit({ type: "description", description: [...description].slice(0, MAX_DESCRIPTION_CHARS).join("") });
     },
-    copy: () => send({ type: "copy", at: performance.now() }),
+    copy() {
+      undone = [];
+      send({ type: "copy", at: performance.now() });
+    },
     duplicate(open) {
       const panel = state();
       if (ended || panel.stage === "original" || panel.stage === "fresh") return;
@@ -492,18 +513,40 @@ export function openPanelSession(target: IndicatorCodeTarget, analyze: Analyze, 
     },
     restoreOrigin() {
       const { origin, source } = state();
-      if (origin !== null && origin !== source) write(origin);
+      if (origin !== null && origin !== source) write(origin, "whole");
     },
     retry: () => keep(savedOf(state())),
     undo: () => {
       if (!canUndo(state())) return;
       const copying = state().history.at(-1)?.kind === "copy";
       const keepCopy = copying && !(target.kind === "condition" ? holdsCopy(state().id) : copyOnChart());
+      const forward = keepCopy ? null : forwardOf(state().history.at(-1));
+      undone = forward ? [...undone, forward] : [];
       const event = { type: "undo", keepCopy } as const;
       if (copying && !keepCopy) giveBack(event);
       else send(event);
     },
-    revert: () => giveBack({ type: "revert" }),
+    redo() {
+      const step = undone.at(-1);
+      if (ended || !step) return;
+      const rest = undone.slice(0, -1);
+      if ("arranged" in step) {
+        const cell = cellOf(cellId);
+        if (!cell) return;
+        const replaced = arrangedIn(cell);
+        arrange(step.arranged);
+        send({ type: "tuned", slot: step.slot, before: replaced, at: performance.now() });
+      } else step.changes.forEach((change, index) => {
+        const pace = index === 0 ? "whole" : "gesture";
+        if (change.type === "source") write(change.source, pace);
+        else edit(change, pace);
+      });
+      undone = rest;
+    },
+    revert() {
+      undone = [];
+      giveBack({ type: "revert" });
+    },
     end() {
       if (ended) return;
       endPreview();

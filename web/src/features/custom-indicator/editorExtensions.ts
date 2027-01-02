@@ -191,7 +191,7 @@ function scrubNumbers(hooks: HooksRef): Extension {
         const doc = view.state.doc.toString();
         const edit = relabelForNumber(doc, number.plot, number.value, value);
         if (!edit.renamed) return;
-        view.dispatch({ changes: changeBetween(doc, edit.source) });
+        view.dispatch({ changes: changeBetween(doc, edit.source), userEvent: "input.scrub" });
         hooks.current.onNumberRenamed(edit);
       };
       window.addEventListener("mousemove", move);

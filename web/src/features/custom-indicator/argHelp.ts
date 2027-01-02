@@ -32,10 +32,10 @@ function activeIndex(source: string, { call, entry }: Known, offset: number): nu
   return entry.variadic ? Math.min(commas, entry.args.length - 1) : commas;
 }
 
-export function argHelpAt(source: string, offset: number): ArgHelp | null {
+export function argHelpAt(source: string, offset: number, find: (name: string) => DictionaryEntry | undefined = findEntry): ArgHelp | null {
   const own = userNames(source);
   const known = codeCalls(source).flatMap((call): Known[] => {
-    const entry = own.at(call.from).has(call.name) ? undefined : findEntry(call.name);
+    const entry = own.at(call.from).has(call.name) ? undefined : find(call.name);
     return entry && entry.args.length > 0 ? [{ call, entry }] : [];
   });
   const found = known.filter(({ call }) => call.open < offset && offset <= call.to).at(-1);

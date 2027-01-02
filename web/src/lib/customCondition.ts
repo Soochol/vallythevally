@@ -65,6 +65,7 @@ export const conditionOutputs = (condition: CustomCondition): IndicatorOutput[] 
 export interface Hold {
   readonly kind: "waiting" | "broken";
   readonly message: string;
+  readonly remedy?: { readonly kind: "code"; readonly indicatorId: string } | { readonly kind: "reload" };
 }
 
 const waiting = (message: string): Hold => ({ kind: "waiting", message });
@@ -79,11 +80,11 @@ export const plainReason = (message: string) => message.replaceAll("`", "");
 export const CUSTOM_MINUTE_NOTE = "분봉은 차트와 신호가 조금 다를 수 있습니다";
 export const DELETED_INDICATOR = "지운 내 지표라 찾지 않습니다. 지표를 되살리거나 다른 지표를 고르세요.";
 
-export function conditionHold(condition: CustomCondition, shelf: Shelf): Hold | null {
+function codeHold(condition: CustomCondition, shelf: Shelf): Hold | null {
   const entry = shelf.entries.find((held) => held.id === condition.indicatorId);
   if (!entry) {
     if (shelf.status === "loading") return waiting("내 지표를 불러오는 중입니다.");
-    return shelf.status === "error" ? waiting("내 지표를 불러오지 못해 찾지 않습니다.") : broken(DELETED_INDICATOR);
+    return shelf.status === "error" ? { ...waiting("내 지표를 불러오지 못해 찾지 않습니다."), remedy: { kind: "reload" } } : broken(DELETED_INDICATOR);
   }
   if (entry.unsaved === "saving") return waiting("지표 코드를 저장하는 중입니다.");
   if (entry.unsaved === "failed") return broken("지표 코드를 저장하지 못해 찾지 않습니다.");
@@ -113,11 +114,17 @@ export function conditionHold(condition: CustomCondition, shelf: Shelf): Hold | 
   return null;
 }
 
+export function conditionHold(condition: CustomCondition, shelf: Shelf): Hold | null {
+  const hold = codeHold(condition, shelf);
+  const { indicatorId } = condition;
+  return hold?.kind === "broken" && shelf.entries.some((entry) => entry.id === indicatorId) ? { ...hold, remedy: { kind: "code", indicatorId } } : hold;
+}
+
 export function screenHold(screen: Pick<Screen, "conditions">, shelf: Shelf): Hold | null {
   const holds = screen.conditions.flatMap((condition, index) => {
     if (!isCustomCondition(condition)) return [];
     const hold = conditionHold(condition, shelf);
-    return hold ? [{ kind: hold.kind, message: `조건 ${index + 1}: ${hold.message}` }] : [];
+    return hold ? [{ ...hold, message: `조건 ${index + 1}: ${hold.message}` }] : [];
   });
   return holds.find((hold) => hold.kind === "broken") ?? holds[0] ?? null;
 }
