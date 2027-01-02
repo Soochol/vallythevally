@@ -94,6 +94,8 @@ async fn facts_of(shared_dir: &Path, stock: &StockCode) -> Result<Vec<StockFact>
         .collect()
 }
 
+type BusinessRow = (String, String, i32, u8, Option<String>, String, bool);
+
 async fn business_of(shared_dir: &Path, stock: &StockCode) -> Result<Option<StockBusiness>, String> {
     let path = shared_dir.join("stock-stories").join("facts.db");
     if !tokio::fs::try_exists(&path).await.map_err(|error| error.to_string())? {
@@ -104,7 +106,7 @@ async fn business_of(shared_dir: &Path, stock: &StockCode) -> Result<Option<Stoc
     if !has_businesses {
         return Ok(None);
     }
-    let row: Option<(String, String, i32, u8, Option<String>, String, bool)> = sqlx::query_as("SELECT line, receipt_no, year, quarter, basis, parts, overlaps FROM businesses WHERE code = ? AND line IS NOT NULL")
+    let row: Option<BusinessRow> = sqlx::query_as("SELECT line, receipt_no, year, quarter, basis, parts, overlaps FROM businesses WHERE code = ? AND line IS NOT NULL")
         .bind(stock.as_str())
         .fetch_optional(&mut database)
         .await
