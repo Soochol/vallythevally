@@ -74,21 +74,26 @@ test("등락 이유를 받지 못해도 순위는 그대로 보인다", async ({
   await expect(breadth.getByRole("alert")).toHaveCount(0);
 });
 
-test("공개 모드 로그아웃 홈은 등락 이유를 그리지 않고 요청하지 않는다", async ({ page, scenario }) => {
+test("로그아웃 홈도 고른 종목의 하루 그래프와 이유, 신고가 목록을 보이고, 종목을 누르면 로그인 창이 열린다", async ({ page, scenario }) => {
   void new CommunityFixture(scenario, { session: null, posts: [] });
   serveMarketRankings(scenario);
   serveReasons(scenario, [HYNIX, LG]);
+  scenario.on((url) => url.pathname === "/api/watch/day", () => ({ body: { date: "2026-11-09", cellMinutes: 5, lines: [{ symbol: "000660", startMinute: 540, rates: [1, 4, 9, 6, 8.2] }] } }));
   scenario.publicMode.enable(null);
 
   const home = await openHome(page);
-  await homeSection(home, "breadth").scrollIntoViewIfNeeded();
+  const breadth = homeSection(home, "breadth");
+  await breadth.scrollIntoViewIfNeeded();
+  await expect(breadthPick(page, /신고가/)).toBeVisible();
   await breadthPick(page, /^상승률/).click();
-  await expect(breadthStocks(page).first()).toContainText("SK하이닉스");
-  await homeSection(home, "funds").scrollIntoViewIfNeeded();
-  await expect(home).not.toContainText("HBM 공급 계약 확대");
-  await expect(home).not.toContainText("로그인하면");
-  await fixedWait(page, 400, "로그아웃 상태에서 아래까지 내려도 등락 이유 API를 요청하지 않는지 확인");
-  expect(reasonRequests(scenario)).toBe(0);
+  const hynix = breadthStocks(page).filter({ hasText: "SK하이닉스" });
+  await hynix.hover();
+  const chosen = breadth.getByRole("region", { name: "고른 종목" });
+  await expect(chosen).toContainText("HBM 공급 계약 확대");
+  await expect(chosen.getByTestId("breadth-stock-plot")).toContainText("09:10 +9.00%");
+  await hynix.click();
+  await expect(page.getByRole("dialog", { name: "로그인", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
 });
 
 for (const width of [1280, 1440, 1920] as const) {

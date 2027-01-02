@@ -33,7 +33,11 @@ export function isPublicHomeRead(method: string, url: URL): boolean {
       || pathname === "/api/market-overview/sectors"
       || pathname === "/api/market-overview/us-index-futures"
       || pathname === "/api/market-overview/calendar"
+      || pathname === "/api/market-overview/featured"
       || pathname === "/api/etf/flows"
+      || pathname === "/api/etf/river"
+      || pathname === "/api/heatmap/leading-sectors"
+      || pathname === "/api/watch/day"
       || pathname === "/api/symbol-logos"
       || pathname === "/v1/community/posts"
     ) {
@@ -42,7 +46,11 @@ export function isPublicHomeRead(method: string, url: URL): boolean {
     if (PUBLIC_HOME_SYMBOL_PATH.test(pathname)) return true;
     if (pathname === "/api/heatmap/board") {
       const sources = searchParams.getAll("source");
-      return sources.length === 1 && sources[0] === "kiwoom";
+      return sources.length === 1 && (sources[0] === "kiwoom" || sources[0] === "recommended");
+    }
+    if (pathname === "/api/move-reasons") {
+      const kinds = searchParams.getAll("kind");
+      return kinds.length === 1 && kinds[0] === "news";
     }
     if (pathname === "/api/bars") {
       const symbols = searchParams.getAll("symbol");

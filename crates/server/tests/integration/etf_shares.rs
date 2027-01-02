@@ -28,6 +28,7 @@ enum KrxReply {
 struct KrxFake {
     calls: Mutex<Vec<(String, Option<String>)>>,
     replies: Mutex<HashMap<String, KrxReply>>,
+    held: Mutex<HashMap<String, Arc<tokio::sync::Notify>>>,
 }
 
 impl KrxFake {
@@ -37,6 +38,10 @@ impl KrxFake {
 
     fn set_status(&self, bas_dd: &str, status: u16) {
         self.replies.lock().unwrap().insert(bas_dd.into(), KrxReply::Status(status));
+    }
+
+    fn hold(&self, bas_dd: &str) -> Arc<tokio::sync::Notify> {
+        self.held.lock().unwrap().entry(bas_dd.into()).or_default().clone()
     }
 
     fn called_days(&self) -> Vec<String> {
@@ -56,6 +61,10 @@ async fn krx_handler(State(fake): State<Arc<KrxFake>>, headers: HeaderMap, Query
     let bas_dd = query.get("basDd").cloned().unwrap_or_default();
     let auth = headers.get("AUTH_KEY").and_then(|v| v.to_str().ok()).map(str::to_owned);
     fake.calls.lock().unwrap().push((bas_dd.clone(), auth));
+    let held = fake.held.lock().unwrap().get(&bas_dd).cloned();
+    if let Some(held) = held {
+        held.notified().await;
+    }
     let replies = fake.replies.lock().unwrap();
     match replies.get(&bas_dd) {
         Some(KrxReply::Rows(rows)) => {
@@ -110,6 +119,7 @@ impl SharesRig {
     }
 
     async fn start(&mut self, clock_start: &str, api_key: Option<&str>, backfill_days: &str) {
+        let screener_copy = self.screener_copy();
         let mut extra: Vec<(&str, &OsStr)> = vec![
             ("VALLY_CLOCK_START", OsStr::new(clock_start)),
             ("VALLY_ETF_COLLECT", OsStr::new("on")),
@@ -117,6 +127,9 @@ impl SharesRig {
             ("VALLY_ETF_SHARES_BACKFILL_DAYS", OsStr::new(backfill_days)),
             ("VALLY_SCREENER_MODE", OsStr::new("copy")),
         ];
+        if screener_copy.exists() {
+            extra.push(("VALLY_SCREENER_COPY_PATH", screener_copy.as_os_str()));
+        }
         if let Some(key) = api_key {
             extra.push(("VALLY_KRX_API_KEY", OsStr::new(key)));
         }
@@ -127,6 +140,10 @@ impl SharesRig {
 
     async fn stop(&mut self) {
         self.server.take().unwrap().stop().await;
+    }
+
+    fn screener_copy(&self) -> PathBuf {
+        self.tmp.path().join("screener-copy.duckdb")
     }
 
     fn day_file(&self, yyyymmdd: &str) -> PathBuf {
@@ -338,4 +355,27 @@ async fn the_river_stays_empty_until_the_list_of_every_etf_arrives() {
     assert_eq!(river["stocks"][0]["usualTradedWon"], Value::Null);
     let heaviest = river["funds"][0]["holdings"][0]["stock"].as_u64().unwrap() as usize;
     assert!(river["stocks"][heaviest]["name"].as_str().is_some_and(|name| !name.is_empty()));
+}
+
+#[tokio::test]
+async fn the_river_already_answered_once_includes_a_day_that_arrives_later() {
+    let mut rig = SharesRig::new().await;
+    for (day, shares) in [("20261118", 10_000_000), ("20261119", 10_100_000), ("20261120", 10_300_000)] {
+        rig.krx.set_rows(day, vec![krx_row(day, SEMI_ETF, "KODEX 반도체", shares, 40_000, 40_000)]);
+    }
+    let late = rig.krx.hold("20261118");
+    drop(server::screener::store::Store::open(&rig.screener_copy()).unwrap());
+    rig.start("20261120193000", Some(SECRET_KEY), "3").await;
+    rig.server.as_ref().unwrap().wait_for_symbol_list().await;
+    let first_river = async {
+        while rig.get("/api/etf/river").await["dates"] != json!(["2026-11-20"]) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(20), first_river).await.expect("이틀치 강물을 받지 못했습니다");
+    assert!(!rig.server.as_ref().unwrap().logs().contains("ETF 자금과 견줄 거래대금을 읽지 못했습니다"));
+
+    late.notify_one();
+    rig.until("늦게 온 날까지 강물에 실림", || async { rig.get("/api/etf/river").await["dates"] == json!(["2026-11-19", "2026-11-20"]) }).await;
+    assert_eq!(rig.get("/api/etf/river").await["funds"][0]["dailyWon"], json!([100_000i64 * 40_000, 200_000i64 * 40_000]));
 }

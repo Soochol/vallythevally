@@ -408,7 +408,7 @@ test.describe("1440×900 한 장 구성", () => {
 
   test("등락: 고르기에 신고가·신저가 종목 수가 붙고 고른 순위의 종목만 보인다. 공시는 유형별 개수와 두 열 목록이다", async ({ page }) => {
     await loaded(page);
-    await expect(breadthTitle(page)).toHaveText("코스피는 내렸지만 절반 넘는 종목은 올랐습니다");
+    await expect(breadthTitle(page)).toHaveText("코스피는 내렸지만 절반 넘는 종목은 올랐습니다. 코스피 −1.10% 가운데 0.93%p가 삼성전자와 SK하이닉스 몫입니다");
     for (const [name, count] of [[/^신고가/, "13"], [/^신저가/, "10"]] as const) {
       await expect(breadthPick(page, name)).toContainText(count);
     }

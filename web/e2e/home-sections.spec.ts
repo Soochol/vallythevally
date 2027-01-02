@@ -1,8 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { FAKE_KIWOOM_CATALOG } from "../dev/fakeHeatmapBoard";
 import { CommunityFixture } from "./fixtures/community";
-import { HEATMAP_TABLE, HEATMAP_THEMES, seedHeatmapThemes } from "./fixtures/heatmap-data";
+import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { homeSection, openHome, pageFitsWidth } from "./fixtures/home-page";
 import { serveMarketRankings } from "./fixtures/market-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
@@ -88,38 +87,56 @@ test("테마·ETF는 실패에서 안내 문구를 보이고 깨지지 않는다
   expect(await pageFitsWidth(page)).toBe(true);
 });
 
-test("공개 모드 로그아웃 홈은 키움 테마·ETF 유입을 로그인 안내 없이 보이고 개인 테마는 읽지 않는다", async ({ page, scenario }) => {
+function signOut(scenario: Scenario): void {
   void new CommunityFixture(scenario, { session: null, posts: [] });
-  serveMarketRankings(scenario);
-  scenario.kiwoomCatalog = FAKE_KIWOOM_CATALOG;
-  scenario.documents.saveHeatmapThemes(HEATMAP_THEMES);
+  seedSections(scenario);
+  scenario.recommendedThemes = { revision: 7, themes: [{ id: "shared", name: "추천 반도체", symbols: ["005930", "000660"] }] };
   scenario.publicMode.enable(null);
+}
 
-  const home = await openHome(page);
-  for (const section of ["themes", "funds"] as const) await homeSection(home, section).scrollIntoViewIfNeeded();
+test("로그아웃 홈의 오늘의 테마는 게시된 추천 테마만 읽는다", async ({ page, scenario }) => {
+  signOut(scenario);
+  const themes = homeSection(await openHome(page), "themes");
+  await themes.scrollIntoViewIfNeeded();
+  await expect(themes.locator("[data-story-pick]")).toHaveText([/추천 반도체/]);
+  const sources = scenario.requests.map((request) => new URL(request.url())).filter((url) => url.pathname === "/api/heatmap/board").map((url) => url.searchParams.get("source"));
+  expect(new Set(sources)).toEqual(new Set(["recommended"]));
+});
 
-  const themes = homeSection(home, "themes");
-  const themeCards = themes.locator("[data-story-pick^='theme:']");
-  await expect(themeCards.first()).toBeVisible();
-  const themeIds = await themeCards.evaluateAll((nodes) => nodes.map((node) => (node.getAttribute("data-story-pick") ?? "").slice("theme:".length)));
-  expect(themeIds.length).toBeGreaterThan(0);
-  expect(themeIds.every((id) => id.startsWith("kiwoom-"))).toBe(true);
-  await expect(themes).not.toContainText("로그인하면");
-
-  const boardRequests = scenario.requests
-    .map((request) => new URL(request.url()))
-    .filter((url) => url.pathname === "/api/heatmap/board");
-  expect(boardRequests.length).toBeGreaterThan(0);
-  expect(boardRequests.every((url) => url.searchParams.get("source") === "kiwoom")).toBe(true);
-
-  const etf = homeSection(home, "funds");
-  const etfRows = etf.locator("[data-home-etf]");
-  await expect(etfRows.first()).toBeVisible();
-  await expect(etf.locator("[data-home-etf='091160']")).toContainText("KODEX 반도체");
-  await expect(etf).not.toContainText("로그인하면");
-  expect(askedRiver(scenario)).toBe(0);
-  await etf.locator("[data-home-etf='091160']").click();
+test("로그아웃 홈도 ETF 강물을 보이고, ETF를 누르면 로그인 창이 열린다", async ({ page, scenario }) => {
+  signOut(scenario);
+  const river = homeSection(await openHome(page), "funds");
+  await river.scrollIntoViewIfNeeded();
+  await river.getByRole("button", { name: /^KODEX 반도체, 들어온 돈/ }).click();
+  await expect(page.getByRole("dialog", { name: "로그인", exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
+});
+
+test.describe("휴대폰 폭의 로그아웃 홈", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("ETF 강물은 묶음까지만 그리고, 누른 묶음 아래에 ETF를 펼친다", async ({ page, scenario }) => {
+    signOut(scenario);
+    const river = homeSection(await openHome(page), "funds");
+    await river.scrollIntoViewIfNeeded();
+    const theme = river.getByRole("button", { name: /^반도체, 들어온 돈/ });
+    await expect(theme).toHaveAttribute("aria-expanded", "false");
+    await expect(river.locator(".eb-river-node")).toHaveCount(0);
+    await theme.click();
+    await expect(theme).toHaveAttribute("aria-expanded", "true");
+    expect(await pageFitsWidth(page)).toBe(true);
+    await river.getByRole("button", { name: /KODEX 반도체/ }).click();
+    await expect(page.getByRole("dialog", { name: "로그인", exact: true })).toBeVisible();
+  });
+
+  test("첫 화면을 지나 내려가도 상단 바의 로그인 단추가 화면 안에 있다", async ({ page, scenario }) => {
+    signOut(scenario);
+    const home = await openHome(page);
+    await homeSection(home, "breadth").scrollIntoViewIfNeeded();
+    await expect(page.getByTestId("topbar-index")).toBeHidden();
+    const login = (await page.getByRole("button", { name: "로그인", exact: true }).boundingBox())!;
+    expect(login.x + login.width).toBeLessThanOrEqual(390);
+  });
 });
 
 test("공개 모드 로그인 홈은 오늘의 테마에 키움 카탈로그 대신 내 테마 문서를 source 없이 요청해 보인다", async ({ page, scenario }) => {

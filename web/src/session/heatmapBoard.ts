@@ -27,7 +27,8 @@ const heatmapBoardPath = (venue: Venue, order: HeatmapThemeOrder, source: Heatma
   const base = `/api/heatmap/board?venue=${venue}&order=${order}`;
   switch (source) {
     case "kiwoom":
-      return `${base}&source=kiwoom`;
+    case "recommended":
+      return `${base}&source=${source}`;
     case "mine":
       return base;
     default: {

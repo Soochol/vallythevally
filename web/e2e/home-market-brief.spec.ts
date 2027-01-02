@@ -1,8 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { FAKE_KIWOOM_CATALOG } from "../dev/fakeHeatmapBoard";
 import { CommunityFixture, makeSamplePost } from "./fixtures/community";
+import { HEATMAP_THEMES } from "./fixtures/heatmap-data";
 import { homeSection, openHome, pageFitsWidth } from "./fixtures/home-page";
 import { serveMarketRankings } from "./fixtures/market-data";
 import { breadthPick, breadthStocks } from "./fixtures/market-page";
@@ -334,11 +334,11 @@ test("공개 모드 로그아웃 데스크톱 첫 주소는 구획 실자료를 
   await expect(homeSection(home, "river").locator(".rv-plot")).toBeVisible();
   await breadth.scrollIntoViewIfNeeded();
   await expect(breadth.getByTestId("breadth-band")).toBeVisible();
-  await expect(breadthPick(page, /^신고가/)).toHaveCount(0);
+  await expect(breadthPick(page, /^신고가/)).toBeVisible();
   await breadthPick(page, /^거래대금/).click();
   await expect(breadthStocks(page).first()).toContainText("삼성전자");
   await expect(homeSection(home, "community").getByRole("link", { name: "코스피 반도체 업황과 외국인 수급 정리" })).toBeVisible();
-  const etfResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/etf/flows");
+  const etfResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/etf/river");
   await homeSection(home, "funds").scrollIntoViewIfNeeded();
   await etfResponse;
   await homeSection(home, "workspace").scrollIntoViewIfNeeded();
@@ -349,7 +349,12 @@ test("공개 모드 로그아웃 데스크톱 첫 주소는 구획 실자료를 
     "/api/market-overview/breadth",
     "/api/market-overview/sectors",
     "/api/rankings",
-    "/api/etf/flows",
+    "/api/market-overview/featured",
+    "/api/heatmap/board",
+    "/api/heatmap/leading-sectors",
+    "/api/move-reasons",
+    "/api/watch/day",
+    "/api/etf/river",
     "/v1/community/posts",
   ]);
   const homeResponses = responses.filter(
@@ -371,7 +376,6 @@ test("공개 모드 로그아웃 데스크톱 첫 주소는 구획 실자료를 
     "/api/market-overview/flow",
     "/api/market-overview/derived",
     "/api/market-overview/pro",
-    "/api/market-overview/featured",
     "/api/market-overview/net-leaders",
     "/api/market-overview/turnover",
     "/api/market-overview/credit",
@@ -457,7 +461,7 @@ function seedHomeBrief(scenario: Parameters<typeof serveMarketRankings>[0]): voi
   });
   void community;
   serveMarketRankings(scenario);
-  scenario.kiwoomCatalog = FAKE_KIWOOM_CATALOG;
+  scenario.recommendedThemes = HEATMAP_THEMES;
 }
 
 test("홈 구획은 다크·라이트 테마에서 카드 면 없이 페이지 바탕에 놓이고, 고른 순위 줄의 배경 판은 --accent-soft를 쓰고 마우스가 나가도 남는다", async ({
@@ -560,7 +564,7 @@ for (const viewport of [
         await homeSection(home, section).scrollIntoViewIfNeeded();
       }
       if (!signedIn) await expect(home.locator("[data-story-pick]").first()).toBeVisible();
-      await expect(homeSection(home, "funds").locator(signedIn ? ".eb-river-node" : "[data-home-etf]").first()).toBeVisible();
+      await expect(homeSection(home, "funds").locator(".eb-river-node").first()).toBeVisible();
       expect(await pageFitsWidth(page)).toBe(true);
       await page.evaluate(() => document.querySelector(".page-stage")?.scrollTo(0, 0));
       await saveShot(page, `home-${viewport.width}-${signedIn ? "signed-in" : "signed-out"}.png`);

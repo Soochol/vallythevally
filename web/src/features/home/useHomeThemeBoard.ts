@@ -10,7 +10,7 @@ export function useHomeThemeBoard(connected: boolean) {
   const publicMode = usePublicMode();
   const accountStatus = useAccountStore((s) => s.status);
   const source: HeatmapSource | null =
-    accountStatus?.state === "signed_out" ? "kiwoom" : publicMode && accountStatus === null ? null : "mine";
+    accountStatus?.state === "signed_out" ? "recommended" : publicMode && accountStatus === null ? null : "mine";
   return useQuery({
     ...heatmapBoardQuery(venue, "rate", publicMode, source ?? "mine"),
     ...(publicMode && { refetchInterval: false, refetchOnWindowFocus: false }),

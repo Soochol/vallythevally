@@ -100,7 +100,7 @@ function useRiverPaint(layout: RiverLayout | null, busy: ReadonlySet<string> | n
   return { streams, drops };
 }
 
-export function MoneyRiver({ branches, usual, spanDays, source, themeOpen, onOpen }: { branches: readonly RiverBranch[]; usual: UsualFlows; spanDays: number; source: FlowSource; themeOpen: boolean; onOpen: (target: RiverTarget) => void }) {
+export function MoneyRiver({ branches, usual, spanDays, source, themeOpen, onOpen }: { branches: readonly RiverBranch[]; usual: UsualFlows; spanDays: number; source: FlowSource; themeOpen: boolean; onOpen: (target: RiverTarget, trigger: HTMLElement) => void }) {
   const plot = useRef<HTMLDivElement>(null);
   const { w: width } = useElementSize(plot);
   const visible = useInView(plot, { rootMargin: "0px" });
@@ -151,9 +151,9 @@ export function MoneyRiver({ branches, usual, spanDays, source, themeOpen, onOpe
             aria-label={label}
             onFocus={() => setHoveredId(node.id)}
             onBlur={leave}
-            onClick={() => {
+            onClick={(event) => {
               leave();
-              onOpen(target);
+              onOpen(target, event.currentTarget);
             }}
           >
             {text}

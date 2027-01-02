@@ -116,7 +116,7 @@ export function fakeApi(screenerScenario: string | undefined): Plugin {
             return s && q ? { symbol: code, name: s.name, price: q.price, changeRate: q.changeRate, ...(q.tradedMillionWon === undefined ? {} : { tradedMillionWon: q.tradedMillionWon }) } : null;
           };
           const asOf = Math.floor(now / 1000);
-          return send(res, 200, source === "kiwoom" ? kiwoomBoardOf(FAKE_KIWOOM_CATALOG, memberOf, order, asOf) : boardOf(user.getHeatmapThemes(), memberOf, order, asOf));
+          return send(res, 200, source === "kiwoom" ? kiwoomBoardOf(FAKE_KIWOOM_CATALOG, memberOf, order, asOf) : boardOf(user.getHeatmapThemes(), memberOf, order, asOf, source));
         }
         if (path === "/heatmap/flow" && method === "GET") {
           const used = (url.searchParams.get("symbols") ?? "").split(",").filter(Boolean);

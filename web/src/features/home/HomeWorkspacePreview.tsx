@@ -25,7 +25,7 @@ export function HomeWorkspacePreview({
   onPickRow,
 }: {
   readonly rows: readonly RankingRow[];
-  readonly onPickRow: (row: RankingRow) => void;
+  readonly onPickRow: (row: RankingRow, trigger: HTMLElement) => void;
 }) {
   const ref = useRef<HTMLElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -65,7 +65,7 @@ export function HomeWorkspacePreview({
           )}
         </div>
         <div className="home-preview-watch">
-          <h3 className="home-list-title">관심종목</h3>
+          <h3 className="home-list-title">거래대금 상위</h3>
           <ol className="home-rows">
             {rows.slice(0, WATCH_LIMIT).map((row) => {
               const rate = rateCell(row.changeRate);
@@ -81,7 +81,7 @@ export function HomeWorkspacePreview({
                         <small data-tone={rate.tone}>{rate.text}</small>
                       </>
                     }
-                    onPick={() => onPickRow(row)}
+                    onPick={(trigger) => onPickRow(row, trigger)}
                   />
                 </li>
               );

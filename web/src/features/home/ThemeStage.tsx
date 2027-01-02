@@ -1,8 +1,7 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router";
 import { signedRate, toneOf } from "../market-page/marketFormat";
 import { SymbolMark } from "../list/SymbolMark";
-import { useSendSymbol } from "../pages/sendSymbol";
+import { useOpenOrLogin, useSendSymbolOrLogin } from "../pages/openOrLogin";
 import type { WatchDay } from "../watch/dayLine";
 import { formatAmountWon } from "./homeStocks";
 import { StoryChart } from "./StoryChart";
@@ -20,8 +19,8 @@ function ArrowMark() {
 }
 
 export function ThemeStage({ story, day, closeMinute }: { readonly story: ThemeStory; readonly day: WatchDay; readonly closeMinute: number }) {
-  const navigate = useNavigate();
-  const send = useSendSymbol();
+  const open = useOpenOrLogin();
+  const send = useSendSymbolOrLogin();
   const [hotCode, setHotCode] = useState<string | null>(null);
   const [allShown, setAllShown] = useState(false);
   const line = useMemo(() => storyLine(story.stocks, day, closeMinute, story.rate), [story, day, closeMinute]);
@@ -40,7 +39,7 @@ export function ThemeStage({ story, day, closeMinute }: { readonly story: ThemeS
         {story.stocks.length > 1 && <span>{story.stocks.length}종목</span>}
         <span>{formatAmountWon(story.amountWon)}</span>
         {story.sector !== null && (
-          <button type="button" className="home-story-heatmap" onClick={() => navigate(`/heatmap?${new URLSearchParams({ view: "leading", sector: story.sector! })}`)}>
+          <button type="button" className="home-story-heatmap" onClick={(event) => open(`/heatmap?${new URLSearchParams({ view: "leading", sector: story.sector! })}`, event.currentTarget)}>
             히트맵에서 보기
           </button>
         )}
@@ -68,7 +67,7 @@ export function ThemeStage({ story, day, closeMinute }: { readonly story: ThemeS
               data-home-symbol={stock.code}
               data-opens-chart=""
               onPointerEnter={(event) => event.pointerType !== "touch" && setHotCode(stock.code)}
-              onClick={() => send({ code: stock.code, name: stock.name })}
+              onClick={(event) => send({ code: stock.code, name: stock.name }, event.currentTarget)}
             >
               <SymbolMark code={stock.code} name={stock.name} size="list" />
               <span className="home-story-stock">

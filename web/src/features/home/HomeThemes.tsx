@@ -5,7 +5,6 @@ import { usePublicMode } from "../../api/serverMode";
 import type { MoveReasonListEntry } from "../../api/generated/MoveReasonListEntry";
 import { leadingSectorsQuery } from "../../session/leadingSectors";
 import { newsReasonListQuery } from "../../session/moveReasons";
-import { useAccountStore } from "../../stores/account";
 import { useVenue } from "../../stores/ui";
 import { signedRate, readableThemeName, toneOf } from "../market-page/marketFormat";
 import { MarketSection } from "../market-page/MarketSection";
@@ -24,7 +23,6 @@ import "./homeThemes.css";
 
 const SECTION = sectionOf("themes");
 const LOADING_ROWS = 6;
-const NO_CODES: readonly SymbolCode[] = [];
 const NO_REASONS: readonly MoveReasonListEntry[] = [];
 
 function useNewsReasons(direction: ThemeDirection, enabled: boolean) {
@@ -44,13 +42,13 @@ function indexItemOf(story: ThemeStory): StoryIndexItem {
   };
 }
 
-function ThemeStories({ agenda, linesShown }: { readonly agenda: ThemeAgenda; readonly linesShown: boolean }) {
+function ThemeStories({ agenda }: { readonly agenda: ThemeAgenda }) {
   const stage = useRef<HTMLDivElement>(null);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const stories = useMemo(() => agenda.groups.flatMap((group) => group.stories), [agenda]);
   const story = stories.find(({ id }) => id === chosenId) ?? stories[0]!;
-  const codes = useMemo(() => (linesShown ? stories.flatMap((each) => each.stocks.map((stock) => stock.code)) : NO_CODES), [stories, linesShown]);
-  const day = useWatchDay(codes, linesShown);
+  const codes = useMemo(() => stories.flatMap((each) => each.stocks.map((stock) => stock.code)), [stories]);
+  const day = useWatchDay(codes, true);
   const closeMinute = useVenue() === "krx" ? REGULAR_CLOSE_MINUTE : EXTENDED_CLOSE_MINUTE;
 
   const groups = useMemo(() => agenda.groups.map((group) => ({ title: group.title, items: group.stories.map(indexItemOf) })), [agenda]);
@@ -83,21 +81,17 @@ function ThemeStories({ agenda, linesShown }: { readonly agenda: ThemeAgenda; re
 export function HomeThemes({
   board,
   stocks,
-  signedIn,
 }: {
   readonly board: HomeThemeBoard;
   readonly stocks: ReadonlyMap<SymbolCode, HomeStock>;
-  readonly signedIn: boolean;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
   const { seen } = useSeen(sectionRef);
   const venue = useVenue();
   const publicMode = usePublicMode();
-  const accountPending = useAccountStore((s) => s.status === null);
-  const reasonsShown = signedIn && !(publicMode && accountPending);
   const leading = useQuery({ ...leadingSectorsQuery(venue, publicMode), enabled: seen });
-  const up = useNewsReasons("up", reasonsShown && seen);
-  const down = useNewsReasons("down", reasonsShown && seen);
+  const up = useNewsReasons("up", seen);
+  const down = useNewsReasons("down", seen);
   const themes = board.data?.themes;
   const agenda = useMemo(
     () =>
@@ -117,7 +111,7 @@ export function HomeThemes({
       return <ErrorState message="테마를 받지 못했습니다" retry={() => void board.refetch()} />;
     }
     if (waiting) return <Skeleton label="테마를 불러오는 중" shape="row" rows={LOADING_ROWS} />;
-    if (agenda.groups.length > 0) return <ThemeStories agenda={agenda} linesShown={reasonsShown && seen} />;
+    if (agenda.groups.length > 0) return <ThemeStories agenda={agenda} />;
     return <EmptyState kind="none" title={themes.length === 0 ? "표시할 테마가 없습니다" : "오르거나 내린 테마가 없습니다"} />;
   })();
 

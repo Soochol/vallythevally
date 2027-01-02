@@ -128,3 +128,19 @@ test("끝까지 내려 실적을 접어 구획이 짧아져도 누른 단추가 
   await expect(button).toHaveAccessibleName("실적 15건 더 보기");
   expect(await top()).toBe(before);
 });
+
+test.describe("휴대폰 폭의 로그아웃 홈", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("일정 제목은 한 줄이고 캘린더로 가는 단추는 그 오른쪽에 있다", async ({ page, scenario }) => {
+    scenario.reply("/api/market-overview/calendar", { body: { updatedAt: scenario.now / 1000, events: EVENTS } });
+    scenario.publicMode.enable(null);
+    await page.goto("/");
+    await calendar(page).scrollIntoViewIfNeeded();
+    const title = (await calendar(page).getByRole("heading", { name: "다가오는 일정" }).boundingBox())!;
+    const more = (await calendar(page).getByRole("link", { name: "캘린더 열기", exact: true }).boundingBox())!;
+    expect(title.height).toBeLessThan(40);
+    expect(Math.abs(title.y + title.height / 2 - (more.y + more.height / 2))).toBeLessThan(8);
+    expect(more.x).toBeGreaterThan(title.x);
+  });
+});

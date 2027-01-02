@@ -6,7 +6,6 @@ import type { MoveReasonDirection } from "../src/api/generated/MoveReasonDirecti
 import type { MoveReasonList } from "../src/api/generated/MoveReasonList";
 import type { MoveReasonListEntry } from "../src/api/generated/MoveReasonListEntry";
 import type { WatchDayPage } from "../src/api/generated/WatchDayPage";
-import { FAKE_KIWOOM_CATALOG } from "../dev/fakeHeatmapBoard";
 import { CommunityFixture } from "./fixtures/community";
 import { type HeatmapTable, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { homeSection, openHome, pageFitsWidth } from "./fixtures/home-page";
@@ -106,8 +105,6 @@ function seed(scenario: Scenario): void {
   scenario.on((url) => url.pathname === "/api/watch/day", () => ({ body: LINES }));
 }
 
-const asked = (scenario: Scenario, pathname: RegExp): number => scenario.requests.filter((request) => pathname.test(new URL(request.url()).pathname)).length;
-
 test("장중에는 함께 움직인 이유가 제목이고, 목차에서 고르거나 방향키로 옮기며, 종목을 가리키면 그 종목의 선이 된다", async ({ page, scenario }) => {
   seed(scenario);
   const home = await openHome(page);
@@ -157,17 +154,25 @@ test("그날의 주도섹터가 올라오면 그 문장이 제목이 되고 히�
   await expect(page.getByRole("region", { name: "조선 목록" })).toBeVisible();
 });
 
-test("로그아웃 홈은 테마만 보이고 이유와 하루 선을 묻지 않는다", async ({ page, scenario }) => {
+test("로그아웃 홈도 추천 테마를 이유와 하루 선까지 보이고, 히트맵과 종목은 로그인 창을 연다", async ({ page, scenario }) => {
   void new CommunityFixture(scenario, { session: null, posts: [] });
-  serveMarketRankings(scenario);
-  scenario.kiwoomCatalog = FAKE_KIWOOM_CATALOG;
+  seed(scenario);
+  scenario.recommendedThemes = THEMES;
+  scenario.on("/api/heatmap/leading-sectors", () => ({ body: SECTORS }));
   scenario.publicMode.enable(null);
   const home = await openHome(page);
   const themes = homeSection(home, "themes");
   await themes.scrollIntoViewIfNeeded();
-  await expect(themes.locator("[data-story-pick]").first()).toBeVisible();
-  await expect(themes.locator(".home-story-stocks li").first()).toBeVisible();
-  await expect(themes.getByTestId("home-story-chart")).toHaveCount(0);
-  expect(asked(scenario, /\/move-reasons?(\/|$)/)).toBe(0);
-  expect(asked(scenario, /\/watch\/day$/)).toBe(0);
+  await expect(themes.getByRole("heading", { level: 3 })).toHaveText("새 공장을 짓기로 해, 장비 주문이 늘 수 있습니다");
+  await expect(themes.getByTestId("home-story-chart").locator(".home-story-thin")).toHaveCount(2);
+  await expect(themes.getByRole("region", { name: "내린 테마" }).getByRole("button")).toHaveText([/지주.*건설 부문 원가 상승/]);
+
+  const login = page.getByRole("dialog", { name: "로그인", exact: true });
+  for (const locked of [themes.getByRole("button", { name: "히트맵에서 보기" }), themes.locator("[data-home-symbol='000660']")]) {
+    await locked.click();
+    await expect(login).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(login).toHaveCount(0);
+  }
+  await expect(page).toHaveURL(/\/$/);
 });

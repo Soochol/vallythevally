@@ -135,7 +135,7 @@ pub(crate) const REALTIME_READS: [&str; 14] = [
     "/api/symbols/005930/book-replay/program?date=20261106",
 ];
 
-const ALWAYS_CLOSED: [(&str, &str); 45] = [
+const ALWAYS_CLOSED: [(&str, &str); 43] = [
     ("GET", "/api/book-replay/catalog"),
     ("GET", "/api/symbols/005930/book-replay/trades"),
     ("GET", "/api/premarket/snapshot"),
@@ -149,7 +149,6 @@ const ALWAYS_CLOSED: [(&str, &str); 45] = [
     ("GET", "/api/symbols/005930/micro-events"),
     ("GET", "/api/symbols/005930/volume-profile"),
     ("GET", "/api/watch/micro?symbols=005930"),
-    ("GET", "/api/watch/day?symbols=005930"),
     ("GET", "/api/whales/flow?minWon=50000000"),
     ("GET", "/api/whales/lines?minWon=50000000&symbols=005930"),
     ("POST", "/api/rankings/flow"),
@@ -174,7 +173,6 @@ const ALWAYS_CLOSED: [(&str, &str); 45] = [
     ("GET", "/api/kiwoom-themes"),
     ("GET", "/api/heatmap/flow"),
     ("GET", "/api/heatmap/board"),
-    ("GET", "/api/heatmap/leading-sectors"),
     ("GET", "/v1/documents/layouts"),
     ("GET", "/v1/documents/layouts/home"),
     ("GET", "/v1/document-changes"),
@@ -183,7 +181,18 @@ const ALWAYS_CLOSED: [(&str, &str); 45] = [
     ("POST", "/v1/tickets"),
 ];
 
-const PUBLIC_HOME_READS: [(&str, &str); 4] = [("GET", "/api/symbols/005930"), ("GET", "/api/bars?symbol=IDX:001"), ("GET", "/api/quotes?symbols=IDX:001,IDX:101"), ("POST", "/api/rankings")];
+const PUBLIC_HOME_READS: [(&str, &str); 10] = [
+    ("GET", "/api/symbols/005930"),
+    ("GET", "/api/bars?symbol=IDX:001"),
+    ("GET", "/api/quotes?symbols=IDX:001,IDX:101"),
+    ("POST", "/api/rankings"),
+    ("GET", "/api/heatmap/board?source=recommended"),
+    ("GET", "/api/heatmap/leading-sectors"),
+    ("GET", "/api/move-reasons?direction=up&kind=news&day=latest"),
+    ("GET", "/api/watch/day?symbols=005930"),
+    ("GET", "/api/market-overview/featured"),
+    ("GET", "/api/etf/river"),
+];
 
 async fn assert_public_home_reads_pass(stranger: &Stranger) {
     for (method, path) in PUBLIC_HOME_READS {

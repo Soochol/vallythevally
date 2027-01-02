@@ -3,8 +3,8 @@ import type { MarketFeaturedNote } from "../../../api/generated/MarketFeaturedNo
 import type { MarketIndexMover } from "../../../api/generated/MarketIndexMover";
 import type { MarketIndexMovers } from "../../../api/generated/MarketIndexMovers";
 import { MINUS } from "../../../lib/format";
-import { subject, topic } from "../../../lib/josa";
-import { formatCount } from "../marketFormat";
+import { partner, subject, topic } from "../../../lib/josa";
+import { formatCount, signedRate } from "../marketFormat";
 
 export const LISTED_KINDS = ["newHigh", "newLow"] as const;
 export type ListedKind = (typeof LISTED_KINDS)[number];
@@ -42,6 +42,19 @@ export function dayTitle(today: MarketBreadthToday): string {
   if (kospi !== 0 && kospi > 0 !== rising) return `코스피는 ${kospi > 0 ? "올랐지만" : "내렸지만"} ${share >= HALF ? topic(who) : subject(who)} ${ending}`;
   return `${subject(who)} ${ending}`;
 }
+
+export function kospiCause(kospi: MarketIndexMovers | null): string | null {
+  if (kospi === null) return null;
+  const { changeRate, rising, falling } = kospi;
+  const [first, second] = (changeRate > 0 ? rising : falling).toSorted((a, b) => Math.abs(b.indexPointsPct) - Math.abs(a.indexPointsPct));
+  if (first === undefined || second === undefined) return null;
+  const pulled = Math.abs(first.indexPointsPct + second.indexPointsPct);
+  const whole = Math.abs(changeRate);
+  if (pulled < whole * HALF || pulled > whole) return null;
+  return `코스피 ${signedRate(changeRate)} 가운데 ${pulled.toFixed(2)}%p가 ${partner(first.name)} ${second.name} 몫입니다`;
+}
+
+export const dayStory = (today: MarketBreadthToday): string => [dayTitle(today), kospiCause(today.kospi)].filter((sentence) => sentence !== null).join(". ");
 
 export interface RateBand {
   readonly range: string;

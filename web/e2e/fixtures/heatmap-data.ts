@@ -50,12 +50,13 @@ export function seedHeatmapThemes(scenario: Scenario, table: HeatmapTable, theme
     const params = new URL(request.url()).searchParams;
     const order = parseOrder(params.get("order")) ?? "rate";
     const source = parseSource(params.get("source")) ?? "mine";
-    asked.push(source === "kiwoom" ? `kiwoom:${order}` : order);
+    asked.push(source === "mine" ? order : `${source}:${order}`);
     const memberOf = (code: string) => {
       const row = table[code];
       return row ? { symbol: code, name: HEATMAP_NAMES[code] ?? code, price: heatmapQuote(code, row).price, changeRate: row.rate, tradedMillionWon: row.traded } : null;
     };
-    return { body: source === "kiwoom" ? kiwoomBoardOf(scenario.kiwoomCatalog, memberOf, order, QUOTED_AT) : boardOf(scenario.documents.heatmapThemes(), memberOf, order, QUOTED_AT) };
+    if (source === "kiwoom") return { body: kiwoomBoardOf(scenario.kiwoomCatalog, memberOf, order, QUOTED_AT) };
+    return { body: boardOf(source === "mine" ? scenario.documents.heatmapThemes() : scenario.recommendedThemes, memberOf, order, QUOTED_AT, source) };
   });
   return asked;
 }

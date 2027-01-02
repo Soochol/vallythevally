@@ -409,3 +409,9 @@
     font-size: var(--fs-xl);
   }
 }
+
+@container mk-page (width < 560px) {
+  .home-story-stocks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
