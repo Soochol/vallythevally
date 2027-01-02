@@ -47,7 +47,7 @@ describe("장면", () => {
 describe("지금은 왜 이런가", () => {
   test("글을 쓴 뒤에 공시한 분기는 뺀다", () => {
     const figure = (number: number, disclosedAt: string | null) => ({ year: 2026, quarter: number, disclosedAt }) as CompanyFigures;
-    const figures = { symbol: "005930", earningShares: null, quarters: [figure(1, null), figure(2, "2026-08-14"), figure(3, "2026-11-14")], years: [] };
+    const figures = { symbol: "005930", earningShares: null, quarters: [figure(1, null), figure(2, "2026-08-14"), figure(3, "2026-11-14")], years: [], inventories: [] };
     const profits = [quarter(2026, 1, 1), quarter(2026, 2, 2), quarter(2026, 3, 3)];
     expect(quartersKnownOn("2026-11-10", profits, figures).map((one) => one.quarter)).toEqual([1, 2]);
     expect(quartersKnownOn("2026-11-10", profits, undefined)).toHaveLength(3);

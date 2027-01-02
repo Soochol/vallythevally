@@ -37,8 +37,10 @@ async fn snapshot(state: RouteState, code: String) -> Result<ReadSnapshot, ApiFa
 }
 
 async fn company_figures(State(state): State<RouteState>, Path(code): Path<String>) -> Result<Json<CompanyFiguresPage>, ApiFailure> {
+    let service = state.service.clone();
     let source = snapshot(state, code.clone()).await?;
-    Ok(Json(super::figures::company_figures(&code, &source)))
+    let inventories = match &source.security { Some(security) => service.inventories(&security.company.corp_code).await, None => Vec::new() };
+    Ok(Json(CompanyFiguresPage { inventories, ..super::figures::company_figures(&code, &source) }))
 }
 
 #[derive(Deserialize)]

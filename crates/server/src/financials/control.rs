@@ -204,6 +204,10 @@ impl UpdateControl {
         }
     }
 
+    pub(super) async fn inventories_held(&self, store: &Store) -> bool {
+        self.signal.is_paused() || ControlState::read(Ok(store)).await.hold().is_some()
+    }
+
     pub(super) async fn finished(&self) { self.finished.notified().await }
 
     pub(super) async fn begin_company(&self, corp: &str) {

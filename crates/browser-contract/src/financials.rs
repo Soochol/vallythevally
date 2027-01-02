@@ -198,6 +198,40 @@ pub struct CompanyFigures {
     pub owner_equity: Option<f64>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InventoryParts {
+    pub finished: f64,
+    pub in_progress: f64,
+    pub materials: f64,
+    pub other: f64,
+}
+
+impl InventoryParts {
+    pub fn total(&self) -> f64 {
+        self.finished + self.in_progress + self.materials + self.other
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InventorySegment {
+    pub name: String,
+    pub parts: InventoryParts,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CompanyInventory {
+    pub year: i32,
+    pub quarter: u8,
+    pub whole: InventoryParts,
+    pub segments: Vec<InventorySegment>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -205,5 +239,6 @@ pub struct CompanyFiguresPage {
     pub symbol: SymbolCode,
     pub quarters: Vec<CompanyFigures>,
     pub years: Vec<CompanyFigures>,
+    pub inventories: Vec<CompanyInventory>,
     pub earning_shares: Option<f64>,
 }

@@ -1,9 +1,13 @@
 import { useMemo, useRef, useState } from "react";
+import type { CompanyInventory } from "../../api/generated/CompanyInventory";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { Select } from "../menu/Select";
 import { EmptyState, Skeleton } from "../overlay/State";
 import { Segmented } from "../ui/Segmented";
 import { FigureBars, FigureStage } from "./FigurePlot";
 import { type CompanyBook, FIGURE_NOTES, type FigureKey, figuresHeadline, formatFigure, formatTimes, newestQuarter, PAIRS, periodName, type PerShareStep, QUESTIONS, ROW_NAMES, type RowKey, type Span, spansOf, type ValuationKey, type ValuationDay, valuationDays, valuationSummary, yearBefore } from "./figuresModel";
+import { InventoryBars } from "./InventoryBars";
+import { inventoryNote, inventoryQuarters, segmentChoices, shownParts, WHOLE_COMPANY } from "./inventoryModel";
 import { rangeName } from "./marketModel";
 import { SectionHead } from "./SectionHead";
 import { type DayClose, daysInRange, periodText, type ThemePeers } from "./stockPageModel";
@@ -45,17 +49,19 @@ function valuationRow(days: readonly ValuationDay[], key: ValuationKey): RowText
 interface Props {
   readonly code: SymbolCode;
   readonly book: CompanyBook;
+  readonly inventories: readonly CompanyInventory[];
   readonly isPending: boolean;
   readonly steps: readonly PerShareStep[];
   readonly days: readonly DayClose[];
   readonly peers: ThemePeers | null;
 }
 
-export function FiguresSection({ code, book, isPending, steps, days, peers }: Props) {
+export function FiguresSection({ code, book, inventories, isPending, steps, days, peers }: Props) {
   const [chosen, setChosen] = useState<RowKey>("operatingIncome");
   const [span, setSpan] = useState<Span>("quarters");
   const [view, setView] = useState<View>("price");
   const [range, setRange] = useState<ValuationRange>("5y");
+  const [segment, setSegment] = useState(WHOLE_COMPANY);
   const figureTop = useRef<HTMLDivElement>(null);
   const valued = useMemo(() => ({ per: valuationDays(days, steps, "per"), pbr: valuationDays(days, steps, "pbr") }), [days, steps]);
   const newestPeriod = newestQuarter(book);
@@ -87,13 +93,17 @@ export function FiguresSection({ code, book, isPending, steps, days, peers }: Pr
     if (top !== null && top.getBoundingClientRect().top < parseFloat(getComputedStyle(top).scrollMarginTop)) top.scrollIntoView({ block: "start" });
   };
 
+  const segments = segmentChoices(inventories);
+  const shownSegment = segments.find(({ value }) => value === segment) ?? { value: WHOLE_COMPANY, label: "회사 전체" };
+  const quarters = inventoryQuarters(inventories, shownSegment.value);
+  const inventory = shown === "inventory" ? quarters : null;
   const pair = isValuation(shown) ? undefined : PAIRS[shown];
   const spans = isValuation(shown) ? [] : spansOf(book, shown);
   const shownSpan = spans.includes(span) ? span : spans[0] ?? span;
   const inRange = isValuation(shown) ? daysInRange(valued[shown], range) : [];
   const firstBase = inRange.findIndex(({ base }) => base !== null);
   const valuedDays = inRange.slice(Math.max(0, firstBase));
-  const note = !isValuation(shown) ? FIGURE_NOTES[shown]
+  const note = shown === "inventory" ? inventoryNote(quarters) : !isValuation(shown) ? FIGURE_NOTES[shown]
     : showsTheme ? "테마에서 거래대금이 큰 종목끼리 견줍니다. 적자인 종목은 뺐습니다"
     : valuationSummary(valuedDays, shown, periodText(valuedDays, range));
   const peerTimes = !isValuation(shown) ? [] : (facts.data ?? []).flatMap((peer) => {
@@ -107,16 +117,19 @@ export function FiguresSection({ code, book, isPending, steps, days, peers }: Pr
       <div ref={figureTop} className="stock-figure-bar">
         <p className="stock-figure-name" data-testid="stock-figure-name">
           <b>{ROW_NAMES[shown]}</b>
+          {inventory !== null && shownParts(inventory).map(({ key, name }) => <span key={key} data-part={key}>{name}</span>)}
           {pair?.names.map((name, index) => <span key={name} data-tone-of={index === 0 ? "first" : "second"}>{name}</span>)}
         </p>
         <div className="stock-figure-controls">
+          {inventory !== null && segments.length > 0 && <Select<string> label="재고를 볼 부문" className="page-select" value={shownSegment.value} options={segments} onChange={setSegment} />}
           {isValuation(shown) && !showsTheme && <Segmented label="지표 기간" size="sm" value={range} onChange={(next) => setRange(next)} options={VALUATION_RANGES} />}
           {isValuation(shown) && peers !== null && <Segmented label="보는 방법" size="sm" value={view} onChange={(next) => setView(next)} options={VIEWS} />}
           {spans.length > 1 && <Segmented label="분기와 연간" size="sm" value={shownSpan} onChange={(next) => setSpan(next)} options={SPANS} />}
         </div>
       </div>
       <FigureStage>
-        {(width) => !isValuation(shown) ? <FigureBars book={book} span={shownSpan} figure={shown} width={width} />
+        {(width) => inventory !== null ? <InventoryBars quarters={inventory} label={shownSegment.label} width={width} />
+          : !isValuation(shown) ? <FigureBars book={book} span={shownSpan} figure={shown} width={width} />
           : !showsTheme ? <ValuationPlot valuation={shown} days={valuedDays} range={range} width={width} />
           : facts.isPending ? <Skeleton label="테마 종목을 불러오는 중" shape="chart" minHeight={430} />
           : peerTimes.length === 0 ? <EmptyState title="견줄 종목이 없습니다">테마 종목의 값을 받지 못했습니다.</EmptyState>

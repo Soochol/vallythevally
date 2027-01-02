@@ -220,6 +220,21 @@ test("지표를 누르면 그래프가 바뀌고 줄은 제자리에 있다", as
   await expect(figures.getByRole("img", { name: /^테마 종목 PER/ })).toBeVisible();
 });
 
+test("재고를 항목으로 나누고 부문을 고르면 그 부문의 재고로 바뀐다", async ({ page, scenario }) => {
+  serveStockPage(scenario, STORY);
+  await page.goto(ADDRESS);
+  const figures = page.getByRole("region", { name: "기본적 지표" });
+  await figures.getByRole("button", { name: /^재고/ }).click();
+  await expect(figures.getByTestId("stock-figure-name")).toContainText("완제품반제품·재공품원재료·저장품");
+  await expect(figures.getByRole("img", { name: /^회사 전체 재고, .*2026년 3분기/ })).toBeVisible();
+  await expect(figures.getByText("가장 많이 는 것은 반제품·재공품입니다")).toBeVisible();
+  const height = await figures.evaluate((section) => section.getBoundingClientRect().height);
+  await figures.getByRole("combobox", { name: "재고를 볼 부문" }).click();
+  await page.getByRole("menuitemradio", { name: "휴대폰 부문" }).click();
+  await expect(figures.getByRole("img", { name: /^휴대폰 부문 재고/ })).toBeVisible();
+  expect(await figures.evaluate((section) => section.getBoundingClientRect().height)).toBe(height);
+});
+
 test("기간을 바꾸면 수익률 비교와 가격대별 순매수의 문장이 따라 바뀐다", async ({ page, scenario }) => {
   serveStockPage(scenario, STORY);
   await page.goto(ADDRESS);

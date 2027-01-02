@@ -6,7 +6,7 @@ import { companyBook, figuresHeadline, formatFigure, pairedValues, PAIRS, perSha
 import type { DayClose } from "./stockPageModel";
 
 const row = (year: number, quarter: number | null, values: Partial<CompanyFigures>): CompanyFigures => ({ year, quarter, disclosedAt: null, operatingCashFlow: null, capitalSpending: null, dividendsPaid: null, treasuryPurchases: null, ownerProfit: null, ownerEquity: null, ...values });
-const page = (quarters: CompanyFigures[], earningShares: number | null = 10): CompanyFiguresPage => ({ symbol: "005930", quarters, years: [], earningShares });
+const page = (quarters: CompanyFigures[], earningShares: number | null = 10): CompanyFiguresPage => ({ symbol: "005930", quarters, years: [], inventories: [], earningShares });
 const day = (date: string, close: number): DayClose => ({ date, close, volume: 1, high: close, low: close });
 
 const REPORTS = ["11013", "11012", "11014", "11011"];

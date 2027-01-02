@@ -3,6 +3,7 @@ pub mod calculate;
 pub mod company_records;
 pub mod figures;
 mod control;
+pub mod inventory;
 pub mod market_disclosures;
 pub mod model;
 mod routes;

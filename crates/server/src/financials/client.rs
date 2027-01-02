@@ -213,9 +213,17 @@ impl Client {
     }
 
     pub async fn document(&self, receipt_no: &str) -> Result<String, Interrupt> {
+        self.document_unless(receipt_no, || self.check_halt()).await
+    }
+
+    pub(super) async fn document_checked(&self, receipt_no: &str, is_halted: impl Fn() -> bool) -> Result<String, Interrupt> {
+        self.document_unless(receipt_no, || if is_halted() { Err(Halt::Paused) } else { Ok(()) }).await
+    }
+
+    async fn document_unless(&self, receipt_no: &str, check: impl Fn() -> Result<(), Halt>) -> Result<String, Interrupt> {
         let params = [("rcept_no", receipt_no.to_owned())];
-        self.retry(|| async {
-            let bytes = self.bytes("document.xml", &params).await?;
+        self.retry_checked(&check, || async {
+            let bytes = self.send_dart_request("document.xml", &params, &check).await?;
             if !bytes.starts_with(b"PK") {
                 let missing = std::str::from_utf8(&bytes).is_ok_and(|text| text.contains("<status>014</status>"));
                 return Err(if missing { Failure::SourceUnavailable.into() } else { self.not_an_archive(&bytes) });

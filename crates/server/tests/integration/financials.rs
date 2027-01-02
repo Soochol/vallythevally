@@ -51,6 +51,8 @@ struct FakeState {
     statement_amounts: HashMap<String, String>,
     integrated_financials: bool,
     report_corrections: std::collections::BTreeSet<(i32, String)>,
+    inventory: Option<String>,
+    documents: HashMap<String, String>,
 }
 
 impl FakeState {
@@ -227,8 +229,19 @@ async fn respond_data(State(state): State<Arc<Mutex<FakeState>>>, Path(endpoint)
             row.insert("account_detail".into(), format!("echoed {KEY}"));
             row.insert("reprt_code".into(), params["reprt_code"].clone());
             row.insert("rcept_no".into(), if stale_statement { RECEIPT } else { receipt }.into());
-            axum::Json(json!({"status":"000","list":[row]})).into_response()
+            let mut rows = vec![row];
+            if let Some(total) = &state.lock().unwrap().inventory {
+                let mut inventory = rows[0].clone();
+                inventory.extend([("sj_div", "BS"), ("account_id", "ifrs-full_Inventories"), ("account_nm", "재고자산"), ("thstrm_amount", total)].map(|(key, value)| (key.to_owned(), value.to_owned())));
+                rows.push(inventory);
+            }
+            axum::Json(json!({"status":"000","list":rows})).into_response()
         }
+        "document.xml" => match state.lock().unwrap().documents.get(&params["rcept_no"]) {
+            Some(markup) if markup == BROKEN_DOCUMENT => StatusCode::BAD_GATEWAY.into_response(),
+            Some(markup) => zipped("report.xml", markup).into_response(),
+            None => "<result><status>014</status></result>".into_response(),
+        },
         "fnlttXbrl.xml" => {
             if xbrl_failure { return (StatusCode::BAD_GATEWAY, "failure").into_response(); }
             let basis = if no_cfs { "SeparateMember" } else { "ConsolidatedMember" };
@@ -265,6 +278,9 @@ mod incremental;
 
 #[path = "../financials/updates.rs"]
 mod updates;
+
+#[path = "../financials/inventory.rs"]
+mod inventory;
 
 fn account(section: &str, id: &str, amount: &str) -> BTreeMap<String, String> {
     [("corp_code",CORP),("bsns_year","2015"),("reprt_code","11014"),("rcept_no",RECEIPT),("sj_div",section),("account_id",id),("account_nm","원래 계정"),("currency","KRW"),("thstrm_nm","제 1기"),("thstrm_amount",amount),("thstrm_add_amount","300")].into_iter().map(|(k,v)|(k.into(),v.into())).collect()
@@ -318,6 +334,8 @@ fn ambiguous_contexts_mismatched_receipts_basis_currency_and_entity_stay_unverif
         assert_eq!(check(xml,Basis::CFS,RECEIPT),Verification::Unverified("matching_context_missing".into()));
     }
 }
+
+const BROKEN_DOCUMENT: &str = "받지 못하는 본문";
 
 fn clock() -> Clock { Clock::fake(kst(KstDate::new(2015,12,31).unwrap(),12,0,0)) }
 

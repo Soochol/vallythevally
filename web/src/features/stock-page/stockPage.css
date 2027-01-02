@@ -72,6 +72,14 @@
 .stock-figure-name span { display: flex; align-items: center; gap: var(--s2); }
 .stock-figure-name span::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--text-off); }
 .stock-figure-name [data-tone-of="second"]::before { background: var(--text); }
+.stock-figure-name [data-part] { --part: var(--text); }
+.stock-figure-name [data-part]::before { background: var(--part); }
+.stock-figure-name [data-part="inProgress"], .stock-inventory-plot [data-part="inProgress"] { --part: var(--text-3); }
+.stock-figure-name [data-part="materials"], .stock-inventory-plot [data-part="materials"] { --part: color-mix(in srgb, var(--text-3) 50%, var(--page-bg)); }
+.stock-figure-name [data-part="other"], .stock-inventory-plot [data-part="other"] { --part: color-mix(in srgb, var(--text-3) 22%, var(--page-bg)); }
+.stock-inventory-plot [data-part] rect { fill: var(--part, var(--text)); }
+.stock-inventory-plot [data-part] text { fill: var(--page-bg); }
+.stock-inventory-plot :is([data-part="materials"], [data-part="other"]) text { fill: var(--text); }
 .stock-figure-plot [data-tone-of] { fill: var(--text-off); }
 .stock-figure-plot [data-tone-of="same"] { fill: var(--text-3); }
 .stock-figure-plot [data-tone-of="second"] { fill: var(--text); }
