@@ -17,7 +17,6 @@
 .bd-scale span { min-width: 0; overflow: hidden; text-indent: var(--s2); white-space: nowrap; }
 .bd-topics { margin: var(--s5) 0 var(--s2) calc(var(--s3) * -1); }
 .bd-ranking { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); gap: calc(var(--s6) * 2); }
-.bd-ranking[data-plain="true"] { grid-template-columns: minmax(0, 1fr); }
 .bd-list { position: relative; margin: 0 calc(var(--s3) * -1); }
 .bd-scroll { position: relative; overflow: hidden; }
 .bd-list[data-opened="true"] .bd-scroll { height: calc(var(--bd-row) * 14); overflow-y: auto; scrollbar-width: none; scroll-snap-type: y proximity; }

@@ -68,8 +68,8 @@ function orderedThemes(source: readonly HeatmapTheme[], memberOf: MemberOf, orde
   }).map(({ theme }) => theme);
 }
 
-export function boardOf(document: HeatmapThemes, memberOf: MemberOf, order: HeatmapThemeOrder, asOf: number | null): HeatmapBoard {
-  return { revision: document.revision, order, asOf, source: "mine", catalog: null, themes: orderedThemes(document.themes, memberOf, order) };
+export function boardOf(document: HeatmapThemes, memberOf: MemberOf, order: HeatmapThemeOrder, asOf: number | null, source: HeatmapSource = "mine"): HeatmapBoard {
+  return { revision: document.revision, order, asOf, source, catalog: null, themes: orderedThemes(document.themes, memberOf, order) };
 }
 
 export function kiwoomBoardOf(catalog: KiwoomCatalog, memberOf: MemberOf, order: HeatmapThemeOrder, asOf: number | null): HeatmapBoard {
@@ -77,6 +77,6 @@ export function kiwoomBoardOf(catalog: KiwoomCatalog, memberOf: MemberOf, order:
   return { revision: 0, order, asOf, source: "kiwoom", catalog: catalog.info, themes };
 }
 
-export const parseSource = (raw: string | null): HeatmapSource | null => (raw === null ? "mine" : raw === "mine" || raw === "kiwoom" ? raw : null);
+export const parseSource = (raw: string | null): HeatmapSource | null => (raw === null ? "mine" : raw === "mine" || raw === "kiwoom" || raw === "recommended" ? raw : null);
 
 export const parseOrder = (raw: string | null): HeatmapThemeOrder | null => (raw === null ? "rate" : raw === "rate" || raw === "custom" || raw === "traded" ? raw : null);

@@ -40,7 +40,7 @@ export function SignedOutHomeShell({ page }: { readonly page: FrontPageId }) {
   }, [openedPath]);
   const mailPending = panel.mail.pending !== null;
   const toggleLogin = useCallback(
-    (by: HTMLElement) => setOpened((current) => (current?.by === by ? null : { by, path: mailPending ? recallLoginAim() : null })),
+    (by: HTMLElement, returnTo?: string) => setOpened((current) => (current?.by === by ? null : { by, path: returnTo ?? (mailPending ? recallLoginAim() : null) })),
     [mailPending],
   );
   const prompt = useMemo(() => ({ openedBy, toggle: toggleLogin }), [openedBy, toggleLogin]);

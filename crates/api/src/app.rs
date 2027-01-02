@@ -159,6 +159,13 @@ impl shared_reads::AccountDocuments for StoreDocuments {
         })
     }
 
+    fn recommended_themes(&self) -> shared_reads::DocumentFuture<'_> {
+        Box::pin(async move {
+            let catalog = self.0.heatmap_catalog().await.map_err(|error| error.to_string())?;
+            Ok(Some(serde_json::json!({ "revision": catalog.version, "themes": catalog.themes })))
+        })
+    }
+
     fn custom_indicator<'a>(&'a self, account: contract::ticket::AccountId, id: &'a str) -> shared_reads::DocumentFuture<'a> {
         Box::pin(async move {
             let found = self.0.document(account, contract::documents::DocumentKind::CustomIndicators, id).await.map_err(|error| error.to_string())?;

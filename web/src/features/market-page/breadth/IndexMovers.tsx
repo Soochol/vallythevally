@@ -1,14 +1,14 @@
 import type { CSSProperties } from "react";
 import type { MarketIndexMovers } from "../../../api/generated/MarketIndexMovers";
 import { SymbolMark } from "../../list/SymbolMark";
-import { useSendSymbol } from "../../pages/sendSymbol";
+import { useSendSymbolOrLogin } from "../../pages/openOrLogin";
 import { signedRate, toneOf } from "../marketFormat";
 import { moverBars, signedPointsPct } from "./breadthStories";
 
 const MOVERS_SHOWN = 8;
 
 export function IndexMovers({ name, title, movers }: { readonly name: string; readonly title: string; readonly movers: MarketIndexMovers }) {
-  const send = useSendSymbol();
+  const send = useSendSymbolOrLogin();
   const { zero, bars } = moverBars(movers, MOVERS_SHOWN);
   return (
     <section className="bd-movers" aria-label={title}>
@@ -25,7 +25,7 @@ export function IndexMovers({ name, title, movers }: { readonly name: string; re
       <ol aria-label="종목" style={{ "--bd-zero": `${zero}%` } as CSSProperties}>
         {bars.map(({ mover, left, width }) => (
           <li key={mover.code}>
-            <button type="button" className="bd-mover num" data-home-symbol={mover.code} data-opens-chart="" onClick={() => send({ code: mover.code, name: mover.name })}>
+            <button type="button" className="bd-mover num" data-home-symbol={mover.code} data-opens-chart="" onClick={(event) => send({ code: mover.code, name: mover.name }, event.currentTarget)}>
               <SymbolMark code={mover.code} name={mover.name} size="list" />
               <span className="bd-who">
                 <strong>{mover.name}</strong>

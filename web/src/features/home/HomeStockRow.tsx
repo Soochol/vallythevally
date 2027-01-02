@@ -13,10 +13,10 @@ export function HomeStockRow({
   readonly name: string;
   readonly detail: ReactNode;
   readonly value: ReactNode;
-  readonly onPick: () => void;
+  readonly onPick: (row: HTMLElement) => void;
 }) {
   return (
-    <button type="button" className="home-row" data-home-symbol={code} data-opens-chart="" onClick={onPick}>
+    <button type="button" className="home-row" data-home-symbol={code} data-opens-chart="" onClick={(event) => onPick(event.currentTarget)}>
       <SymbolMark code={code} name={name} size="list" />
       <span className="home-row-identity">
         <span className="home-row-name">{name}</span>

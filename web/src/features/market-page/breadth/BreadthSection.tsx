@@ -6,7 +6,6 @@ import type { MarketFeaturedList } from "../../../api/generated/MarketFeaturedLi
 import { usePublicMode } from "../../../api/serverMode";
 import { useMarketBreadth, useMarketFeatured } from "../../../session/marketOverview";
 import { newsReasonListQuery } from "../../../session/moveReasons";
-import { useAccountStore } from "../../../stores/account";
 import { useMarketSource } from "../../../stores/kiwoomLink";
 import type { HomeRanking } from "../../home/useHomeRanking";
 import type { HomeStocks } from "../../home/useHomeStocks";
@@ -19,7 +18,7 @@ import { formatCount } from "../marketFormat";
 import { MarketSection } from "../MarketSection";
 import { sectionOf } from "../marketSections";
 import { BreadthBand } from "./BreadthBand";
-import { dayTitle, LISTED_KINDS, LISTED_LABEL } from "./breadthStories";
+import { dayStory, LISTED_KINDS, LISTED_LABEL } from "./breadthStories";
 import { IndexMovers } from "./IndexMovers";
 import { RankedList } from "./RankedList";
 import { rankedByAmount, rankedByRate, rankedBySize, rankedFeatured, reasonsByStock, type StockFacts, themesByStock } from "./rankedStocks";
@@ -46,7 +45,6 @@ interface Sources {
   readonly featured: MarketFeatured | undefined;
   readonly stocks: HomeStocks;
   readonly facts: StockFacts;
-  readonly signedIn: boolean;
   readonly seen: boolean;
 }
 
@@ -74,7 +72,7 @@ function topicsOf({ breadth, featured, stocks }: Sources): readonly SegmentedOpt
 
 function RankingList({ ranking, sources }: { readonly ranking: HomeRanking; readonly sources: Sources }) {
   const { feed, kind, rows } = ranking;
-  const { facts, signedIn, seen } = sources;
+  const { facts, seen } = sources;
   const stocks = useMemo(() => (kind === "tradeAmount" ? rankedByAmount(rows, facts) : rankedByRate(rows, facts)), [kind, rows, facts]);
   if (feed.page === null && feed.notPrepared) return <EmptyState kind="none" title={RANK_NOT_PREPARED_TEXT} />;
   if (feed.page === null && feed.error !== null) return <ErrorState message="순위를 받지 못했습니다" retry={feed.retry} />;
@@ -87,20 +85,20 @@ function RankingList({ ranking, sources }: { readonly ranking: HomeRanking; read
           갱신하지 못했습니다. 이전 순위를 표시 중입니다.
         </p>
       )}
-      <RankedList stocks={stocks} measure={AMOUNT_LABEL} signedIn={signedIn} seen={seen} />
+      <RankedList stocks={stocks} measure={AMOUNT_LABEL} seen={seen} />
     </>
   );
 }
 
 function SizeList({ today, sources }: { readonly today: MarketBreadthToday; readonly sources: Sources }) {
   const stocks = useMemo(() => rankedBySize(today.largest, sources.facts), [today.largest, sources.facts]);
-  return <RankedList stocks={stocks} measure="시가총액" signedIn={sources.signedIn} seen={sources.seen} />;
+  return <RankedList stocks={stocks} measure="시가총액" seen={sources.seen} />;
 }
 
 function FeaturedList({ list, sources }: { readonly list: MarketFeaturedList; readonly sources: Sources }) {
   const stocks = useMemo(() => rankedFeatured(list.stocks, sources.facts), [list.stocks, sources.facts]);
   if (stocks.length === 0) return <EmptyNote>해당하는 종목이 없습니다</EmptyNote>;
-  return <RankedList stocks={stocks} measure={AMOUNT_LABEL} signedIn={sources.signedIn} seen={sources.seen} />;
+  return <RankedList stocks={stocks} measure={AMOUNT_LABEL} seen={sources.seen} />;
 }
 
 function TopicBody({ topic, sources }: { readonly topic: Topic; readonly sources: Sources }) {
@@ -146,9 +144,9 @@ function BreadthStage({ sources }: { readonly sources: Sources }) {
   );
 }
 
-function useStockFacts(stocks: HomeStocks, today: MarketBreadthToday | null, signedIn: boolean, seen: boolean): StockFacts {
-  const up = useQuery({ ...newsReasonListQuery("up"), enabled: signedIn && seen });
-  const down = useQuery({ ...newsReasonListQuery("down"), enabled: signedIn && seen });
+function useStockFacts(stocks: HomeStocks, today: MarketBreadthToday | null, seen: boolean): StockFacts {
+  const up = useQuery({ ...newsReasonListQuery("up"), enabled: seen });
+  const down = useQuery({ ...newsReasonListQuery("down"), enabled: seen });
   const themes = stocks.themeBoard.data?.themes;
   const [rising, falling] = [up.data?.items, down.data?.items];
   const largest = today?.largest;
@@ -156,30 +154,28 @@ function useStockFacts(stocks: HomeStocks, today: MarketBreadthToday | null, sig
     () => ({
       stocks: stocks.byCode,
       largest: new Map(largest?.map((stock) => [stock.code, stock])),
-      reasons: reasonsByStock(signedIn ? [...(rising ?? []), ...(falling ?? [])] : []),
-      themes: themesByStock(signedIn ? (themes ?? []) : []),
+      reasons: reasonsByStock([...(rising ?? []), ...(falling ?? [])]),
+      themes: themesByStock(themes ?? []),
     }),
-    [stocks.byCode, largest, rising, falling, themes, signedIn],
+    [stocks.byCode, largest, rising, falling, themes],
   );
 }
 
-export function BreadthSection({ sectionRef, inView, stocks, signedOut, enabled }: { readonly sectionRef: RefObject<HTMLElement | null>; readonly inView: boolean; readonly stocks: HomeStocks; readonly signedOut: boolean; readonly enabled: boolean }) {
+export function BreadthSection({ sectionRef, inView, stocks, enabled }: { readonly sectionRef: RefObject<HTMLElement | null>; readonly inView: boolean; readonly stocks: HomeStocks; readonly enabled: boolean }) {
   const publicMode = usePublicMode();
-  const accountPending = useAccountStore((s) => s.status === null);
-  const signedIn = !signedOut && !(publicMode && accountPending);
   const supported = publicMode || feedBrokerOf(useMarketSource()) !== "kis";
   const breadth = useMarketBreadth({ enabled });
-  const featured = useMarketFeatured({ enabled: enabled && !signedOut && inView && supported });
+  const featured = useMarketFeatured({ enabled: enabled && inView && supported });
   const today = breadth.data?.today ?? null;
-  const facts = useStockFacts(stocks, today, signedIn, inView);
+  const facts = useStockFacts(stocks, today, inView);
   const settledDay = breadth.data?.phase === "closed" ? breadth.data.today?.date : undefined;
   const waiting = breadth.data === undefined && !breadth.isError;
   return (
-    <MarketSection section={SECTION} sectionRef={sectionRef} headline={today === null ? null : dayTitle(today)} meta={<SnapshotBadge day={settledDay} />}>
+    <MarketSection section={SECTION} sectionRef={sectionRef} headline={today === null ? null : dayStory(today)} meta={<SnapshotBadge day={settledDay} />}>
       {waiting ? (
         <Skeleton label="등락과 순위를 받는 중" shape="chart" minHeight={SKELETON.minHeight} />
       ) : (
-        <BreadthStage sources={{ breadth, featured: signedOut || !supported ? undefined : featured.data, stocks, facts, signedIn, seen: inView }} />
+        <BreadthStage sources={{ breadth, featured: supported ? featured.data : undefined, stocks, facts, seen: inView }} />
       )}
     </MarketSection>
   );

@@ -41,7 +41,11 @@ fn is_public_quotes_query(query: Option<&str>) -> bool {
 }
 
 fn is_public_heatmap_board_query(query: Option<&str>) -> bool {
-    unique_query_param(query, "source").is_some_and(|source| source == "kiwoom")
+    unique_query_param(query, "source").is_some_and(|source| matches!(source.as_ref(), "kiwoom" | "recommended"))
+}
+
+fn is_public_move_reasons_query(query: Option<&str>) -> bool {
+    unique_query_param(query, "kind").is_some_and(|kind| kind == "news")
 }
 
 pub(crate) fn is_public_home_read(method: &Method, path: &str, query: Option<&str>) -> bool {
@@ -54,11 +58,16 @@ pub(crate) fn is_public_home_read(method: &Method, path: &str, query: Option<&st
             | "/api/market-overview/sectors"
             | "/api/market-overview/us-index-futures"
             | "/api/market-overview/calendar"
+            | "/api/market-overview/featured"
             | "/api/etf/flows"
+            | "/api/etf/river"
+            | "/api/heatmap/leading-sectors"
+            | "/api/watch/day"
             | "/api/symbol-logos" => true,
             "/api/bars" => is_public_bars_query(query),
             "/api/quotes" => is_public_quotes_query(query),
             "/api/heatmap/board" => is_public_heatmap_board_query(query),
+            "/api/move-reasons" => is_public_move_reasons_query(query),
             _ => is_single_symbol_path(path),
         },
         Method::POST => path == "/api/rankings",
@@ -95,9 +104,15 @@ mod tests {
             (Method::GET, "/api/heatmap/board", Some("source=kiwoom")),
             (Method::GET, "/api/heatmap/board", Some("source=kiwoom&venue=krx&order=rate")),
             (Method::GET, "/api/heatmap/board", Some("venue=combined&order=traded&source=kiwoom")),
+            (Method::GET, "/api/heatmap/board", Some("venue=combined&order=rate&source=recommended")),
             (Method::GET, "/api/symbol-logos", Some("symbols=005930,000660")),
             (Method::GET, "/api/etf/flows", None),
             (Method::GET, "/api/etf/flows", Some("window=5&direction=inflow&scope=all&sort=amount&limit=20")),
+            (Method::GET, "/api/etf/river", None),
+            (Method::GET, "/api/heatmap/leading-sectors", Some("venue=combined")),
+            (Method::GET, "/api/market-overview/featured", None),
+            (Method::GET, "/api/move-reasons", Some("direction=up&kind=news&day=latest&limit=300")),
+            (Method::GET, "/api/watch/day", Some("symbols=005930,000660&venue=combined")),
         ] {
             assert!(is_public_home_read(&method, path, query), "{method} {path}?{query:?}");
         }
@@ -134,6 +149,9 @@ mod tests {
             ("/api/heatmap/board", Some("source=kiwoom&source=mine")),
             ("/api/heatmap/board", Some("source=kiwoom&source=kiwoom")),
             ("/api/heatmap/board", Some("source=KIWOOM")),
+            ("/api/heatmap/board", Some("source=recommended&source=mine")),
+            ("/api/move-reasons", Some("direction=up&kind=")),
+            ("/api/move-reasons", Some("direction=up&kind=news&kind=theme")),
         ] {
             assert!(!is_public_home_read(&Method::GET, path, query), "GET {path}?{query:?}");
         }
@@ -177,6 +195,9 @@ mod tests {
             (Method::GET, "/api/etf/accumulation", None),
             (Method::GET, "/api/etf/flows/", None),
             (Method::POST, "/api/etf/flows", None),
+            (Method::GET, "/api/etf/river/", None),
+            (Method::POST, "/api/etf/river", None),
+            (Method::POST, "/api/watch/day", None),
             (Method::GET, "/api/market-overview/turnover", Some("market=kospi")),
             (Method::GET, "/api/market-overview/flow/intraday", Some("market=kospi")),
             (Method::GET, "/api/market-overview/pro", Some("market=kospi")),

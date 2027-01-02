@@ -1,9 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import {
-  buildHomeEtfRows,
   buildHomeThemeRows,
-  formatFlowBasis,
   HOME_COMMUNITY_TABS,
 } from "./homeModel";
 import type { HomeStock } from "./homeStocks";
@@ -31,21 +29,7 @@ describe("홈 테마", () => {
   });
 });
 
-describe("홈 ETF와 커뮤니티", () => {
-  test("순유입이 양수인 ETF만 많은 순으로 고른다", () => {
-    const rows = [
-      { code: "1", name: "가", netFlow5dWon: 10, netFlowWon: 0 },
-      { code: "2", name: "나", netFlow5dWon: null, netFlowWon: 30 },
-      { code: "3", name: "다", netFlow5dWon: -5, netFlowWon: 50 },
-    ];
-    expect(buildHomeEtfRows(rows as unknown as Parameters<typeof buildHomeEtfRows>[0]).map((row) => row.code)).toEqual(["2", "1"]);
-  });
-
-  test("기준일이 있으면 날짜를, 없으면 기간만 쓴다", () => {
-    expect(formatFlowBasis("2026-12-11", 5)).toBe("12월 11일까지 5거래일");
-    expect(formatFlowBasis(null, 5)).toBe("최근 5거래일");
-  });
-
+describe("홈 커뮤니티", () => {
   test("커뮤니티 탭은 인기와 최신을 포함한다", () => {
     expect(HOME_COMMUNITY_TABS.map((tab) => tab.id)).toEqual(expect.arrayContaining(["popular"]));
   });

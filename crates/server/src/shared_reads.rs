@@ -139,7 +139,7 @@ pub fn shared_screener(store: ScreenerStore, symbols: std::sync::Arc<crate::symb
 
 pub use crate::etf::{EtfBook, EtfHost, routes_for as etf_routes};
 pub use crate::symbol_logos::shown_logos;
-pub use crate::heatmap_board::board_from as heatmap_board;
+pub use crate::heatmap_board::{board_from as heatmap_board, source_param as heatmap_source};
 pub use crate::heatmap_flow::flow_from as heatmap_flow;
 pub use crate::kiwoom_themes::CatalogStore;
 
@@ -160,10 +160,6 @@ pub fn check_custom_indicator_document(id: &str, body: &serde_json::Value) -> Re
 
 pub fn check_heatmap_themes(all: &crate::api::HeatmapThemes) -> Result<(), ApiFailure> {
     Ok(crate::setup_documents::check_heatmap_themes(all)?)
-}
-
-pub fn heatmap_source_is_kiwoom(query: &HashMap<String, String>) -> bool {
-    query.get("source").map(String::as_str) == Some("kiwoom")
 }
 
 pub(crate) const BEFORE_COLLECTED_DAY: &str = "collected-day-before";

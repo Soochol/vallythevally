@@ -75,3 +75,9 @@ html .mk-page.home-page .mk-turnover li[data-today="true"]:not([data-tone="up"],
   html .mk-page.home-page .home-story-index { margin-right: calc(var(--s3) * -1); }
   html .mk-page.home-page .home-story-pick { padding-right: var(--s3); }
 }
+@container mk-page (width < 720px) {
+  html .mk-page.home-page .mk-section-head:has(.mk-section-actions) .mk-section-actions { display: contents; }
+  html .mk-page.home-page .mk-section-head .mk-section-actions > * { grid-column: 1/-1; justify-self: start; max-width: 100%; }
+  html .mk-page.home-page .mk-section-head .mk-section-actions > .home-more-link { grid-area: 1/2; margin: 0; }
+  html .mk-page.home-page .eb-head .eb-actions { grid-area: auto/1/auto/-1; flex-wrap: wrap; justify-self: start; }
+}

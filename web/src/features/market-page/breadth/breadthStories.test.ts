@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MarketBreadthToday } from "../../../api/generated/MarketBreadthToday";
 import type { MarketIndexMover } from "../../../api/generated/MarketIndexMover";
 import type { MarketIndexMovers } from "../../../api/generated/MarketIndexMovers";
-import { bandsOf, dayTitle, moverBars } from "./breadthStories";
+import { bandsOf, dayStory, dayTitle, moverBars } from "./breadthStories";
 
 const mover = (name: string, indexPointsPct: number): MarketIndexMover => ({ code: name, name, changeRate: indexPointsPct, indexPointsPct });
 const movers = (changeRate: number, rising: readonly number[], falling: readonly number[]): MarketIndexMovers => ({
@@ -30,6 +30,13 @@ describe("등락과 순위", () => {
     expect(dayTitle(today(55, 5, 40, 0.4))).toBe("절반 넘는 종목이 올랐습니다");
     expect(dayTitle(today(46, 14, 40, 0.4))).toBe("오른 종목이 더 많습니다");
     expect(dayTitle(today(46, 9, 45, 0.4))).toBe("오른 종목과 내린 종목이 비슷합니다");
+  });
+
+  it("두 종목이 지수의 절반 넘게 움직였으면 그 몫을 이어서 말한다", () => {
+    const withKospi = (kospi: MarketIndexMovers) => dayStory({ ...today(67, 8, 25, 0), kospi });
+    expect(withKospi(movers(-1.16, [0.1], [-0.67, -0.42, -0.1]))).toBe("코스피는 내렸지만 셋 중 두 종목은 올랐습니다. 코스피 −1.16% 가운데 1.09%p가 내림1과 내림2 몫입니다");
+    expect(withKospi(movers(-1.16, [], [-0.2, -0.1]))).toBe("코스피는 내렸지만 셋 중 두 종목은 올랐습니다");
+    expect(withKospi(movers(-0.3, [], [-0.67, -0.42]))).toBe("코스피는 내렸지만 셋 중 두 종목은 올랐습니다");
   });
 
   it("가장 강하게 내린 구간부터 차례로 놓고 가운데가 보합이다", () => {

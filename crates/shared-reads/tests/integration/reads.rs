@@ -58,6 +58,10 @@ impl AccountDocuments for Themes {
         Box::pin(async move { Ok(body) })
     }
 
+    fn recommended_themes(&self) -> DocumentFuture<'_> {
+        Box::pin(async move { Ok(Some(json!({"revision": 7, "themes": [{"id": "c1", "name": "추천", "symbols": ["005930"]}]}))) })
+    }
+
     fn custom_indicator<'a>(&'a self, _: AccountId, _: &'a str) -> DocumentFuture<'a> {
         Box::pin(async move { Ok(None) })
     }
@@ -553,14 +557,21 @@ async fn an_account_without_a_theme_document_gets_an_empty_board() {
 }
 
 #[tokio::test]
-async fn kiwoom_heatmap_board_answers_without_an_account_while_personal_board_requires_sign_in() {
+async fn shared_heatmap_boards_answer_without_an_account_while_the_personal_board_requires_sign_in() {
     let dir = work_dir();
+    write_symbols(dir.path());
     let reads = Reads::new(&config(dir.path()), clock()).unwrap();
+    reads.refresh(dir.path()).await;
     let app = reads.router(Some(Arc::new(Themes(json!({"revision": 1, "themes": [{"id": "t1", "name": "개인", "symbols": ["005930"]}]})))));
     let kiwoom = app.clone().oneshot(Request::get("/api/heatmap/board?source=kiwoom").body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(kiwoom.status(), 200);
     let kiwoom_body: Value = serde_json::from_slice(&to_bytes(kiwoom.into_body(), 1 << 20).await.unwrap()).unwrap();
     assert_eq!(kiwoom_body["source"], "kiwoom", "{kiwoom_body}");
+
+    let recommended = app.clone().oneshot(Request::get("/api/heatmap/board?source=recommended").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(recommended.status(), 200);
+    let board: Value = serde_json::from_slice(&to_bytes(recommended.into_body(), 1 << 20).await.unwrap()).unwrap();
+    assert_eq!((&board["source"], &board["revision"], &board["themes"][0]["name"], board["themes"].as_array().map(Vec::len)), (&json!("recommended"), &json!(7), &json!("추천"), Some(1)), "{board}");
 
     for path in ["/api/heatmap/board", "/api/heatmap/board?source=mine"] {
         let response = app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
@@ -601,6 +612,10 @@ struct UnreadableDocuments;
 
 impl AccountDocuments for UnreadableDocuments {
     fn heatmap_themes(&self, _: AccountId) -> DocumentFuture<'_> {
+        Box::pin(async move { Err("문서 저장소 연결 끊김".to_string()) })
+    }
+
+    fn recommended_themes(&self) -> DocumentFuture<'_> {
         Box::pin(async move { Err("문서 저장소 연결 끊김".to_string()) })
     }
 

@@ -27,10 +27,6 @@
   min-height: 935px;
 }
 
-.home-list {
-  min-width: 0;
-}
-
 .home-list-title {
   display: flex;
   align-items: baseline;
@@ -38,12 +34,6 @@
   margin: 0 0 var(--s3);
   font-size: var(--fs-l);
   font-weight: 600;
-}
-
-.home-list-title small {
-  color: var(--text-3);
-  font-size: var(--fs-s);
-  font-weight: 400;
 }
 
 .home-stale-note {
@@ -107,45 +97,6 @@
 
 .home-row-value small {
   display: block;
-}
-
-.home-etfs {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 var(--s6);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.home-etf {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--s1) var(--s4);
-  width: 100%;
-  padding: var(--s2) 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: var(--fs-m);
-  text-align: left;
-  cursor: pointer;
-}
-
-.home-etf:hover .home-row-name {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.home-etf-flow {
-  font-weight: 600;
-}
-
-.home-etf-bar {
-  grid-column: 1 / -1;
-  height: 6px;
-  border-radius: 0 var(--r-s) var(--r-s) 0;
-  background: var(--up);
 }
 
 .home-community-list {
@@ -274,7 +225,6 @@
 }
 
 @container mk-page (width < 720px) {
-  .home-etfs,
   .home-preview,
   .home-community-list {
     grid-template-columns: minmax(0, 1fr);

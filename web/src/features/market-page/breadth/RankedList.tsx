@@ -4,7 +4,7 @@ import { useSelectionStore } from "../../../stores/selection";
 import { useVenue } from "../../../stores/ui";
 import { EXTENDED_CLOSE_MINUTE, REGULAR_CLOSE_MINUTE, storyLines } from "../../home/storyLine";
 import { SymbolMark } from "../../list/SymbolMark";
-import { useSendSymbol } from "../../pages/sendSymbol";
+import { useSendSymbolOrLogin } from "../../pages/openOrLogin";
 import { RANK_UNLISTED_TEXT } from "../../phone-rank/rankModel";
 import { OverlayScrollbar } from "../../ui/OverlayScrollbar";
 import { useWatchDay } from "../../watch/useWatchDay";
@@ -15,14 +15,13 @@ import { StockDay } from "./StockDay";
 const FIRST_SHOWN = 10;
 const LAST_DELAYED = 12;
 const END_SLACK = 4;
-const NO_CODES: readonly SymbolCode[] = [];
 
 interface RowProps {
   readonly stock: RankedStock;
   readonly at: number;
   readonly chosen: boolean;
   readonly onPoint: (code: SymbolCode) => void;
-  readonly onPick: (stock: RankedStock) => void;
+  readonly onPick: (stock: RankedStock, row: HTMLElement) => void;
 }
 
 const Row = memo(function Row({ stock, at, chosen, onPoint, onPick }: RowProps) {
@@ -36,7 +35,7 @@ const Row = memo(function Row({ stock, at, chosen, onPoint, onPick }: RowProps) 
         aria-current={chosen}
         onPointerEnter={(event) => event.pointerType !== "touch" && onPoint(stock.code)}
         onFocus={() => onPoint(stock.code)}
-        onClick={() => onPick(stock)}
+        onClick={(event) => onPick(stock, event.currentTarget)}
       >
         <span className="bd-rank">{at + 1}</span>
         <SymbolMark code={stock.code} name={stock.name} size="list" />
@@ -51,14 +50,14 @@ const Row = memo(function Row({ stock, at, chosen, onPoint, onPick }: RowProps) 
   );
 });
 
-export function RankedList({ stocks, measure, signedIn, seen }: { readonly stocks: readonly RankedStock[]; readonly measure: string; readonly signedIn: boolean; readonly seen: boolean }) {
-  const send = useSendSymbol();
+export function RankedList({ stocks, measure, seen }: { readonly stocks: readonly RankedStock[]; readonly measure: string; readonly seen: boolean }) {
+  const send = useSendSymbolOrLogin();
   const scroller = useRef<HTMLDivElement>(null);
   const [opened, setOpened] = useState(false);
   const [moreBelow, setMoreBelow] = useState(true);
   const [pointedCode, setPointedCode] = useState<SymbolCode | null>(null);
-  const codes = useMemo(() => (signedIn ? stocks.flatMap((stock) => (stock.listed ? stock.code : [])) : NO_CODES), [stocks, signedIn]);
-  const day = useWatchDay(codes, signedIn && seen);
+  const codes = useMemo(() => stocks.flatMap((stock) => (stock.listed ? stock.code : [])), [stocks]);
+  const day = useWatchDay(codes, seen);
   const closeMinute = useVenue() === "krx" ? REGULAR_CLOSE_MINUTE : EXTENDED_CLOSE_MINUTE;
   const lines = useMemo(() => storyLines(stocks.flatMap((stock) => (stock.rate === null ? [] : [{ ...stock, rate: stock.rate }])), day, closeMinute), [stocks, day, closeMinute]);
   const long = stocks.length > FIRST_SHOWN;
@@ -66,8 +65,8 @@ export function RankedList({ stocks, measure, signedIn, seen }: { readonly stock
   const shown = scrolls ? stocks : stocks.slice(0, FIRST_SHOWN);
 
   const pick = useCallback(
-    (stock: RankedStock) => {
-      if (stock.listed) send({ code: stock.code, name: stock.name });
+    (stock: RankedStock, row: HTMLElement) => {
+      if (stock.listed) send({ code: stock.code, name: stock.name }, row);
       else useSelectionStore.getState().showToast(RANK_UNLISTED_TEXT);
     },
     [send],
@@ -82,7 +81,7 @@ export function RankedList({ stocks, measure, signedIn, seen }: { readonly stock
   };
 
   return (
-    <div className="bd-ranking" data-plain={!signedIn}>
+    <div className="bd-ranking">
       <div>
         <div className="bd-list" data-opened={scrolls} data-more={scrolls && moreBelow}>
           <div className="bd-row bd-head ui-colhead" data-surface="page" aria-hidden="true">
@@ -115,7 +114,7 @@ export function RankedList({ stocks, measure, signedIn, seen }: { readonly stock
           </button>
         )}
       </div>
-      {signedIn && chosen !== undefined && <StockDay stock={chosen} measure={measure} line={lines.get(chosen.code)} received={day.lines.size > 0} closeMinute={closeMinute} />}
+      {chosen !== undefined && <StockDay stock={chosen} measure={measure} line={lines.get(chosen.code)} received={day.lines.size > 0} closeMinute={closeMinute} />}
     </div>
   );
 }

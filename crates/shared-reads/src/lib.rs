@@ -15,6 +15,7 @@ use contract::ticket::AccountId;
 use browser_contract::{Broker, HeatmapThemes, RankingRequest, Revision, Screen, ScreenerFunnelRequest, ScreenerHistoryRequest, ScreenerLinesRequest, ScreenerLiveRequest};
 use market_time::Clock;
 use server::financials::Financials;
+use server::heatmap_board::HeatmapSource;
 use shared_data::{CollectorPaths, DEFAULT_PAGES, Loaded, SharedData, SharedDataSettings, SymbolsBody};
 use server::screener::{IndicatorSources, Screener, custom_indicator_ids};
 use server::shared_reads::{self as reads, BacktestService, CatalogStore, CollectedReads, EtfBook, EtfHost, MarketOverview, MarketReads, MemorySnapshots, OperatorMarket, OverviewHost, ReadFailure, ScreenerStore, SnapshotStore};
@@ -61,6 +62,7 @@ pub type DocumentFuture<'a> = Pin<Box<dyn Future<Output = Result<Option<serde_js
 
 pub trait AccountDocuments: Send + Sync + 'static {
     fn heatmap_themes(&self, account: AccountId) -> DocumentFuture<'_>;
+    fn recommended_themes(&self) -> DocumentFuture<'_>;
     fn custom_indicator<'a>(&'a self, account: AccountId, id: &'a str) -> DocumentFuture<'a>;
 }
 
@@ -676,10 +678,13 @@ struct HeatmapState {
     documents: Arc<dyn AccountDocuments>,
 }
 
-async fn themes_of(state: &HeatmapState, account: AccountId) -> Result<HeatmapThemes, ReadFailure> {
-    let empty = || HeatmapThemes { themes: Vec::new(), revision: Revision(0) };
-    match state.documents.heatmap_themes(account).await {
-        Ok(None) => Ok(empty()),
+fn no_themes() -> HeatmapThemes {
+    HeatmapThemes { themes: Vec::new(), revision: Revision(0) }
+}
+
+async fn themes_in(document: DocumentFuture<'_>) -> Result<HeatmapThemes, ReadFailure> {
+    match document.await {
+        Ok(None) => Ok(no_themes()),
         Ok(Some(body)) => {
             let themes: HeatmapThemes = serde_json::from_value(body).map_err(|error| reads::invalid(format!("저장된 히트맵 테마를 읽지 못했습니다: {error}")))?;
             reads::check_heatmap_themes(&themes)?;
@@ -693,15 +698,16 @@ async fn themes_of(state: &HeatmapState, account: AccountId) -> Result<HeatmapTh
 }
 
 async fn heatmap_board(State(state): State<HeatmapState>, account: Option<Extension<ReadAccount>>, Query(q): Query<HashMap<String, String>>) -> Response {
-    let themes = match reads::heatmap_source_is_kiwoom(&q) {
-        true => HeatmapThemes { themes: Vec::new(), revision: Revision(0) },
-        false => match account {
-            Some(Extension(account)) => match themes_of(&state, account.0).await {
-                Ok(themes) => themes,
-                Err(failure) => return failure.into_response(),
-            },
-            None => return reads::signed_out().into_response(),
-        },
+    let themes = match (reads::heatmap_source(&q), account) {
+        (Err(failure), _) => Err(failure),
+        (Ok(HeatmapSource::Kiwoom), _) => Ok(no_themes()),
+        (Ok(HeatmapSource::Recommended), _) => themes_in(state.documents.recommended_themes()).await,
+        (Ok(HeatmapSource::Mine), Some(Extension(account))) => themes_in(state.documents.heatmap_themes(account.0)).await,
+        (Ok(HeatmapSource::Mine), None) => Err(reads::signed_out()),
+    };
+    let themes = match themes {
+        Ok(themes) => themes,
+        Err(failure) => return failure.into_response(),
     };
     let directory = state.reads.symbols.updates().borrow().clone();
     match reads::heatmap_board(&state.reads.shared, &state.reads.catalog, directory, &q, themes) {
@@ -711,7 +717,7 @@ async fn heatmap_board(State(state): State<HeatmapState>, account: Option<Extens
 }
 
 async fn heatmap_flow(State(state): State<HeatmapState>, Extension(account): Extension<ReadAccount>, Query(q): Query<HashMap<String, String>>) -> Response {
-    let themes = match themes_of(&state, account.0).await {
+    let themes = match themes_in(state.documents.heatmap_themes(account.0)).await {
         Ok(themes) => themes,
         Err(failure) => return failure.into_response(),
     };

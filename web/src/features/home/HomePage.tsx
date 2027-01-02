@@ -26,14 +26,13 @@ import { goToView, useInitialScroll, useScrolledPast } from "../market-page/useM
 import { EmptyState } from "../overlay/State";
 import type { FreshnessSource } from "../pages/Freshness";
 import { PageFrame } from "../pages/PageFrame";
-import { useSendSymbol } from "../pages/sendSymbol";
+import { useSendSymbolOrLogin } from "../pages/openOrLogin";
 import { RANK_UNLISTED_TEXT } from "../phone-rank/rankModel";
 import { linkUserText } from "../status/linkText";
 import { useOverviewOn } from "../status/marketFeed";
 import { openSystemSettings } from "../system-settings/open";
 import { HomeCommunity } from "./HomeCommunity";
 import { HomeEtfRiver } from "./HomeEtfRiver";
-import { HomeFunds } from "./HomeFunds";
 import { HomeLead } from "./HomeLead";
 import { HomeLegal } from "./HomeLegal";
 import { HomeThemes } from "./HomeThemes";
@@ -55,7 +54,7 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   const breadthRef = useRef<HTMLElement>(null);
   const breadthInView = useInView(breadthRef);
   const stocks = useHomeStocks(breadthInView);
-  const sendSymbol = useSendSymbol();
+  const sendSymbol = useSendSymbolOrLogin();
 
   const change = useCallback(
     (patch: MarketUrlPatch) => {
@@ -75,12 +74,12 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   useInitialScroll(view, true, contentRef);
 
   const onPickRow = useCallback(
-    (row: RankingRow) => {
+    (row: RankingRow, trigger: HTMLElement) => {
       if (!row.listed) {
         useSelectionStore.getState().showToast(RANK_UNLISTED_TEXT);
         return;
       }
-      sendSymbol({ code: row.code, name: row.name });
+      sendSymbol({ code: row.code, name: row.name }, trigger);
     },
     [sendSymbol],
   );
@@ -98,14 +97,14 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
             <InvestorsSection enabled />
           </>
         )}
-        <BreadthSection sectionRef={breadthRef} inView={breadthInView} stocks={stocks} signedOut={signedOut} enabled />
-        <HomeThemes board={stocks.themeBoard} stocks={stocks.byCode} signedIn={!signedOut} />
+        <BreadthSection sectionRef={breadthRef} inView={breadthInView} stocks={stocks} enabled />
+        <HomeThemes board={stocks.themeBoard} stocks={stocks.byCode} />
         {!signedOut && (
           <>
             <TurnoverCreditSection picker={picker} enabled />
           </>
         )}
-        {signedOut ? <HomeFunds /> : <HomeEtfRiver onPickStock={(code) => sendSymbol({ code })} />}
+        <HomeEtfRiver onPickStock={(code, trigger) => sendSymbol({ code }, trigger)} />
         <HomeCommunity />
         {signedOut && <HomeWorkspacePreview rows={stocks.tradeAmount.rows} onPickRow={onPickRow} />}
         {!signedOut && <DisclosuresSection enabled />}

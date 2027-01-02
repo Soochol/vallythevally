@@ -39,6 +39,7 @@ pub enum HeatmapSource {
     #[default]
     Mine,
     Kiwoom,
+    Recommended,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -122,19 +123,23 @@ fn board_params(q: &HashMap<String, String>) -> Result<BoardParams, ApiFailure> 
         None => HeatmapThemeOrder::default(),
         Some(raw) => HeatmapThemeOrder::parse(raw).ok_or_else(|| ApiFailure::bad_request("order는 rate, custom 또는 traded여야 합니다"))?,
     };
-    let source = match q.get("source").map(String::as_str) {
-        None | Some("mine") => HeatmapSource::Mine,
-        Some("kiwoom") => HeatmapSource::Kiwoom,
-        Some(_) => return Err(ApiFailure::bad_request("source는 mine 또는 kiwoom이어야 합니다")),
-    };
-    Ok(BoardParams { venue, order, source })
+    Ok(BoardParams { venue, order, source: source_param(q)? })
+}
+
+pub fn source_param(q: &HashMap<String, String>) -> Result<HeatmapSource, ApiFailure> {
+    match q.get("source").map(String::as_str) {
+        None | Some("mine") => Ok(HeatmapSource::Mine),
+        Some("kiwoom") => Ok(HeatmapSource::Kiwoom),
+        Some("recommended") => Ok(HeatmapSource::Recommended),
+        Some(_) => Err(ApiFailure::bad_request("source는 mine, kiwoom 또는 recommended여야 합니다")),
+    }
 }
 
 async fn board(State(st): State<Arc<AppState>>, Extension(cache): Extension<Arc<QuoteCache>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<HeatmapBoard>, ApiFailure> {
     let params = board_params(&q)?;
     let mine = match params.source {
         HeatmapSource::Mine => userdata::get_heatmap_themes(&st.db).await?,
-        HeatmapSource::Kiwoom => HeatmapThemes { themes: Vec::new(), revision: Revision(0) },
+        HeatmapSource::Kiwoom | HeatmapSource::Recommended => HeatmapThemes { themes: Vec::new(), revision: Revision(0) },
     };
     let wanted = wanted_by(&st, params.source, mine).await?;
     let directory = wanted.directory.as_deref();
@@ -186,7 +191,7 @@ struct Wanted {
 
 fn document_of(catalog: &crate::kiwoom_themes::CatalogStore, source: HeatmapSource, mine: HeatmapThemes) -> (HeatmapThemes, Option<KiwoomCatalogInfo>) {
     match source {
-        HeatmapSource::Mine => (mine, None),
+        HeatmapSource::Mine | HeatmapSource::Recommended => (mine, None),
         HeatmapSource::Kiwoom => (kiwoom_document(catalog), Some(catalog.info())),
     }
 }

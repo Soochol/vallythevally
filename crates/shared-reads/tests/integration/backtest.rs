@@ -167,6 +167,10 @@ impl AccountDocuments for AliceIndicator {
         Box::pin(async move { Ok(None) })
     }
 
+    fn recommended_themes(&self) -> DocumentFuture<'_> {
+        Box::pin(async move { Ok(None) })
+    }
+
     fn custom_indicator<'a>(&'a self, account: AccountId, id: &'a str) -> DocumentFuture<'a> {
         let body = (account == ALICE && id == "mine").then(|| json!({"source": "up = close > open\n"}));
         Box::pin(async move { Ok(body) })

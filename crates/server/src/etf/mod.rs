@@ -383,6 +383,7 @@ pub fn routes_for<H: EtfHost>() -> Router<Arc<H>> {
         .route("/api/etf/leverage", get(leverage::<H>))
         .layer(Extension(Arc::new(daily_moves::DailyMovesCache::default())))
         .layer(Extension(Arc::new(ownership::OwnershipCache::default())))
+        .layer(Extension(Arc::new(river::RiverCache::default())))
         .layer(Extension(Arc::new(MaCache::default())))
         .layer(Extension(Arc::new(accumulation::AccumulationCache::default())))
         .layer(Extension(Arc::new(activity::RecentActivityCache::default())))
@@ -558,8 +559,8 @@ async fn leverage<H: EtfHost>(State(st): State<Arc<H>>) -> Json<EtfLeverage> {
     Json(st.etf().shares().leverage(&closes, &trading_days))
 }
 
-async fn money_river<H: EtfHost>(State(st): State<Arc<H>>) -> Json<EtfRiver> {
-    Json(river::river(&*st).await)
+async fn money_river<H: EtfHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<river::RiverCache>>) -> Json<EtfRiver> {
+    Json(river::river(&*st, &cache).await)
 }
 
 async fn ownership_of<H: EtfHost>(State(st): State<Arc<H>>, Extension(cache): Extension<Arc<ownership::OwnershipCache>>, Path(code): Path<String>) -> Result<Json<EtfStockOwnership>, ApiFailure> {

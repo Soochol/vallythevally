@@ -261,6 +261,7 @@ export class Scenario {
   readonly requests: Request[] = [];
   readonly publicMode = new PublicMode(this.documents, () => this.now);
   kiwoomCatalog: KiwoomCatalog = EMPTY_KIWOOM_CATALOG;
+  recommendedThemes: HeatmapThemes = { revision: 0, themes: [] };
   bootDelayMs = 0;
   private handlers: Array<{ match: Matcher; handler: Handler }> = [];
   private failures: string[] = [];
@@ -388,7 +389,8 @@ export class Scenario {
         const tradedMillionWon = quote.tradedMillionWon ?? (quote.volume > 0 ? Math.max(1, Math.round((quote.price * quote.volume) / 1_000_000)) : undefined);
         return { symbol: code, name, price: quote.price, changeRate: quote.changeRate, ...(tradedMillionWon === undefined ? {} : { tradedMillionWon }) };
       };
-      return { body: source === "kiwoom" ? kiwoomBoardOf(this.kiwoomCatalog, memberOf, order, null) : boardOf(this.documents.heatmapThemes(), memberOf, order, null) };
+      if (source === "kiwoom") return { body: kiwoomBoardOf(this.kiwoomCatalog, memberOf, order, null) };
+      return { body: boardOf(source === "mine" ? this.documents.heatmapThemes() : this.recommendedThemes, memberOf, order, null, source) };
     }
     const assistReply = disabledAssistBaseline(path, method);
     if (assistReply) return assistReply;

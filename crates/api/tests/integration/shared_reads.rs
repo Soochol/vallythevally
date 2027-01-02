@@ -124,6 +124,11 @@ async fn the_heatmap_board_reads_each_accounts_own_theme_document() {
     let mut bob = harness.login("naver", "bob").await;
     let board: serde_json::Value = bob.get(&format!("{}/api/heatmap/board", harness.base)).await.json().await.unwrap();
     assert_eq!(board["themes"], serde_json::json!([]), "다른 계정의 테마는 보이지 않는다: {board}");
+
+    let published = vec![contract::heatmap_catalog::CatalogTheme { id: "c1".into(), name: "추천 반도체".into(), symbols: vec![contract::SymbolCode::parse("005930").unwrap()] }];
+    harness.store.publish_heatmap_catalog(0, published, None, Vec::new(), api::store::CatalogPublisher::Cli, 1).await.unwrap();
+    let board: serde_json::Value = harness.browser().get(&format!("{}/api/heatmap/board?source=recommended", harness.base)).await.json().await.unwrap();
+    assert_eq!((&board["source"], &board["revision"], &board["themes"][0]["name"]), (&serde_json::json!("recommended"), &serde_json::json!(1), &serde_json::json!("추천 반도체")), "{board}");
 }
 
 #[tokio::test]

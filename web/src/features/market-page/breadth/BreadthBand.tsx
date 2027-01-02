@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { MarketBreadthToday } from "../../../api/generated/MarketBreadthToday";
+import { useElementSize } from "../../heatmap-page/useElementSize";
 import { TipDrop } from "../../overlay/TipDrop";
 import { formatCount } from "../marketFormat";
 import { bandsOf, type RateBand, upDownOf } from "./breadthStories";
 
-const COUNT_ROOM = 0.03;
-const RANGE_ROOM = 0.045;
+const COUNT_LETTER = 8;
+const RANGE_LETTER = 7.5;
+const LETTER_MARGIN = 12;
+const BAND_GAP = 2;
 const STRONGEST = 4;
 
 const spokenOf = (band: RateBand, limitUp: string | null): string =>
@@ -16,8 +19,12 @@ export function BreadthBand({ today, limitUp }: { readonly today: MarketBreadthT
   const { up, down, total } = upDownOf(today.counts);
   const bands = bandsOf(today.counts);
   const columns = bands.map(({ count }) => `minmax(0, ${count}fr)`).join(" ");
+  const band = useRef<HTMLOListElement>(null);
+  const { w: width } = useElementSize(band);
   const shareOf = (count: number): number => count / Math.max(1, total);
   const percentOf = (count: number): string => `${Math.round(shareOf(count) * 100)}%`;
+  const roomOf = (count: number): number => shareOf(count) * (width - BAND_GAP * (bands.length - 1));
+  const fitted = (text: string, count: number, letter: number): string | null => (roomOf(count) >= text.length * letter + LETTER_MARGIN ? text : null);
   const leave = () => setPointed(null);
 
   return (
@@ -32,7 +39,7 @@ export function BreadthBand({ today, limitUp }: { readonly today: MarketBreadthT
           <b className="num" data-tone="up">{percentOf(up)}</b>
         </span>
       </p>
-      <ol className="bd-band num" aria-label="등락률 구간별 종목 수" style={{ gridTemplateColumns: columns }} onPointerLeave={leave}>
+      <ol ref={band} className="bd-band num" aria-label="등락률 구간별 종목 수" style={{ gridTemplateColumns: columns }} onPointerLeave={leave}>
         {bands.map((band) => (
           <li
             key={band.range}
@@ -46,13 +53,13 @@ export function BreadthBand({ today, limitUp }: { readonly today: MarketBreadthT
             }}
             onBlur={leave}
           >
-            {shareOf(band.count) >= COUNT_ROOM && formatCount(band.count)}
+            {fitted(formatCount(band.count), band.count, COUNT_LETTER)}
           </li>
         ))}
       </ol>
       <div className="bd-scale" aria-hidden="true" style={{ gridTemplateColumns: columns }}>
         {bands.map((band) => (
-          <span key={band.range}>{shareOf(band.count) >= RANGE_ROOM && band.range}</span>
+          <span key={band.range}>{fitted(band.range, band.count, RANGE_LETTER)}</span>
         ))}
       </div>
       {pointed !== null && (

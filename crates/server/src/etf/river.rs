@@ -1,9 +1,12 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use domain::StockCode;
+use domain::{KstDate, StockCode};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
 use ts_rs::TS;
 
+use super::catalog::Catalog;
 use super::shares::EtfSharesStatus;
 use super::{EtfHost, stock_name};
 use crate::api;
@@ -57,11 +60,53 @@ pub struct EtfRiver {
     pub stocks: Vec<EtfRiverStock>,
 }
 
-pub(super) async fn river<H: EtfHost>(st: &H) -> EtfRiver {
-    if !st.etf().lists_every_fund() {
-        return EtfRiver { status: st.etf().shares().status(), list_ready: false, dates: Vec::new(), funds: Vec::new(), stocks: Vec::new() };
+#[derive(Clone, Default)]
+struct Streams {
+    dates: Vec<api::KstDate>,
+    funds: Vec<EtfRiverFund>,
+    stocks: Vec<EtfRiverStock>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    catalog: u64,
+    latest_day: Option<KstDate>,
+    collected_days: u32,
+    last_close: Option<KstDate>,
+}
+
+#[derive(Default)]
+pub(super) struct RiverCache {
+    entry: Mutex<Option<(Stamp, Arc<Streams>)>>,
+}
+
+impl RiverCache {
+    async fn get<H: EtfHost>(&self, st: &H) -> Arc<Streams> {
+        let mut entry = self.entry.lock().await;
+        let last_close = st.etf_screener().recent_trading_days(1).await.ok().and_then(|days| days.last().copied());
+        let (revision, catalog) = st.etf().versioned_catalog();
+        let shares = st.etf().shares();
+        let stamp = Stamp { catalog: revision, latest_day: shares.latest_day(), collected_days: shares.status().collected_days, last_close };
+        if let Some((known, streams)) = entry.as_ref()
+            && *known == stamp
+        {
+            return streams.clone();
+        }
+        let (streams, complete) = streams_of(st, &catalog).await;
+        let streams = Arc::new(streams);
+        *entry = complete.then(|| (stamp, streams.clone()));
+        streams
     }
-    let catalog = st.etf().catalog();
+}
+
+pub(super) async fn river<H: EtfHost>(st: &H, cache: &RiverCache) -> EtfRiver {
+    let list_ready = st.etf().lists_every_fund();
+    let streams = if list_ready { cache.get(st).await } else { Arc::default() };
+    let Streams { dates, funds, stocks } = Arc::unwrap_or_clone(streams);
+    EtfRiver { status: st.etf().shares().status(), list_ready, dates, funds, stocks }
+}
+
+async fn streams_of<H: EtfHost>(st: &H, catalog: &Catalog) -> (Streams, bool) {
     let flows = st.etf().shares().daily_fund_flows(RIVER_DAYS);
     let mut codes: Vec<StockCode> = Vec::new();
     let mut places: HashMap<StockCode, u32> = HashMap::new();
@@ -87,19 +132,22 @@ pub(super) async fn river<H: EtfHost>(st: &H) -> EtfRiver {
             EtfRiverFund { code: flow.code.as_str().into(), name: listed.map_or(flow.name, |fund| fund.name.clone()), in_catalog: listed.is_some(), daily_won: flow.daily_won.into_iter().map(to_flow_step).collect(), holdings }
         })
         .collect();
-    let traded = st.etf_screener().average_traded(codes.clone(), TRADED_DAYS).await.unwrap_or_else(|error| {
-        tracing::warn!(%error, "ETF 자금과 견줄 거래대금을 읽지 못했습니다");
-        HashMap::new()
-    });
+    let (traded, complete) = match st.etf_screener().average_traded(codes.clone(), TRADED_DAYS).await {
+        Ok(traded) => (traded, true),
+        Err(error) => {
+            tracing::warn!(%error, "ETF 자금과 견줄 거래대금을 읽지 못했습니다");
+            (HashMap::new(), false)
+        }
+    };
     let stocks = codes
         .into_iter()
         .map(|code| EtfRiverStock {
             code: code.as_str().into(),
-            name: stock_name(st, &catalog, code).unwrap_or_else(|| code.as_str().into()),
+            name: stock_name(st, catalog, code).unwrap_or_else(|| code.as_str().into()),
             usual_traded_won: traded.get(&code).map(|traded| traded.0 * WON_PER_MILLION).filter(|won| *won > 0),
         })
         .collect();
-    EtfRiver { status: st.etf().shares().status(), list_ready: true, dates: flows.dates.into_iter().map(api::KstDate).collect(), funds, stocks }
+    (Streams { dates: flows.dates.into_iter().map(api::KstDate).collect(), funds, stocks }, complete)
 }
 
 fn to_flow_step(won: i64) -> i64 {
