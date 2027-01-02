@@ -58,7 +58,7 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await page.goto("/privacy.html");
   await expect(page.getByRole("heading", { level: 1, name: "개인정보처리방침" })).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
-  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-25");
+  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2027-01-08");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("박수철");
   await expect(page.locator('[data-legal-field="privacyOfficer"]')).toHaveText("박수철");
   await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveAttribute("href", "mailto:help@retrading.io");
@@ -68,7 +68,7 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await expect(page.getByText(/출석 날짜.*즉시 삭제합니다/)).toBeVisible();
   await expect(page.getByText("커뮤니티 활동 정보")).toBeVisible();
   await expect(page.getByText(/닉네임, 레벨, 출석 일수, 게시글·댓글 수\(운영 추천 수 포함\)와 게시글·댓글·채팅 내용은 다른 이용자에게 공개됩니다/)).toBeVisible();
-  await expect(page.getByText(/30일이 지나면 자동으로 삭제/)).toBeVisible();
+  await expect(page.getByText(/7일이 지나면 자동으로 삭제/)).toBeVisible();
   await expect(page.getByText(/탈퇴한 사용자/)).toBeVisible();
   await expect(page.getByText(/1년 동안 보관한 뒤 삭제/)).toBeVisible();
   await expect(page.getByText("Cloudflare, Inc.")).toBeVisible();
@@ -211,6 +211,7 @@ test("가입 중지와 가입 상한 로그인 실패 사유는 로그인 창을
 
 test("공개 계정 메뉴에 약관·방침 링크와 네이버 연동 해제 안내가 있고 탈퇴 429는 중립 한도 문구를 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(NAVER_SESSION);
+  scenario.reply("/v1/requests", { body: { items: [], unreadCount: 0 } });
   scenario.on(
     (url, request) => url.pathname === "/v1/account" && request.method() === "DELETE",
     () => ({

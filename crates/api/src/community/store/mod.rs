@@ -1,10 +1,14 @@
 pub(crate) mod chat;
+pub(crate) mod chat_erase;
+pub(crate) mod chat_pause;
 pub(crate) mod inbox;
 pub(crate) mod level;
 pub(crate) mod moderation;
 pub(crate) mod posts;
 
 pub(crate) use chat::{OutgoingChat, delete_chat, get_chat_message_for_viewer, list_chat, list_unseen_calls, mark_calls_seen, send_chat, toggle_chat_vote};
+pub(crate) use chat_erase::{OpsChatFilter, count_erasable_chats, erase_chats, get_ops_chat, list_ops_chat};
+pub(crate) use chat_pause::{lift_chat_pause, list_chat_pauses};
 pub(crate) use inbox::{dismiss_broadcast, get_inbox, live_events_after, mark_inbox_read};
 pub(crate) use level::{load_community_profile, load_my_level};
 pub(crate) use moderation::{
@@ -14,7 +18,7 @@ pub(crate) use moderation::{
 pub(crate) use posts::{create_comment, create_post, delete_comment, delete_post, get_post_detail, list_posts, load_image, store_image, toggle_vote};
 
 use super::live::LiveRecord;
-use super::model::{BroadcastKind, BroadcastSeverity, BroadcastView, ChatAuthorSanctionView, FeedSort, PostCategory, PostKind, SanctionDuration};
+use super::model::{BroadcastKind, BroadcastSeverity, BroadcastView, ChatAuthorSanctionView, ChatPauseReason, FeedSort, PostCategory, PostKind, SanctionDuration};
 use super::policy::{CHAT_RETENTION_MS, REPORT_RETENTION_MS};
 use crate::secrets::random_string;
 use crate::store::{Store, Verdict};
@@ -42,6 +46,7 @@ pub(crate) enum CommunityWriteError {
     NotFound,
     Forbidden(&'static str),
     Sanctioned(String),
+    ChatPaused { reason: ChatPauseReason, until_ms: i64 },
     Conflict(&'static str, &'static str),
     Invalid(&'static str),
     Cooldown(i64),
@@ -147,6 +152,10 @@ pub(super) async fn purge_expired_chat_in(connection: &mut SqliteConnection, cut
         .bind(cutoff_ms)
         .execute(&mut *connection)
         .await?;
+    sqlx::query("DELETE FROM community_chat_pauses WHERE started_at_ms <= $1")
+        .bind(cutoff_ms)
+        .execute(&mut *connection)
+        .await?;
     sqlx::query("DELETE FROM community_live_events WHERE created_at_ms <= $1")
         .bind(cutoff_ms)
         .execute(&mut *connection)
@@ -157,7 +166,7 @@ pub(super) async fn purge_expired_chat_in(connection: &mut SqliteConnection, cut
 pub(crate) async fn purge_expired_chat(store: &Store, now_ms: i64) -> Result<(), sqlx::Error> {
     let cutoff_ms = now_ms - CHAT_RETENTION_MS;
     let has_expired: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM community_chat_messages WHERE created_at_ms <= $1) OR EXISTS(SELECT 1 FROM community_live_events WHERE created_at_ms <= $1)",
+        "SELECT EXISTS(SELECT 1 FROM community_chat_messages WHERE created_at_ms <= $1) OR EXISTS(SELECT 1 FROM community_live_events WHERE created_at_ms <= $1) OR EXISTS(SELECT 1 FROM community_chat_pauses WHERE started_at_ms <= $1)",
     )
     .bind(cutoff_ms)
     .fetch_one(&store.readers)

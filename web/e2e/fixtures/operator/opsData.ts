@@ -252,7 +252,7 @@ export function setupPublicOpsSession(
   const deniedReply: FixtureReply = { status: 404, body: { code: "not_found", message: "없는 경로입니다" } };
   scenario.reply("/v1/ops/broadcasts", isOperator ? { body: { broadcasts: [] } } : deniedReply);
   scenario.reply("/v1/ops/community/reports", isOperator ? { body: { reports: [], symbolSpikes: [] } } : deniedReply);
-  scenario.reply("/v1/ops/community/sanctions", isOperator ? { body: { sanctions: [] } } : deniedReply);
+  scenario.reply("/v1/ops/community/sanctions", isOperator ? { body: { sanctions: [], chatPauses: [] } } : deniedReply);
   const forbiddenReply: FixtureReply = { status: 403, body: { code: "operator_forbidden", message: "운영자 권한이 필요합니다" } };
   scenario.reply("/v1/ops/requests/summary", isOperator ? { body: { waitingCount: 0 } } : forbiddenReply);
   scenario.reply("/v1/ops/requests", isOperator ? { body: { items: [], waitingCount: 0, totalCount: 0 } } : forbiddenReply);

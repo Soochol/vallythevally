@@ -38,7 +38,7 @@ import { useUnseenCallIds } from "./chatCalls";
 import {
   patchChatAuthorSanction,
   patchChatVote,
-  removeChatMessage,
+  removeChatMessages,
   removeMutedAuthorFromChat,
   upsertChatMessage,
 } from "./chatCache";
@@ -156,7 +156,7 @@ export function ChatTab({
       if (event.type === "chat") {
         clearUnreadChat();
       } else if (event.type === "chat_deleted") {
-        setReplyTarget((current) => (current?.id === event.id ? null : current));
+        setReplyTarget((current) => (current !== null && event.ids.includes(current.id) ? null : current));
       }
     });
   }, [clearUnreadChat]);
@@ -248,7 +248,7 @@ export function ChatTab({
       setActiveToolsMsgId(null);
       setReplyTarget((current) => (current?.id === msg.id ? null : current));
       queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
-        removeChatMessage(prev, msg.id),
+        removeChatMessages(prev, [msg.id]),
       );
       showChatToast("메시지를 삭제했습니다");
     } catch (err) {
@@ -360,13 +360,13 @@ export function ChatTab({
         await deleteChatMessage(targetMsg.id);
         setReplyTarget((current) => (current?.id === targetMsg.id ? null : current));
         queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
-          removeChatMessage(prev, targetMsg.id),
+          removeChatMessages(prev, [targetMsg.id]),
         );
       } catch (err) {
         if (err instanceof ApiRequestError && err.code === "not_found") {
           setReplyTarget((current) => (current?.id === targetMsg.id ? null : current));
           queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
-            removeChatMessage(prev, targetMsg.id),
+            removeChatMessages(prev, [targetMsg.id]),
           );
         } else {
           deleteFailed = true;

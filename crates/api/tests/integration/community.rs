@@ -604,10 +604,7 @@ async fn reports_keep_the_author_after_the_target_is_gone_until_the_author_withd
     }
     assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/posts/{post_id}"), "{}").await.status(), 204);
     assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/comments/{comment_id}"), "{}").await.status(), 204);
-    a.harness.clock.advance_ms(15 * DAY_MS);
-    assert_eq!(a.alice.get(&format!("{}/v1/session", a.base)).await.status(), 200);
-    assert_eq!(a.operator.get(&format!("{}/v1/session", a.base)).await.status(), 200);
-    a.harness.clock.advance_ms(16 * DAY_MS);
+    a.harness.clock.advance_ms(7 * DAY_MS);
     assert_eq!(a.alice.post("/v1/community/chat", &json!({ "body": "정리를 일으키는 채팅" }).to_string()).await.status(), 201);
     let listed: Value = a.operator.get(&format!("{}/v1/ops/community/reports", a.base)).await.json().await.unwrap();
     for report in listed["reports"].as_array().unwrap() {
@@ -747,7 +744,7 @@ async fn broadcasts_auth_audit_dismissal_retraction_and_pinned_notice_cap() {
 }
 
 #[tokio::test]
-async fn chat_cooldown_sse_live_replay_and_thirty_day_retention() {
+async fn chat_cooldown_sse_live_replay_and_seven_day_retention() {
     let mut a = arena().await;
     assert_eq!(set_nickname(&mut a.alice, "채팅앨리스").await.status(), 200);
     assert_eq!(set_nickname(&mut a.bob, "채팅밥").await.status(), 200);
@@ -828,9 +825,7 @@ async fn chat_cooldown_sse_live_replay_and_thirty_day_retention() {
     assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/chat/{second_chat_id}"), "{}").await.status(), 403);
     assert_eq!(a.operator.send(Method::DELETE, &format!("/v1/community/chat/{second_chat_id}"), "{}").await.status(), 204);
 
-    a.harness.clock.advance_ms(15 * DAY_MS);
-    assert_eq!(a.alice.get(&format!("{}/v1/session", a.base)).await.status(), 200);
-    a.harness.clock.advance_ms(16 * DAY_MS);
+    a.harness.clock.advance_ms(7 * DAY_MS);
     let after_expiry: Value = a.alice.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
     assert!(after_expiry["messages"].as_array().unwrap().is_empty());
 
@@ -1596,7 +1591,7 @@ async fn operator_only_chat_author_sanction_and_non_operator_sanctions_forbidden
 }
 
 #[tokio::test]
-async fn chat_thirty_day_retention_and_withdrawal_clean_up_votes_and_replies() {
+async fn chat_seven_day_retention_and_withdrawal_clean_up_votes_and_replies() {
     let mut a = arena().await;
     assert_eq!(set_nickname(&mut a.alice, "보존앨리스").await.status(), 200);
     assert_eq!(set_nickname(&mut a.bob, "탈퇴투표밥").await.status(), 200);
@@ -1627,10 +1622,7 @@ async fn chat_thirty_day_retention_and_withdrawal_clean_up_votes_and_replies() {
         .unwrap();
     assert_eq!(bob_votes, 0);
 
-    a.harness.clock.advance_ms(15 * DAY_MS);
-    assert_eq!(a.alice.get(&format!("{}/v1/session", a.base)).await.status(), 200);
-    assert_eq!(a.carol.get(&format!("{}/v1/session", a.base)).await.status(), 200);
-    a.harness.clock.advance_ms(5 * DAY_MS);
+    a.harness.clock.advance_ms(4 * DAY_MS);
 
     let m3: Value = a
         .alice
@@ -1642,9 +1634,7 @@ async fn chat_thirty_day_retention_and_withdrawal_clean_up_votes_and_replies() {
     let m3_id = m3["message"]["id"].as_i64().unwrap();
     assert_eq!(a.carol.post(&format!("/v1/community/chat/{m3_id}/vote"), "{}").await.status(), 200);
 
-    a.harness.clock.advance_ms(11 * DAY_MS);
-    assert_eq!(a.alice.get(&format!("{}/v1/session", a.base)).await.status(), 200);
-    assert_eq!(a.carol.get(&format!("{}/v1/session", a.base)).await.status(), 200);
+    a.harness.clock.advance_ms(3 * DAY_MS);
 
     let pre_purge_list: Value = a.alice.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
     let m3_pre_purge = pre_purge_list["messages"].as_array().unwrap().iter().find(|m| m["id"] == m3_id).unwrap();
@@ -1669,9 +1659,12 @@ async fn chat_thirty_day_retention_and_withdrawal_clean_up_votes_and_replies() {
     assert!(m3_view["replyTo"].is_null());
     assert_eq!(m3_view["voteCount"], 1);
 
-    a.harness.clock.advance_ms(15 * DAY_MS);
-    assert_eq!(a.alice.get(&format!("{}/v1/session", a.base)).await.status(), 200);
-    a.harness.clock.advance_ms(5 * DAY_MS);
+    a.harness.clock.advance_ms(4 * DAY_MS - 1);
+    let last_moment: Value = a.alice.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    assert!(last_moment["messages"].as_array().unwrap().iter().any(|m| m["id"] == m3_id));
+    a.harness.clock.advance_ms(1);
+    let expired: Value = a.alice.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    assert!(!expired["messages"].as_array().unwrap().iter().any(|m| m["id"] == m3_id));
     assert_eq!(a.alice.post("/v1/community/chat", &json!({ "body": "최종 정리 M5" }).to_string()).await.status(), 201);
 
     let m3_count_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM community_chat_messages WHERE id = $1").bind(m3_id).fetch_one(&pool).await.unwrap();
@@ -1735,7 +1728,7 @@ async fn chat_image_daily_limit_counts_deleted_messages_and_expired_images_are_p
             let chat_id = sent.json::<Value>().await.unwrap()["message"]["id"].as_i64().unwrap();
             assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/chat/{chat_id}"), "{}").await.status(), 204);
         }
-        a.harness.clock.advance_ms(3_000);
+        a.harness.clock.advance_ms(6_000);
     }
     let one_more = uploaded_image_id(&mut a.alice).await;
     let over_limit = json!({ "body": "", "imageId": one_more }).to_string();
@@ -1743,9 +1736,219 @@ async fn chat_image_daily_limit_counts_deleted_messages_and_expired_images_are_p
     a.harness.clock.advance_ms(DAY_MS);
     assert_eq!(a.alice.post("/v1/community/chat", &over_limit).await.status(), 201);
 
-    a.harness.clock.advance_ms(15 * DAY_MS);
-    assert_eq!(a.alice.get(&format!("{}/v1/session", a.base)).await.status(), 200);
-    a.harness.clock.advance_ms(15 * DAY_MS);
+    a.harness.clock.advance_ms(7 * DAY_MS);
     assert_eq!(a.alice.post("/v1/community/chat", &json!({ "body": "정리" }).to_string()).await.status(), 201);
     assert_eq!(a.alice.get(&format!("{}/v1/community/images/{first_image}", a.base)).await.status(), 404);
+}
+
+async fn say(browser: &mut Browser, body: &str) -> i64 {
+    let sent = browser.post("/v1/community/chat", &json!({ "body": body }).to_string()).await;
+    assert_eq!(sent.status(), 201, "{body}");
+    sent.json::<Value>().await.unwrap()["message"]["id"].as_i64().unwrap()
+}
+
+async fn count_scope(operator: &mut Browser, scope: Value) -> Value {
+    let counted = operator.post("/v1/ops/community/chat/count", &json!({ "scope": scope }).to_string()).await;
+    assert_eq!(counted.status(), 200);
+    counted.json().await.unwrap()
+}
+
+async fn erase_scope(operator: &mut Browser, scope: Value, as_of_ms: &Value) -> i64 {
+    let erased = operator.post("/v1/ops/community/chat/erase", &json!({ "scope": scope, "asOfMs": as_of_ms }).to_string()).await;
+    assert_eq!(erased.status(), 200);
+    erased.json::<Value>().await.unwrap()["erased"].as_i64().unwrap()
+}
+
+async fn ops_chat_bodies(operator: &mut Browser, query: &str) -> Vec<String> {
+    let url = format!("{}/v1/ops/community/chat{query}", operator.base);
+    let page: Value = operator.get(&url).await.json().await.unwrap();
+    page["messages"].as_array().unwrap().iter().map(|message| message["body"].as_str().unwrap().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn operator_erases_chat_by_time_range_without_touching_messages_sent_after_the_count() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "앨리스").await.status(), 200);
+    for (body, then_ms) in [("나흘 전", 2 * DAY_MS), ("이틀 전", 36 * 3_600_000), ("열두 시간 전", 12 * 3_600_000 - 1_800_000), ("반 시간 전", 1_800_000)] {
+        say(&mut a.alice, body).await;
+        a.harness.clock.advance_ms(then_ms);
+    }
+
+    for (scope, expected) in [
+        (json!({ "kind": "recent", "hours": 1 }), 1),
+        (json!({ "kind": "recent", "hours": 24 }), 2),
+        (json!({ "kind": "older", "days": 1 }), 2),
+        (json!({ "kind": "older", "days": 3 }), 1),
+        (json!({ "kind": "all" }), 4),
+    ] {
+        assert_eq!(count_scope(&mut a.operator, scope.clone()).await["count"], expected, "{scope}");
+    }
+
+    let recent = json!({ "kind": "recent", "hours": 1 });
+    let counted = count_scope(&mut a.operator, recent.clone()).await;
+    a.harness.clock.advance_ms(5_000);
+    say(&mut a.alice, "확인하는 사이에 온 말").await;
+    assert_eq!(erase_scope(&mut a.operator, recent, &counted["asOfMs"]).await, 1);
+    assert_eq!(ops_chat_bodies(&mut a.operator, "").await, ["확인하는 사이에 온 말", "열두 시간 전", "이틀 전", "나흘 전"]);
+
+    let older = json!({ "kind": "older", "days": 3 });
+    let counted = count_scope(&mut a.operator, older.clone()).await;
+    assert_eq!(erase_scope(&mut a.operator, older, &counted["asOfMs"]).await, 1);
+    let all = json!({ "kind": "all" });
+    let counted = count_scope(&mut a.operator, all.clone()).await;
+    assert_eq!(erase_scope(&mut a.operator, all.clone(), &counted["asOfMs"]).await, 3);
+    assert_eq!(erase_scope(&mut a.operator, all, &counted["asOfMs"]).await, 0);
+    assert!(ops_chat_bodies(&mut a.operator, "").await.is_empty());
+
+    let audit: AuditPage = a.operator.get(&format!("{}/v1/audit", a.base)).await.json().await.unwrap();
+    let events: Vec<AuditEvent> = audit.records.into_iter().map(|record| record.entry().unwrap().event).collect();
+    let mut erased: Vec<(String, u32)> = events
+        .iter()
+        .filter_map(|event| match event {
+            AuditEvent::ChatErased { scope, messages } => Some((scope.clone(), *messages)),
+            _ => None,
+        })
+        .collect();
+    erased.sort();
+    assert_eq!(erased, [("all".to_owned(), 3), ("older_3d".to_owned(), 1), ("recent_1h".to_owned(), 1)]);
+}
+
+#[tokio::test]
+async fn operator_erases_one_authors_chat_at_once_from_every_screen_and_from_the_database() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "도배꾼").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.bob, "밥").await.status(), 200);
+    let first = say(&mut a.alice, "광고 하나").await;
+    let reply = a.bob.post("/v1/community/chat", &json!({ "body": "그만하세요", "replyToId": first }).to_string()).await;
+    assert_eq!(reply.status(), 201);
+    a.harness.clock.advance_ms(3_000);
+    let second = say(&mut a.alice, "광고 둘").await;
+    report_target(&mut a.bob, "chat", &first.to_string()).await;
+
+    assert_eq!(ops_chat_bodies(&mut a.operator, "?q=%EB%8F%84%EB%B0%B0%EA%BE%BC").await, ["광고 둘", "광고 하나"]);
+    assert_eq!(ops_chat_bodies(&mut a.operator, "?q=100%25").await, Vec::<String>::new());
+    let detail: Value = a.operator.get(&format!("{}/v1/ops/community/chat/{first}", a.base)).await.json().await.unwrap();
+    assert_eq!(detail["authorMessageCount"], 2);
+    assert_eq!(detail["conversation"].as_array().unwrap().iter().map(|m| m["body"].as_str().unwrap()).collect::<Vec<_>>(), ["광고 하나", "그만하세요", "광고 둘"]);
+    assert_eq!(detail["conversation"][0]["reportCount"], 1);
+
+    let mut sse = open_sse(&a.bob, "/v1/live", None).await;
+    let mut buf = String::new();
+    read_sse_frame(&mut sse, &mut buf).await;
+    let scope = json!({ "kind": "author", "accountId": a.alice_account.to_base64url() });
+    let counted = count_scope(&mut a.operator, scope.clone()).await;
+    assert_eq!((counted["count"].as_i64(), counted["reportedCount"].as_i64()), (Some(2), Some(1)));
+    assert_eq!(erase_scope(&mut a.operator, scope, &counted["asOfMs"]).await, 2);
+    let (_, event, data) = read_sse_frame(&mut sse, &mut buf).await;
+    assert_eq!(event.as_deref(), Some("chat_deleted"));
+    assert_eq!(serde_json::from_str::<Value>(&data).unwrap()["ids"], json!([first, second]));
+
+    let seen: Value = a.bob.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    assert_eq!(seen["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(seen["messages"][0]["replyTo"]["status"], "unavailable");
+    let states = review_states(&mut a.operator, &first.to_string()).await;
+    assert!(!states.is_empty() && states.iter().all(|(status, _, _)| status == "reviewed"));
+    let reports: Value = a.operator.get(&format!("{}/v1/ops/community/reports", a.base)).await.json().await.unwrap();
+    assert!(reports["reports"][0]["targetPreview"].is_null());
+
+    let pool = SqlitePool::connect_with(SqliteConnectOptions::new().filename(a.harness.database.sqlite_path().unwrap()).read_only(true)).await.unwrap();
+    let kept: Vec<String> = sqlx::query_scalar("SELECT body FROM community_chat_messages ORDER BY id").fetch_all(&pool).await.unwrap();
+    assert_eq!(kept, ["", "그만하세요", ""]);
+}
+
+#[tokio::test]
+async fn erasing_chat_needs_an_operator_and_a_known_range() {
+    let mut a = arena().await;
+    let body = json!({ "scope": { "kind": "all" } }).to_string();
+    let erase = json!({ "scope": { "kind": "all" }, "asOfMs": 0 }).to_string();
+    assert_eq!(a.alice.get(&format!("{}/v1/ops/community/chat", a.base)).await.status(), 403);
+    assert_eq!(a.alice.get(&format!("{}/v1/ops/community/chat/1", a.base)).await.status(), 403);
+    assert_eq!(a.alice.post("/v1/ops/community/chat/count", &body).await.status(), 403);
+    assert_eq!(a.alice.post("/v1/ops/community/chat/erase", &erase).await.status(), 403);
+    for scope in [
+        json!({ "kind": "recent", "hours": 2 }),
+        json!({ "kind": "older", "days": 0 }),
+        json!({ "kind": "messages", "ids": [] }),
+        json!({ "kind": "messages", "ids": (0..201).collect::<Vec<i64>>() }),
+        json!({ "kind": "author", "accountId": " " }),
+    ] {
+        let refused = a.operator.post("/v1/ops/community/chat/erase", &json!({ "scope": scope, "asOfMs": 0 }).to_string()).await;
+        assert_eq!(refused.status(), 400, "{scope}");
+    }
+    let future = json!({ "scope": { "kind": "all" }, "asOfMs": i64::MAX }).to_string();
+    assert_eq!(a.operator.post("/v1/ops/community/chat/erase", &future).await.status(), 400);
+    assert_eq!(a.operator.get(&format!("{}/v1/ops/community/chat/999", a.base)).await.status(), 404);
+}
+
+async fn refused_chat(browser: &mut Browser, body: &str) -> Value {
+    let refused = browser.post("/v1/community/chat", &json!({ "body": body }).to_string()).await;
+    assert_eq!(refused.status(), 403, "{body}");
+    refused.json().await.unwrap()
+}
+
+async fn chat_pauses(operator: &mut Browser) -> Vec<Value> {
+    let url = format!("{}/v1/ops/community/sanctions", operator.base);
+    let page: Value = operator.get(&url).await.json().await.unwrap();
+    page["chatPauses"].as_array().unwrap().clone()
+}
+
+#[tokio::test]
+async fn repeated_chat_is_paused_longer_each_time_and_only_for_chat() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "도배꾼").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.bob, "밥").await.status(), 200);
+    for body in ["무료 추천방 오세요", "무료추천방 오세요!", "무료 추천방, 오세요"] {
+        say(&mut a.alice, body).await;
+        a.harness.clock.advance_ms(3_000);
+    }
+    for (step, pause_ms) in [(1, 60_000), (2, 600_000), (3, 3_600_000)] {
+        let refused = refused_chat(&mut a.alice, "무료 추천방 오세요~").await;
+        assert_eq!(refused["code"], "chat_paused");
+        assert!(refused["message"].as_str().unwrap().starts_with("같은 말을 되풀이해 채팅을 잠시 멈췄습니다."));
+        let pauses = chat_pauses(&mut a.operator).await;
+        assert_eq!(pauses.len(), step);
+        assert_eq!((pauses[0]["step"].as_u64(), pauses[0]["authorName"].as_str(), pauses[0]["active"].as_bool()), (Some(step as u64), Some("도배꾼"), Some(true)));
+        assert_eq!(pauses[0]["untilMs"].as_i64().unwrap() - pauses[0]["startedAtMs"].as_i64().unwrap(), pause_ms);
+        write_post(&mut a.alice, &format!("글은 쓸 수 있다 {step}")).await;
+        a.harness.clock.advance_ms(pause_ms - 1);
+        refused_chat(&mut a.alice, "다른 말도 아직 막힌다").await;
+        assert_eq!(chat_pauses(&mut a.operator).await.len(), step);
+        a.harness.clock.advance_ms(1);
+        for _ in 0..if step == 2 { 3 } else { 0 } {
+            say(&mut a.alice, "무료 추천방 오세요").await;
+            a.harness.clock.advance_ms(3_000);
+        }
+    }
+    say(&mut a.bob, "다른 사람은 그대로 쓴다").await;
+    say(&mut a.alice, "풀린 뒤에는 보낼 수 있다").await;
+}
+
+#[tokio::test]
+async fn bursts_pause_members_but_not_operators_and_a_lifted_pause_is_forgiven() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "수다쟁이").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.operator, "레오").await.status(), 200);
+    for turn in 0..10 {
+        say(&mut a.alice, &format!("서로 다른 말 {turn}")).await;
+        say(&mut a.operator, "운영자가 되풀이하는 안내").await;
+        a.harness.clock.advance_ms(3_000);
+    }
+    say(&mut a.operator, "운영자가 되풀이하는 안내").await;
+    assert!(refused_chat(&mut a.alice, "열한 번째 말").await["message"].as_str().unwrap().starts_with("너무 자주 보내"));
+
+    let id = chat_pauses(&mut a.operator).await[0]["id"].as_str().unwrap().to_owned();
+    let path = format!("/v1/ops/community/chat-pauses/{id}");
+    assert_eq!(a.bob.send(Method::DELETE, &path, "{}").await.status(), 403);
+    assert_eq!(a.operator.send(Method::DELETE, &path, "{}").await.status(), 204);
+    assert_eq!(a.operator.send(Method::DELETE, &path, "{}").await.status(), 404);
+    for turn in 0..10 {
+        say(&mut a.alice, &format!("풀린 뒤의 말 {turn}")).await;
+        a.harness.clock.advance_ms(3_000);
+    }
+    refused_chat(&mut a.alice, "다시 열한 번째 말").await;
+    assert_eq!(chat_pauses(&mut a.operator).await[0]["step"], 1);
+
+    a.harness.clock.advance_ms(7 * DAY_MS);
+    say(&mut a.alice, "오랜만입니다").await;
+    assert!(chat_pauses(&mut a.operator).await.is_empty());
 }

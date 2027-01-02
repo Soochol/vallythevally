@@ -161,7 +161,7 @@ async fn muted_deleted_hidden_and_expired_calls_are_not_counted() {
     sqlx::query("UPDATE community_chat_messages SET hidden = 1 WHERE id = $1").bind(hidden).execute(&pool).await.unwrap();
     assert_eq!(unseen(&mut alice).await, vec![expired, kept]);
 
-    sqlx::query("UPDATE community_chat_messages SET created_at_ms = $2 WHERE id = $1").bind(expired).bind(harness.now_ms() - 30 * DAY_MS).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE community_chat_messages SET created_at_ms = $2 WHERE id = $1").bind(expired).bind(harness.now_ms() - 7 * DAY_MS).execute(&pool).await.unwrap();
     assert_eq!(unseen(&mut alice).await, vec![kept]);
     assert_eq!(message(&mut alice, kept).await["callsMe"], true);
 }

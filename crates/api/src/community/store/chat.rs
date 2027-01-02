@@ -3,16 +3,19 @@ use super::super::mention::render_mentions;
 use super::super::model::{ChatAuthorSanctionView, ChatMentionView, ChatMessageView, ChatReplyView, PostImageView};
 use super::super::policy::{CHAT_COOLDOWN_MS, CHAT_IMAGE_EXCERPT, CHAT_IMAGE_MAX_BYTES, CHAT_IMAGES_PER_DAY, CHAT_REPLY_EXCERPT_MAX_CHARS, CHAT_RETENTION_MS, CHAT_SELF_DELETE_WINDOW_MS};
 use super::level::{DEFAULT_USER_DISPLAY_NAME, author_summary_of, load_author_levels_batch};
+use super::chat_erase::erase_chats_in;
+use super::chat_pause::{ChatPause, active_pause_in, pause_if_flooding_in};
 use super::{
     CommunityWriteError, active_sanction_in, current_nickname_in, insert_live_event_in, is_muted, is_operator_key, parse_sanction_view_row, purge_expired_chat_in, resolve_public_names,
 };
 use crate::store::{Store, Verdict};
+use contract::device::DeviceKeyFingerprint;
 use contract::ticket::AccountId;
 use sqlx::{QueryBuilder, Row, Sqlite, SqliteConnection};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 const DAY_MS: i64 = 86_400_000;
-const CHAT_SELECT_COLS: &str = "m.id, m.account_id, m.author_name_snapshot, m.body, m.hidden, m.vote_count, m.reply_to_id, m.image_id, m.created_at_ms";
+pub(super) const CHAT_SELECT_COLS: &str = "m.id, m.account_id, m.author_name_snapshot, m.body, m.hidden, m.vote_count, m.reply_to_id, m.image_id, m.created_at_ms";
 
 pub(crate) struct CreatedChat {
     pub(crate) id: i64,
@@ -32,9 +35,9 @@ pub(crate) struct ChatVoteOutcome {
     pub(crate) live_event: LiveRecord,
 }
 
-struct ChatRow {
-    id: i64,
-    account_id: Option<String>,
+pub(super) struct ChatRow {
+    pub(super) id: i64,
+    pub(super) account_id: Option<String>,
     author_name_snapshot: String,
     body: String,
     hidden: bool,
@@ -53,7 +56,7 @@ struct ReplyTargetRow {
     created_at_ms: i64,
 }
 
-fn chat_row_from_sqlite(row: &sqlx::sqlite::SqliteRow) -> Result<ChatRow, sqlx::Error> {
+pub(super) fn chat_row_from_sqlite(row: &sqlx::sqlite::SqliteRow) -> Result<ChatRow, sqlx::Error> {
     Ok(ChatRow {
         id: row.try_get("id")?,
         account_id: row.try_get("account_id")?,
@@ -262,7 +265,7 @@ async fn check_chat_image_in(connection: &mut SqliteConnection, author_key: &str
     Ok(None)
 }
 
-async fn project_chat_messages(
+pub(super) async fn project_chat_messages(
     store: &Store,
     rows: Vec<ChatRow>,
     viewer: AccountId,
@@ -522,6 +525,9 @@ pub(crate) async fn send_chat(
                 if let Some(reason) = active_sanction_in(connection, &author_key, now_ms).await? {
                     return Ok(Verdict::Rollback(Err(CommunityWriteError::Sanctioned(reason))));
                 }
+                if !author_is_operator && let Some(ChatPause { reason, until_ms }) = active_pause_in(connection, &author_key, now_ms).await? {
+                    return Ok(Verdict::Rollback(Err(CommunityWriteError::ChatPaused { reason, until_ms })));
+                }
                 let last_ms: Option<i64> = sqlx::query_scalar(
                     "SELECT MAX(created_at_ms) FROM community_chat_messages WHERE account_id = $1 AND deleted_at_ms IS NULL",
                 )
@@ -564,6 +570,10 @@ pub(crate) async fn send_chat(
                     && let Some(refusal) = check_chat_image_in(connection, &author_key, image_id, now_ms).await?
                 {
                     return Ok(Verdict::Rollback(Err(refusal)));
+                }
+
+                if !author_is_operator && let Some(ChatPause { reason, until_ms }) = pause_if_flooding_in(connection, &author_key, &body, now_ms).await? {
+                    return Ok(Verdict::Commit(Err(CommunityWriteError::ChatPaused { reason, until_ms })));
                 }
 
                 let author_name = current_nickname_in(connection, author, author_name).await?;
@@ -645,7 +655,7 @@ pub(crate) async fn toggle_chat_vote(store: &Store, actor: AccountId, chat_id: i
         .await?
 }
 
-pub(crate) async fn delete_chat(store: &Store, actor: AccountId, is_operator: bool, chat_id: i64, now_ms: i64) -> Result<LiveRecord, CommunityWriteError> {
+pub(crate) async fn delete_chat(store: &Store, actor: AccountId, is_operator: bool, device_key: Option<DeviceKeyFingerprint>, chat_id: i64, now_ms: i64) -> Result<LiveRecord, CommunityWriteError> {
     let actor_key = actor.to_base64url();
     store
         .synced(move |connection| {
@@ -659,13 +669,15 @@ pub(crate) async fn delete_chat(store: &Store, actor: AccountId, is_operator: bo
                 let Some((owner, created_at_ms)) = row else {
                     return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                 };
-                if !is_operator {
-                    if owner.as_deref() != Some(actor_key.as_str()) {
-                        return Ok(Verdict::Rollback(Err(CommunityWriteError::Forbidden("본인 채팅만 삭제할 수 있습니다"))));
-                    }
-                    if now_ms - created_at_ms > CHAT_SELF_DELETE_WINDOW_MS {
-                        return Ok(Verdict::Rollback(Err(CommunityWriteError::Forbidden("채팅 삭제 가능 시간(2분)이 지났습니다"))));
-                    }
+                if is_operator {
+                    let live_event = erase_chats_in(connection, actor, device_key, "messages", &[chat_id], now_ms).await?;
+                    return Ok(Verdict::Commit(Ok(live_event)));
+                }
+                if owner.as_deref() != Some(actor_key.as_str()) {
+                    return Ok(Verdict::Rollback(Err(CommunityWriteError::Forbidden("본인 채팅만 삭제할 수 있습니다"))));
+                }
+                if now_ms - created_at_ms > CHAT_SELF_DELETE_WINDOW_MS {
+                    return Ok(Verdict::Rollback(Err(CommunityWriteError::Forbidden("채팅 삭제 가능 시간(2분)이 지났습니다"))));
                 }
                 sqlx::query("UPDATE community_chat_messages SET deleted_at_ms = $1, hidden = 1 WHERE id = $2")
                     .bind(now_ms)

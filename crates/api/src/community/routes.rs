@@ -2,6 +2,7 @@ use super::image::{ImageError, ImageFormat, sanitize_image};
 use super::live::{ConnectionGuard, LiveRecord};
 use super::mention::validate_mentions;
 use super::model::{
+    ChatEraseScope, CountChatRequest, CountChatResponse, EraseChatRequest, EraseChatResponse, OpsChatDetailResponse, OpsChatListResponse,
     BroadcastListResponse, BroadcastResponse, ChatCallsResponse, ChatListResponse, CommunityProfileResponse, CreateBroadcastRequest, CreateCommentRequest, CreateCommentResponse, CreateMuteRequest, CreatePostRequest,
     CreatePostResponse, CreateReportRequest, CreateReportResponse, CreateSanctionRequest, FeedSort, HidePostRequest, HidePostResponse, ImageUploadResponse, InboxResponse, LiveFocusRequest,
     MarkChatCallsSeenRequest, MarkInboxReadRequest, MuteListResponse, MyLevelResponse, OpsReportsResponse, PickPostRequest, PickPostResponse, PostCategory, PostDetailResponse, PostKind, PostListResponse,
@@ -9,13 +10,14 @@ use super::model::{
 };
 use super::policy::{
     DEFAULT_BROADCAST_HOURS, DISCLAIMER, MAX_BROADCAST_HOURS, validate_broadcast_content, validate_chat_body, validate_comment_body, validate_nickname, validate_report_reason,
-    validate_sanction_reason, validate_symbol, validate_user_post,
+    validate_chat_erase_scope, validate_sanction_reason, validate_symbol, validate_user_post,
 };
-use super::store::{self, CommunityWriteError, OutgoingChat, PostFilter};
+use super::store::{self, CommunityWriteError, OpsChatFilter, OutgoingChat, PostFilter};
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
 use crate::read_limit::ReadClass;
 use crate::store::SessionRecord;
+use crate::store::ai::kst_time;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::header::{CONTENT_TYPE, HeaderName};
@@ -75,9 +77,14 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/v1/ops/community/comments/{id}/hide", post(ops_hide_comment))
         .route("/v1/ops/community/posts/{id}/resolve-reports", post(ops_resolve_reports))
         .route("/v1/ops/community/comments/{id}/resolve-reports", post(ops_resolve_comment_reports))
+        .route("/v1/ops/community/chat", get(ops_list_chat))
+        .route("/v1/ops/community/chat/count", post(ops_count_chat))
+        .route("/v1/ops/community/chat/erase", post(ops_erase_chat))
+        .route("/v1/ops/community/chat/{id}", get(ops_get_chat))
         .route("/v1/ops/community/chat/{id}/resolve-reports", post(ops_resolve_chat_reports))
         .route("/v1/ops/community/sanctions", get(ops_list_sanctions).post(ops_create_sanction))
         .route("/v1/ops/community/sanctions/{id}", delete(ops_lift_sanction))
+        .route("/v1/ops/community/chat-pauses/{id}", delete(ops_lift_chat_pause))
         .layer(DefaultBodyLimit::max(COMMUNITY_JSON_BODY_LIMIT));
 
     community.merge(image_uploads)
@@ -88,6 +95,10 @@ fn map_write_error(error: CommunityWriteError) -> ApiError {
         CommunityWriteError::NotFound => ApiError::not_found(),
         CommunityWriteError::Forbidden(message) => ApiError::forbidden_action(message),
         CommunityWriteError::Sanctioned(reason) => ApiError::sanctioned(format!("활동이 제한되었습니다: {reason}")),
+        CommunityWriteError::ChatPaused { reason, until_ms } => {
+            let secs = kst_time(until_ms + 999).kst_time_of_day().secs();
+            ApiError::chat_paused(format!("{} 채팅을 잠시 멈췄습니다. {:02}:{:02}:{:02}부터 다시 보낼 수 있습니다", reason.explanation(), secs / 3_600, secs / 60 % 60, secs % 60))
+        }
         CommunityWriteError::Conflict(code, message) => ApiError::conflict(code, message),
         CommunityWriteError::Invalid(message) => ApiError::invalid_request(message),
         CommunityWriteError::Cooldown(wait_ms) => ApiError::too_many_requests_after(wait_ms),
@@ -393,7 +404,7 @@ async fn delete_chat(State(state): Shared, Path(id): Path<i64>, headers: HeaderM
     state.require_same_origin_json(&headers)?;
     let (_, session) = state.session(&headers).await?;
     let is_operator = state.roles().is_operator(session.account);
-    let live_event = store::delete_chat(&state.store, session.account, is_operator, id, state.clock.now_ms())
+    let live_event = store::delete_chat(&state.store, session.account, is_operator, session.device_key.map(|key| key.fingerprint()), id, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     state.live_hub.publish(live_event);
@@ -778,10 +789,74 @@ async fn ops_resolve_chat_reports(State(state): Shared, Path(id): Path<String>, 
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OpsChatQuery {
+    limit: Option<usize>,
+    before: Option<i64>,
+    q: Option<String>,
+}
+
+async fn ops_list_chat(State(state): Shared, Query(query): Query<OpsChatQuery>, headers: HeaderMap) -> Result<Json<OpsChatListResponse>, ApiError> {
+    let session = require_operator(&state, &headers).await?;
+    let filter = OpsChatFilter {
+        limit: query.limit.unwrap_or(50).clamp(1, 200),
+        before: query.before,
+        text: query.q.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty()),
+    };
+    Ok(Json(store::list_ops_chat(&state.store, session.account, filter, state.clock.now_ms(), &state.config.operator.accounts).await?))
+}
+
+async fn ops_get_chat(State(state): Shared, Path(id): Path<i64>, headers: HeaderMap) -> Result<Json<OpsChatDetailResponse>, ApiError> {
+    let session = require_operator(&state, &headers).await?;
+    store::get_ops_chat(&state.store, session.account, id, state.clock.now_ms(), &state.config.operator.accounts)
+        .await?
+        .map(Json)
+        .ok_or_else(ApiError::not_found)
+}
+
+fn checked_scope(scope: ChatEraseScope) -> Result<ChatEraseScope, ApiError> {
+    validate_chat_erase_scope(&scope).map_err(ApiError::invalid_request)?;
+    Ok(scope)
+}
+
+async fn ops_count_chat(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Json<CountChatResponse>, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let _ = require_operator(&state, &headers).await?;
+    let request: CountChatRequest = parse_body(&body)?;
+    let scope = checked_scope(request.scope)?;
+    Ok(Json(store::count_erasable_chats(&state.store, scope, state.clock.now_ms()).await?))
+}
+
+async fn ops_erase_chat(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Json<EraseChatResponse>, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let session = require_operator(&state, &headers).await?;
+    let request: EraseChatRequest = parse_body(&body)?;
+    let scope = checked_scope(request.scope)?;
+    let now_ms = state.clock.now_ms();
+    if request.as_of_ms > now_ms {
+        return Err(ApiError::invalid_request("기준 시각이 맞지 않습니다"));
+    }
+    let erased = store::erase_chats(&state.store, session.account, session.device_key.map(|key| key.fingerprint()), scope, request.as_of_ms, now_ms).await?;
+    if let Some(event) = erased.live_event {
+        state.live_hub.publish(event);
+    }
+    Ok(Json(EraseChatResponse { erased: erased.count }))
+}
+
 async fn ops_list_sanctions(State(state): Shared, headers: HeaderMap) -> Result<Json<SanctionListResponse>, ApiError> {
     let _ = require_operator(&state, &headers).await?;
-    let sanctions = store::list_sanctions(&state.store, state.clock.now_ms()).await?;
-    Ok(Json(SanctionListResponse { sanctions }))
+    let now_ms = state.clock.now_ms();
+    let sanctions = store::list_sanctions(&state.store, now_ms).await?;
+    let chat_pauses = store::list_chat_pauses(&state.store, now_ms).await?;
+    Ok(Json(SanctionListResponse { sanctions, chat_pauses }))
+}
+
+async fn ops_lift_chat_pause(State(state): Shared, Path(id): Path<String>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let _ = require_operator(&state, &headers).await?;
+    store::lift_chat_pause(&state.store, id, state.clock.now_ms()).await.map_err(map_write_error)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn ops_create_sanction(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<(StatusCode, Json<SanctionResponse>), ApiError> {

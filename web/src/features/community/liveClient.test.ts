@@ -255,7 +255,7 @@ describe("liveClient", () => {
     client.stop();
   });
 
-  it("handles chat_voted events and ready onlineCount", () => {
+  it("handles chat_deleted and chat_voted events and ready onlineCount", () => {
     const source = new FakeEventSource();
     const events: LiveEvent[] = [];
     const client = createLiveClient({
@@ -269,6 +269,10 @@ describe("liveClient", () => {
     source.emit("ready", { connectionId: "conn-7", onlineCount: 42 });
     expect(useCommPanelStore.getState().onlineCount).toBe(42);
 
+    source.emit("chat_deleted", { id: 3 });
+    source.emit("chat_deleted", { id: 4, ids: [4, 5] });
+    expect(events).toContainEqual({ type: "chat_deleted", ids: [3] });
+    expect(events).toContainEqual({ type: "chat_deleted", ids: [4, 5] });
     source.emit("chat_voted", { id: 10, voteCount: 5 });
     expect(events).toContainEqual({ type: "chat_voted", id: 10, voteCount: 5 });
 

@@ -49,7 +49,7 @@ test("1~12자 안내, 공개·채팅 보관 안내 문구, 이용 규칙 링크�
 
   const dialog = screen.getByRole("dialog", { name: "커뮤니티 닉네임 정하기" });
   expect(dialog.textContent).toContain("(1~12자)");
-  expect(dialog.textContent).toContain("닉네임과 글은 다른 사용자에게 공개됩니다. 채팅은 30일 뒤 지워집니다.");
+  expect(dialog.textContent).toContain("닉네임과 글은 다른 사용자에게 공개됩니다. 채팅은 7일 뒤 지워집니다.");
 
   const rulesLink = screen.getByRole("link", { name: "커뮤니티 이용 규칙" });
   expect(rulesLink.getAttribute("href")).toBe("/terms.html#community");

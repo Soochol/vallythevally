@@ -33,7 +33,7 @@ export function useCommunityLiveSync() {
       import("./chatCache"),
       import("../../stores/chatSound"),
     ])
-      .then(([{ fetchInbox, fetchMutedAccounts }, { liveClient }, { patchChatVote, removeChatMessage, upsertChatMessage }, { soundChat }]) => {
+      .then(([{ fetchInbox, fetchMutedAccounts }, { liveClient }, { patchChatVote, removeChatMessages, upsertChatMessage }, { soundChat }]) => {
         if (cancelled) return;
         const syncInbox = () =>
           queryClient
@@ -76,9 +76,9 @@ export function useCommunityLiveSync() {
             }
             case "chat_deleted":
               queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
-                removeChatMessage(prev, event.id),
+                removeChatMessages(prev, event.ids),
               );
-              dropUnseenCalls(queryClient, [event.id]);
+              dropUnseenCalls(queryClient, event.ids);
               break;
             case "chat_calls_seen":
               dropUnseenCalls(queryClient, event.ids);

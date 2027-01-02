@@ -3,7 +3,7 @@ import type { ChatListResponse, ChatMessageItem } from "../../api/community";
 import {
   patchChatAuthorSanction,
   patchChatVote,
-  removeChatMessage,
+  removeChatMessages,
   removeMutedAuthorFromChat,
   upsertChatMessage,
 } from "./chatCache";
@@ -54,7 +54,7 @@ describe("chatCache", () => {
     })!;
     expect(sanctioned.messages.find((m) => m.id === 2)?.authorSanction?.duration).toBe("7d");
 
-    const afterDelete = removeChatMessage(sanctioned, 1)!;
+    const afterDelete = removeChatMessages(sanctioned, [1])!;
     expect(afterDelete.messages.map((m) => m.id)).toEqual([2, 3]);
     expect(afterDelete.messages.find((m) => m.id === 2)?.replyTo).toEqual({
       status: "unavailable",
@@ -64,6 +64,13 @@ describe("chatCache", () => {
     const afterMute = removeMutedAuthorFromChat(initial, "acct-a")!;
     expect(afterMute.messages.map((m) => m.id)).toEqual([2]);
     expect(afterMute.messages[0]?.replyTo).toEqual({ status: "unavailable", id: null });
+  });
+
+  it("한꺼번에 지운 메시지를 모두 빼고 그 메시지에 단 답장은 원문을 가린다", () => {
+    const before: ChatListResponse = { onlineCount: 2, messages: [msg(1), msg(2), msg(3, { replyTo: { status: "available", id: 2, authorName: "앨리스", excerpt: "메시지 2" } })] };
+    const after = removeChatMessages(before, [1, 2])!;
+    expect(after.messages.map((m) => m.id)).toEqual([3]);
+    expect(after.messages[0]?.replyTo).toEqual({ status: "unavailable", id: null });
   });
 
   it("이름을 바꾼 사람의 새 말이 오면 그 사람의 앞선 말과 답장 머리도 새 이름으로 바꾼다", () => {

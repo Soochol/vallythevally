@@ -1,4 +1,4 @@
-use super::model::{PostCategory, PostKind};
+use super::model::{ChatEraseScope, PostCategory, PostKind};
 
 pub const DISCLAIMER: &str = "사용자 의견이며 투자 권유가 아닙니다";
 pub const WITHDRAWN_AUTHOR_NAME: &str = "탈퇴한 사용자";
@@ -22,8 +22,11 @@ pub const CHAT_IMAGES_PER_DAY: i64 = 30;
 pub const CHAT_IMAGE_EXCERPT: &str = "그림";
 pub const CHAT_REPLY_EXCERPT_MAX_CHARS: usize = 80;
 pub const CHAT_COOLDOWN_MS: i64 = 3_000;
-pub const CHAT_RETENTION_MS: i64 = 30 * 86_400_000;
+pub const CHAT_RETENTION_MS: i64 = 7 * 86_400_000;
 pub const CHAT_SELF_DELETE_WINDOW_MS: i64 = 120_000;
+pub const CHAT_ERASE_MAX_IDS: usize = 200;
+pub const CHAT_ERASE_RECENT_HOURS: [i64; 2] = [1, 24];
+pub const CHAT_ERASE_OLDER_DAYS: [i64; 2] = [1, 3];
 
 pub const REPORT_REASON_MAX_CHARS: usize = 300;
 pub const REPORT_AUTO_FOLD_THRESHOLD: i64 = 3;
@@ -72,7 +75,7 @@ fn fold_fullwidth_ascii(ch: char) -> char {
     }
 }
 
-fn normalize_for_reserved_check(raw: &str) -> String {
+pub(crate) fn comparable_text(raw: &str) -> String {
     raw.chars()
         .map(fold_fullwidth_ascii)
         .filter(|ch| ch.is_alphanumeric())
@@ -89,7 +92,7 @@ pub fn validate_nickname(raw: &str) -> Result<String, &'static str> {
     if trimmed.chars().any(char::is_control) {
         return Err("닉네임에 제어 문자를 넣을 수 없습니다");
     }
-    let normalized = normalize_for_reserved_check(trimmed);
+    let normalized = comparable_text(trimmed);
     if normalized.is_empty() {
         return Err("닉네임에는 글자나 숫자가 하나 이상 있어야 합니다");
     }
@@ -258,6 +261,17 @@ pub fn validate_chat_body(raw: &str, has_image: bool) -> Result<String, &'static
     }
     check_forbidden_content(trimmed)?;
     Ok(trimmed.to_owned())
+}
+
+pub fn validate_chat_erase_scope(scope: &ChatEraseScope) -> Result<(), &'static str> {
+    let allowed = match scope {
+        ChatEraseScope::Messages { ids } => (1..=CHAT_ERASE_MAX_IDS).contains(&ids.len()),
+        ChatEraseScope::Author { account_id } => !account_id.trim().is_empty(),
+        ChatEraseScope::Recent { hours } => CHAT_ERASE_RECENT_HOURS.contains(hours),
+        ChatEraseScope::Older { days } => CHAT_ERASE_OLDER_DAYS.contains(days),
+        ChatEraseScope::All => true,
+    };
+    if allowed { Ok(()) } else { Err("지울 채팅의 범위가 맞지 않습니다") }
 }
 
 pub fn validate_report_reason(raw: &str) -> Result<String, &'static str> {

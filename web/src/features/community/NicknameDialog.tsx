@@ -61,7 +61,7 @@ export function NicknameDialog({ open, onClose, onSaved }: NicknameDialogProps) 
         <h2 id={titleId} className="comm-nick-title">커뮤니티 닉네임 정하기</h2>
         <p id={descId} className="comm-nick-desc">글과 댓글, 채팅에 표시할 닉네임을 먼저 정해 주세요. (1~{COMMUNITY_NICKNAME_MAX}자)</p>
         <p className="comm-nick-notice">
-          닉네임과 글은 다른 사용자에게 공개됩니다. 채팅은 30일 뒤 지워집니다.{" "}
+          닉네임과 글은 다른 사용자에게 공개됩니다. 채팅은 7일 뒤 지워집니다.{" "}
           <a href={LEGAL_PATHS.communityTerms} target="_blank" rel="noopener noreferrer" className="comm-nick-link">
             커뮤니티 이용 규칙
           </a>

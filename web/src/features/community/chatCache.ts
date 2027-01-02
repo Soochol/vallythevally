@@ -35,19 +35,20 @@ export function upsertChatMessage(
   return { ...prev, messages: withLatestName(messages, message.accountId) };
 }
 
-export function removeChatMessage(
+export function removeChatMessages(
   prev: ChatListResponse | undefined,
-  id: number,
+  ids: readonly number[],
 ): ChatListResponse | undefined {
   if (!prev) return prev;
+  const gone = new Set(ids);
   let changed = false;
   const messages: ChatMessageItem[] = [];
   for (const item of prev.messages) {
-    if (item.id === id) {
+    if (gone.has(item.id)) {
       changed = true;
       continue;
     }
-    if (item.replyTo !== null && item.replyTo.status === "available" && item.replyTo.id === id) {
+    if (item.replyTo !== null && item.replyTo.status === "available" && gone.has(item.replyTo.id)) {
       changed = true;
       messages.push({ ...item, replyTo: UNAVAILABLE_REPLY });
     } else {
