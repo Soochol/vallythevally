@@ -118,5 +118,5 @@ curl -sS -X DELETE http://127.0.0.1:8082/api/system/kiwoom/saved-only
 프리뷰 확인을 마친 변경은 기본 브랜치로 머지한 뒤 실서버 배포 파이프라인으로 올린다.
 
 1. PR을 연다: `gh pr create`
-2. `queue` 라벨을 붙이면 머지 큐가 최신 `main`과 합쳐 CI(`ci-ok`)를 다시 돌린 뒤 머지한다
+2. `queue` 라벨을 붙이면 머지 큐가 최신 `main`과 합쳐 CI(`ci-ok`)를 다시 돌린 뒤 머지한다. 합친 파일이 PR CI가 통과한 것과 같으면 바로 머지한다
 3. 머지로 자동 배포되지 않는다. 사람이 개발 PC에서 `python3 scripts/deploy.py`로 정문과 수집기를 배포한다([배포](server-operations.md#배포))
