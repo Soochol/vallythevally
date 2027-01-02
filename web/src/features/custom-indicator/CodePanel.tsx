@@ -326,7 +326,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved, co
       onSource={session.write}
       analysis={analysis}
       used={screenUse.used}
-      codeUse={usable && compiled.ok ? <CodeUseRow key={panel.id} id={panel.id} name={panel.name} indicator={compiled.indicator} params={chosenParams} beside={session.target.beside} searchable={!fromLine} onLogin={visitor ? () => rememberForLogin(session) : null} /> : null}
+      codeUse={usable && compiled.ok && !screenUse.saysWhyNot ? <CodeUseRow key={panel.id} id={panel.id} name={panel.name} indicator={compiled.indicator} params={chosenParams} beside={session.target.beside} searchable={!fromLine} onLogin={visitor ? () => rememberForLogin(session) : null} /> : null}
       screenUse={refusal ? <div className="ci-screens"><p role="status">{refusal}</p></div> : screenUse.notice}
       reveal={session.target.kind === "mine" ? session.target.reveal : undefined}
       params={chosenParams}
