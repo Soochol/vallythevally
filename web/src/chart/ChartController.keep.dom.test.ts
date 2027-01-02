@@ -575,6 +575,56 @@ describe("ChartController 주기 전환 날짜 유지 회귀", () => {
     h.controller.dispose();
   });
 
+  test("바로가기 모드에서 거래소만 바뀌면 새 거래소의 같은 날짜와 구간을 유지한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const krx = { venue: shownVenue("005930", "krx", undefined) };
+    h.controller.apply(h.view("5m", krx));
+    h.normal.shift()!.resolve(pageOf("5m", [bar(kst("2026-11-09T14:55:00"))]));
+    await flush();
+
+    const entered = h.controller.jumpTo({
+      date: "2026-11-05",
+      interval: barInterval(kst("2026-11-05T14:00:00"), "5m"),
+    });
+    const pastBars = [bar(kst("2026-11-05T14:00:00")), bar(kst("2026-11-05T15:25:00"))];
+    h.jumps.shift()!.resolve(jumpPage("5m", "2026-11-05", pastBars));
+    expect(await entered).toBe("moved");
+
+    h.controller.apply(h.view("5m"));
+    expect(h.normal).toHaveLength(0);
+    expect(h.jumps).toHaveLength(1);
+    expect(h.jumps[0]!.q).toMatchObject({ period: "5m", date: "2026-11-05", venue: "combined" });
+    h.jumps.shift()!.resolve(jumpPage("5m", "2026-11-05", pastBars));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()?.date).toBe("2026-11-05");
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-11-05T14:00:00")));
+    h.controller.dispose();
+  });
+
+  test("실시간 분봉에서 지난 봉을 보던 중 거래소만 바뀌면 보던 구간을 유지한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    const bars = Array.from({ length: 30 }, (_, i) => bar(kst("2026-11-09T10:00:00") + i * 300));
+    h.controller.apply(h.view("5m", { venue: shownVenue("005930", "krx", undefined) }));
+    h.normal.shift()!.resolve(pageOf("5m", bars));
+    await flush();
+    fakeRange = { from: 2, to: 12 };
+
+    h.controller.apply(h.view("5m"));
+    expect(h.normal).toHaveLength(1);
+    expect(h.normal[0]!.q).toMatchObject({ period: "5m", venue: "combined" });
+    h.normal.shift()!.resolve(pageOf("5m", bars));
+    await flush();
+
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.controller.jumpBadgeState()).toBeNull();
+    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(bars[12]!.t));
+    h.controller.dispose();
+  });
+
   async function startRegularToggleAfterSettledJump() {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
     const h = createHarness();

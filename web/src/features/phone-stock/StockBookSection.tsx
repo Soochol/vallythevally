@@ -191,7 +191,7 @@ function StockBookContent({
   readonly onSelectAlertPrice?: (price: number) => void;
 }) {
   const appVenue = useVenue();
-  const venue = useShownVenue(code);
+  const venue = useShownVenue(code, cellId);
   const replayEnabled = useBookReplayEnabled(code, cellId);
   const liveBookEnabled = liveActive && replay.kind === "live";
 
@@ -242,7 +242,7 @@ function StockBookContent({
         daySummary={daySummary}
         fundamentals={fundamentals}
         miniTrades={miniTrades}
-          showVenueFallback={venue !== appVenue && replay.kind === "live"}
+          showVenueFallback={venue !== appVenue && !replayEnabled}
         failed={feed.snapshotFailed}
         replayReason={replay.kind === "none" ? replay.reason : null}
         onRetry={feed.retry}

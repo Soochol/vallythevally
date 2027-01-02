@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useVenue } from "../../stores/ui";
-import { formatReplayAt, REPLAY_ARCHIVE_TITLE, REPLAY_LIVE_TEXT, REPLAY_VENUE_TITLE, type ReplayStripView } from "../book-replay/ReplayStrip";
+import { REPLAY_VENUE_TITLE } from "../../lib/venue";
+import { formatReplayAt, REPLAY_ARCHIVE_TITLE, REPLAY_LIVE_TEXT, type ReplayStripView } from "../book-replay/ReplayStrip";
 import { CheckCircleIcon, ClockIcon, CloseIcon, InfoIcon, WarningIcon } from "../../ui/icons";
 import type { ShownRejection } from "../../feed/shownRejection";
 import { feedRejectionText, type FeedSubject } from "./feedStatus";
@@ -66,18 +67,18 @@ export function ReplayStatusLine({
   readonly showTime?: boolean;
   readonly trailing?: ReactNode;
 }) {
-  const appVenue = useVenue();
+  const integratedBadge = useVenue() !== "combined" && showVenueBadge ? (
+    <span className="mw-integrated mw-replay-venue" data-testid="replay-venue" title={REPLAY_VENUE_TITLE}>
+      통합
+    </span>
+  ) : null;
   if (view.kind === "past") {
     const isArchive = view.venueScope === "krx_archive";
     const badge = isArchive ? (
       <span className="mw-replay-archive" data-testid="replay-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
         KRX 단독
       </span>
-    ) : showVenueBadge && appVenue !== "combined" ? (
-      <span className="mw-integrated mw-replay-venue" data-testid="replay-venue" title={REPLAY_VENUE_TITLE}>
-        통합
-      </span>
-    ) : null;
+    ) : integratedBadge;
     if (!showTime && badge === null && trailing == null) return null;
     return (
       <MarketStatusLine
@@ -96,7 +97,7 @@ export function ReplayStatusLine({
     return showTime ? <MarketStatusLine testId="replay-strip" kind="none" tone="warn" text={view.reason} /> : null;
   }
   const liveText = subject === "호가" ? REPLAY_LIVE_TEXT : `실시간 · 차트를 가리키면 그 시각 ${subject}`;
-  return <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveText}>{trailing}</MarketStatusLine>;
+  return <MarketStatusLine testId="replay-strip" kind="live" tone="info" text={liveText}>{integratedBadge}{trailing}</MarketStatusLine>;
 }
 
 function ClosingBookNote({ text }: { readonly text: string }) {

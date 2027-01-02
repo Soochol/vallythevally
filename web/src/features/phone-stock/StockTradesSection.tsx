@@ -54,7 +54,7 @@ export function StockTradesSection({
   onBackToBook,
 }: StockTradesSectionProps) {
   const beforeConnect = useBeforeConnect();
-  const venue = useShownVenue(code);
+  const venue = useShownVenue(code, cellId);
   const isIndex = isIndexCode(code);
   const highlightThreshold = useTradeHighlightThreshold();
   const filterThresholdWon = highlightThreshold ?? DEFAULT_TRADE_HIGHLIGHT.thresholdWon;

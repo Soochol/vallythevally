@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
+import { REPLAY_VENUE_TITLE } from "../../lib/venue";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { toChartTime } from "../../lib/time";
 import { useVenue } from "../../stores/ui";
@@ -12,7 +13,6 @@ export type ReplayStripView =
   | { readonly kind: "past"; readonly at: UnixSeconds; readonly venueScope?: ReplayVenueScope };
 
 export const REPLAY_LIVE_TEXT = "실시간 · 차트를 가리키면 그 시각 호가";
-export const REPLAY_VENUE_TITLE = "복기 호가는 통합 시세입니다";
 export const REPLAY_ARCHIVE_TITLE = "KRX 단독 아카이브 자료(비수정주가)입니다. NXT 거래분은 포함되지 않습니다";
 
 export function formatReplayAt(at: UnixSeconds): string {

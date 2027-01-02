@@ -1210,6 +1210,58 @@ test("틱 복기 중 거래소를 바꾸면 틱 복기를 종료하고 선택한
   await pollSaved(() => barVenues.at(-1)).toBe("krx");
 });
 
+test("앱 거래소가 KRX여도 복기를 켜면 차트와 체결창이 통합으로 바뀌고 끄면 KRX로 돌아온다", async ({ page, scenario }) => {
+  seedSixWindowLayout(scenario);
+  seedTickReplayMarket(scenario);
+  const barVenues: (string | null)[] = [];
+  page.on("request", (req) => {
+    const url = new URL(req.url());
+    if (url.pathname.startsWith("/api/bars") && url.searchParams.get("symbol") === CODE && url.searchParams.get("period") === "1m") {
+      barVenues.push(url.searchParams.get("venue"));
+    }
+  });
+  await page.goto("/chart");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await pickDesktopVenue(page, "KRX");
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 KRX 1분$/);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await chartReplayToggle(page).click();
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 통합 1분$/);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator('[data-period="1분"]').getByTitle("복기 중에는 통합 시세로 보입니다")).toBeVisible();
+  await pollSaved(() => barVenues.at(-1)).toBe("combined");
+  await expect(replayToolbar(page)).toHaveAttribute("data-mode", "explore");
+
+  const menu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
+  await menu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ }).click();
+  await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 통합 1분$/);
+
+  await chartReplayToggle(page).click();
+  await expect(replayToolbar(page)).toHaveCount(0);
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 KRX 1분$/);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await pollSaved(() => barVenues.at(-1)).toBe("krx");
+});
+
+test("KRX 차트에서 봉을 우클릭해 바로 틱 복기를 시작해도 통합 봉으로 재생한다", async ({ page, scenario }) => {
+  seedSixWindowLayout(scenario);
+  seedTickReplayMarket(scenario);
+  await page.goto("/chart");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await pickDesktopVenue(page, "KRX");
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 KRX 1분$/);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const menu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
+  await menu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ }).click();
+  await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 통합 1분$/);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(replayToolbar(page).getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "true");
+});
+
 test("통합 복기 탐색 중 막대의 높이·재생 버튼 위치·시각 칸이 유지되고 Space·클릭으로 틱 재생·시각 이동·탐색 복귀까지 이어진다", async ({ page, scenario }) => {
   seedSixWindowLayout(scenario);
   seedTickReplayMarket(scenario);
@@ -1348,10 +1400,10 @@ test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창�
     body: { symbol: CODE, date: DATE, coverage: "collected", previousClose: 70_000, gaps: [], rows: [] },
   });
   const windows = [bookWin(page), orderWin(page), tradesWin(page), programWin(page), brokersWin(page)];
-  const openSubs = (kind: "book" | "trades") => {
+  const openSubs = (kind: "book" | "trades", venue: "krx" | "combined" = "combined") => {
     const open = new Set<string>();
     for (const message of scenario.live.messages) {
-      if (message.type === "subscribe_feed" && message.kind === kind && message.venue === "krx") open.add(message.sub);
+      if (message.type === "subscribe_feed" && message.kind === kind && message.venue === venue) open.add(message.sub);
       if (message.type === "unsubscribe") open.delete(message.sub);
     }
     return [...open];
@@ -1375,14 +1427,14 @@ test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창�
   await page.goto("/chart");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pickDesktopVenue(page, "KRX");
-  await pollSaved(() => openSubs("book").length).toBeGreaterThan(0);
+  await pollSaved(() => openSubs("trades", "krx").length).toBeGreaterThan(0);
   await replayToggle(page).click();
 
   await hoverBar(page, at(MIDNIGHT, 9, 2));
   for (const win of windows) await expect(win).toHaveAttribute("data-replay", "past");
   await expect(bookWin(page).getByTestId("book-total-ask")).toHaveText("3,500");
   await expect(orderWin(page).getByTestId("order-total-ask")).toHaveText("3,500");
-  await pollSaved(() => openSubs("trades")).toHaveLength(0);
+  await pollSaved(() => openSubs("trades", "krx")).toHaveLength(0);
   emitLiveBook(9_900);
   await fixedWait(page, 300, "복기 중에는 실시간 호가가 와도 수집 자료가 바뀌지 않음을 본다");
   await expect(bookWin(page).getByTestId("book-total-ask")).toHaveText("3,500");
@@ -1391,6 +1443,7 @@ test("포인터 탐색 중 마지막 봉 오른쪽 빈 영역에서는 5개 창�
   await hoverAfterLastBar(page);
   for (const win of windows) await expect(win).not.toHaveAttribute("data-replay");
   await expect(orderWin(page)).toHaveAttribute("data-replay-locked", "");
+  expect(openSubs("trades", "krx")).toHaveLength(0);
   await pollSaved(() => openSubs("book").length).toBeGreaterThan(0);
   await pollSaved(() => openSubs("trades").length).toBeGreaterThan(0);
   for (const totalAskQty of [7_700, 8_800]) {

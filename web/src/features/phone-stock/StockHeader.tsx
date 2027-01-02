@@ -8,7 +8,7 @@ import { usePublicMode } from "../../api/serverMode";
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatChange, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode, MARKET_LABEL, symbolSub } from "../../lib/symbol";
-import { shownVenue, venueLabel } from "../../lib/venue";
+import { venueLabel } from "../../lib/venue";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useVenue } from "../../stores/ui";
 import { resolveList, useWatchlists } from "../../stores/watchlist";
@@ -21,6 +21,7 @@ import { MoveReasonBadge } from "../move-reason/MoveReasonBadge";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
+import { useChartVenue } from "../market-window/useShownVenue";
 import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
 import { VenueFallbackBadge } from "../venue/VenuePicker";
 import { putWatchSymbolAtEnd, removeSymbolFromWatchlist } from "../watch/watchlistEdits";
@@ -103,7 +104,7 @@ export function StockHeader({
 
   const appVenue = useVenue();
   const isIndex = isIndexCode(symbol);
-  const effectiveVenue = shownVenue(symbol, appVenue, info);
+  const effectiveVenue = useChartVenue(symbol);
   const connection = useConnectionView();
   const publicMode = usePublicMode();
 
@@ -282,7 +283,7 @@ export function StockHeader({
             <span className="phone-stock-sub-line">
               <small className="num phone-stock-sub">{subText}</small>
               {!isIndex && effectiveVenue !== null && effectiveVenue !== appVenue && (
-                <VenueFallbackBadge />
+                <VenueFallbackBadge replaying={replayActive} />
               )}
             </span>
           </button>

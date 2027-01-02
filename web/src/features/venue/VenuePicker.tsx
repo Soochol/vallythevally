@@ -2,7 +2,7 @@ import { type KeyboardEvent, type MouseEvent, type RefObject, useId, useRef, use
 import { Select } from "../menu/Select";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { useSlidingPlate } from "../overlay/slidingPlate";
-import { VENUE_LABEL, VENUES } from "../../lib/venue";
+import { REPLAY_VENUE_TITLE, VENUE_LABEL, VENUES } from "../../lib/venue";
 import { useUiStore, useVenue } from "../../stores/ui";
 import { Popover } from "../../ui/Popover";
 import { menuIndex } from "../../ui/position";
@@ -126,9 +126,9 @@ export function VenuePicker({ variant }: { variant: "desktop" | "phone" | "rail"
 
 export const NXT_FALLBACK_TITLE = "NXT에서 거래되지 않는 종목이라 통합 시세로 보입니다";
 
-export function VenueFallbackBadge() {
+export function VenueFallbackBadge({ replaying = false }: { readonly replaying?: boolean }) {
   return (
-    <span className="pointer-events-auto inline-flex h-6 flex-none items-center rounded-s px-1.5 text-xs text-text-3" title={NXT_FALLBACK_TITLE}>
+    <span className="pointer-events-auto inline-flex h-6 flex-none items-center rounded-s px-1.5 text-xs text-text-3" title={replaying ? REPLAY_VENUE_TITLE : NXT_FALLBACK_TITLE}>
       통합
     </span>
   );

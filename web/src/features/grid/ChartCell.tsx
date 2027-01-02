@@ -11,7 +11,7 @@ import { resolvePanelScales } from "../../chart/indicators/scales";
 import { readThemeTokens } from "../../chart/theme";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode, PERIOD_LABEL } from "../../lib/symbol";
-import { shownVenue, venueLabel } from "../../lib/venue";
+import { venueLabel } from "../../lib/venue";
 import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPointer";
 import { useCodeStage } from "../../stores/customIndicatorStage";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
@@ -40,6 +40,7 @@ import { CompanyMark } from "../list/SymbolMark";
 import { JumpFailureDrop } from "../jump/JumpFailureDrop";
 import { useChartDateJump } from "../jump/useChartDateJump";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
+import { useChartVenue } from "../market-window/useShownVenue";
 import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
 import { SimilarNavBar } from "../similar/SimilarNavBar";
 import { marketFeatureOn } from "../status/marketFeed";
@@ -118,7 +119,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const regularCalendarSupported = marketFeatureOn(useMarketSource(), "regularCalendarBars");
   const appVenue = useVenue();
   const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
-  const venue = shownVenue(cell.symbol, appVenue, info);
+  const venue = useChartVenue(cell.symbol, cellId);
   const compareInfos = useSymbolInfos(cell.chartSettings.compare);
   const compareKey = compareInfos.map((i) => `${i.code}:${i.name}`).join("|");
   const compareNames = useMemo(() => Object.fromEntries(compareInfos.map((i) => [i.code, i.name])), [compareKey]);
@@ -319,7 +320,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const name = info?.name ?? cell.symbol;
   const isIndex = isIndexCode(cell.symbol);
   const viewedPastDate = useViewedPastDate(cellId);
-  const live = useWindowReplayKey(cellId, cell.symbol) === null && viewedPastDate === null && status.kind === "ready";
+  const replaying = useWindowReplayKey(cellId, cell.symbol) !== null;
+  const live = !replaying && viewedPastDate === null && status.kind === "ready";
   const countedSeconds = chartSettings.showBarCountdown && !regularClosed ? barSeconds(cell.period) : null;
 
   return (
@@ -363,6 +365,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
         venueAnchor={venueAnchor}
         venue={venue}
         appVenue={appVenue}
+        replaying={replaying}
         sourceAnchor={sourceAnchor}
         source={source}
         status={status}

@@ -6,6 +6,7 @@ import { isIndexCode } from "./symbol";
 export const VENUES = ["combined", "krx", "nxt"] as const satisfies readonly Venue[];
 export const VENUE_LABEL: Record<Venue, string> = { combined: "통합", krx: "KRX", nxt: "NXT" };
 export const NXT_UNAVAILABLE = "NXT에서 거래되지 않는 종목";
+export const REPLAY_VENUE_TITLE = "복기 중에는 통합 시세로 보입니다";
 
 export const isVenue = (x: string): x is Venue => (VENUES as readonly string[]).includes(x);
 
