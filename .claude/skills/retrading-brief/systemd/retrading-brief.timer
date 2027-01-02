@@ -1,0 +1,11 @@
+[Unit]
+Description=평일 07:00, 16:00, 20:00 시황 쓰기
+
+[Timer]
+OnCalendar=Mon..Fri 06:51 Asia/Seoul
+OnCalendar=Mon..Fri 16:01 Asia/Seoul
+OnCalendar=Mon..Fri 20:01 Asia/Seoul
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

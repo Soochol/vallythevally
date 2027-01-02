@@ -1,10 +1,12 @@
 import copy
 import io
+import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -17,9 +19,13 @@ import brief_shape
 import brief_writer
 import remote_brief_reader
 import remote_brief_writer
+import remote_brief_withdrawer
 import retrading_brief
+import retrading_story
+import scheduled_brief
 import us_market
 import world_press
+import writer
 from stored_brief import NotPublishable, schedule, stored_brief
 
 DAYS = [20261224, 20261228, 20261229, 20261230]
@@ -467,6 +473,76 @@ class Running(unittest.TestCase):
             args.run(args)
         self.assertIn("가나전자 계약 상대는 밝히지 않았습니다. · 가나전자 [N1]", printed.getvalue())
         self.assertIn("빠진 큰 소식 N1: 계약", printed.getvalue())
+
+
+
+class Scheduled(unittest.TestCase):
+    def posted(self, outcomes, minute="06:51"):
+        calls, told, rested = [], [], []
+        left = iter(outcomes)
+
+        def run(command, slot, date, *options):
+            calls.append((command, *options))
+            if command == "publish":
+                return None
+            outcome = next(left)
+            if isinstance(outcome, BaseException):
+                raise outcome
+            return outcome
+
+        def clock():
+            return datetime.strptime(f"2027-01-04 {minute}", "%Y-%m-%d %H:%M") + timedelta(seconds=sum(rested))
+
+        with mock.patch.object(scheduled_brief, "run", run), mock.patch.object(scheduled_brief, "tell", told.append), redirect_stdout(io.StringIO()):
+            try:
+                scheduled_brief.post("06", "2027-01-04", clock, rested.append)
+                ended = "끝"
+            except SystemExit as failure:
+                ended = str(failure)
+        return calls, told, ended
+
+    @staticmethod
+    def result(held=False, missed=()):
+        return {"held": held, "problems": {"final": [["headline", "틀린 숫자"]] if held else [], "missed": list(missed)}}
+
+    def test_passed_brief_is_published_quietly(self):
+        self.assertEqual(self.posted([self.result()]), ([("propose",), ("publish",)], [], "끝"))
+
+    def test_held_brief_is_written_once_more_and_never_published(self):
+        calls, told, _ = self.posted([self.result(held=True), self.result(held=True)])
+        self.assertEqual((calls, len(told)), ([("propose",), ("propose", "--again")], 1))
+        self.assertIn("틀린 숫자", told[0])
+
+    def test_missed_news_is_published_and_told(self):
+        calls, told, _ = self.posted([self.result(missed=["빠진 큰 소식 N1: 계약"])])
+        self.assertEqual((calls[-1], len(told)), (("publish",), 1))
+
+    def test_failure_is_retried_and_told_once(self):
+        calls, told, ended = self.posted([SystemExit("뉴스"), writer.WriterFailed("한도"), OSError("끊김"), self.result()])
+        self.assertEqual((calls[-1], len(told), ended), (("publish",), 1, "끝"))
+
+    def test_failure_gives_up_at_the_deadline(self):
+        calls, _, ended = self.posted([OSError("끊김")] * 9, minute="08:24")
+        self.assertEqual((len(calls), ended), (2, "08:30까지 올리지 못했습니다"))
+
+    def test_closed_day_is_left_quietly(self):
+        self.assertEqual(self.posted([retrading_brief.NothingToWrite("휴장")]), ([("propose",)], [], "끝"))
+
+    def test_slot_follows_the_clock(self):
+        self.assertEqual([scheduled_brief.slot_at(datetime(2027, 1, 4, hour, minute)) for hour, minute in ((6, 50), (6, 51), (16, 1), (20, 1))], [None, "06", "16", "20"])
+
+    def test_withdrawn_brief_is_hidden_and_not_posted_again(self):
+        with tempfile.TemporaryDirectory() as shared, mock.patch.object(scheduled_brief, "SHARED", Path(shared)):
+            self.assertFalse(scheduled_brief.already_posted("2027-01-04", "06"))
+            remote_brief_writer.store(shared, {"date": "2027-01-04", "board": {"slot": "06"}})
+            wanted = {"date": "2027-01-04", "slot": "06"}
+            self.assertEqual([remote_brief_withdrawer.withdraw(shared, wanted)["withdrawn"] for _ in range(2)], ["20270104-06.json", None])
+            self.assertEqual((list((Path(shared) / "market-briefs").iterdir()), scheduled_brief.already_posted("2027-01-04", "06")), ([], True))
+
+    def test_server_programs_run_in_place_on_the_server(self):
+        with mock.patch.dict("os.environ", {"RETRADING_ON_SERVER": "1"}):
+            command = retrading_story.ssh("python3", "-I", "-c", shlex.quote("import sys; print(sys.argv[1])"), "a")
+        self.assertEqual(subprocess.run(command, capture_output=True, text=True).stdout, "a\n")
 
 
 if __name__ == "__main__":

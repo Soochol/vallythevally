@@ -1,0 +1,13 @@
+[Unit]
+Description=시황을 써서 검사를 통과하면 시황 페이지에 올리기
+
+[Service]
+Type=oneshot
+RuntimeDirectory=retrading-brief
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=RETRADING_ON_SERVER=1
+EnvironmentFile=%h/.config/vally/claude-token.env
+ExecStartPre=/bin/bash -o pipefail -c 'git -C %h/apps/vallythevally archive HEAD .claude/skills/retrading-brief .claude/skills/retrading-story | tar -x -C %t/retrading-brief'
+ExecStart=python3 -B %t/retrading-brief/.claude/skills/retrading-brief/scripts/scheduled_brief.py
+ExecStopPost=/bin/bash -c '[ "$$SERVICE_RESULT" = success ] || %h/.local/bin/vally-collector-alert-telegram "[시황] 시황을 올리지 못했습니다. 서버 PC에서 journalctl --user -u retrading-brief 로 까닭을 봅니다"'
+TimeoutStartSec=3h
