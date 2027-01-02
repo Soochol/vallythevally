@@ -220,11 +220,13 @@ export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant 
         <div className={availability.kind === "quota" ? "bt-banner bt-banner-warning" : "bt-banner bt-banner-danger"} aria-label="AI 한도 안내">
           <p>{copy.note}</p>
           {availability.kind === "quota" && (
-            <div className="bt-ai-actions">
-              <button type="button" className="bt-tool" onClick={onFocusCode}>
-                코드 직접 고치기
-              </button>
-            </div>
+            onFocusCode ? (
+              <div className="bt-ai-actions">
+                <button type="button" className="bt-tool" onClick={onFocusCode}>
+                  코드 직접 고치기
+                </button>
+              </div>
+            ) : <p>코드는 PC에서 고칠 수 있습니다</p>
           )}
         </div>
       )}

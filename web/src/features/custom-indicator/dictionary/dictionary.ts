@@ -57,12 +57,20 @@ export interface SearchResults {
   readonly unavailable: readonly UnavailableEntry[];
 }
 
-export function searchDictionary(input: string): SearchResults {
+export interface DictionaryShelf {
+  readonly recipes: readonly DictionaryEntry[];
+  readonly entries: readonly DictionaryEntry[];
+  readonly unavailable: readonly UnavailableEntry[];
+}
+
+const INDICATOR_SHELF: DictionaryShelf = { recipes: RECIPES, entries: LANGUAGE_ENTRIES, unavailable: UNAVAILABLE };
+
+export function searchDictionary(input: string, shelf: DictionaryShelf = INDICATOR_SHELF): SearchResults {
   const query = normalizeQuery(input);
   const prose = (entry: DictionaryEntry) => [entry.description];
   return {
-    recipes: ranked(RECIPES, (entry) => rankOf(query, [entry.ko], entry.synonyms, prose(entry))),
-    entries: ranked(LANGUAGE_ENTRIES, (entry) => rankOf(query, [entry.name, entry.ko, ...entry.covers], entry.synonyms, prose(entry))),
-    unavailable: ranked(UNAVAILABLE, (entry) => rankOf(query, [entry.name, entry.ko], [], [])),
+    recipes: ranked(shelf.recipes, (entry) => rankOf(query, [entry.ko], entry.synonyms, prose(entry))),
+    entries: ranked(shelf.entries, (entry) => rankOf(query, [entry.name, entry.ko, ...entry.covers], entry.synonyms, prose(entry))),
+    unavailable: ranked(shelf.unavailable, (entry) => rankOf(query, [entry.name, entry.ko], [], [])),
   };
 }

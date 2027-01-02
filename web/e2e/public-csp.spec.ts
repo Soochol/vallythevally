@@ -123,7 +123,7 @@ test("백테스트 페이지는 공개 CSP 아래에서 위반 없이 CodeMirror
   await expect(editor).toBeVisible();
   await expect(gutters).toBeVisible();
   await expect(content).toBeVisible();
-  await expect(page.getByRole("button", { name: "서식 맞추기" })).toBeEnabled();
+  await expect(page.locator(".bt-code-status")).toContainText("오류 없음");
   await csp.expectNoViolations();
   const editorBox = await editor.boundingBox();
   const guttersBox = await gutters.boundingBox();

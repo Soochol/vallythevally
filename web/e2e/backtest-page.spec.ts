@@ -63,6 +63,11 @@ const newStrategy = async (page: Page) => {
   await page.getByRole("button", { name: "새 전략", exact: true }).click();
   return page.getByRole("dialog", { name: "새 전략" });
 };
+async function formatCode(page: Page) {
+  await page.getByRole("complementary", { name: "전략 코드 판" }).getByRole("button", { name: "더 보기" }).click();
+  await page.getByRole("menuitem", { name: /^서식 맞추기/ }).click();
+}
+
 test("코드 글자를 고치면 다시 계산해 결과가 바뀌고 주기 단추가 코드의 period를 고친다", async ({ page, scenario }) => {
   const seen = serveBacktest(scenario);
   await page.goto("/backtest");
@@ -264,7 +269,7 @@ test("이름을 치면 자동 완성이 뜨고 Enter로 넣으며 설명 말풍�
   await page.clock.install();
   await navigateUntilResponse(page, "/api/backtest/run", () => page.goto("/backtest"));
   await openCode(page);
-  await expect(page.getByRole("button", { name: "서식 맞추기" })).toBeEnabled();
+  await expect(page.locator(".bt-code-status")).toContainText("오류 없음");
   const editor = code(page);
   await editor.focus();
   await page.keyboard.press("Control+End");
@@ -294,7 +299,7 @@ test("서식 맞추기는 코드를 정해진 모양으로 다시 쓴다", async
   const seen = serveBacktest(scenario);
   await page.goto("/backtest");
   await writeCode(page, 'x=sma( close,20 )\nbuy( when = close>x , max_positions=5 )\n');
-  await page.getByRole("button", { name: "서식 맞추기" }).click();
+  await formatCode(page);
   await expectCode(page).toBe("x = sma(close, 20)\nbuy(when=close > x, max_positions=5)\n");
   await expect.poll(() => seen.at(-1)).toBe("x = sma(close, 20)\nbuy(when=close > x, max_positions=5)\n");
 });
@@ -1950,12 +1955,11 @@ test("짧은 표기의 전략은 서식을 맞추고, 새 이름을 자동 완�
   await page.clock.install();
   await navigateUntilResponse(page, "/api/backtest/run", () => page.goto("/backtest"));
   await openCode(page);
-  const format = page.getByRole("button", { name: "서식 맞추기" });
-  await expect(format).toBeEnabled();
+  await expect(page.locator(".bt-code-status")).toContainText("오류 없음");
   const errors = page.getByRole("list", { name: "코드 오류" });
 
   await writeCode(page, "fast,slow=sma( close,5 ),sma(close,20)\nscore=0\nscore+=1 if close>close[ 1 ] else 0\nif fast>slow:\n  entry=score\nelse:\n  entry=0\nbuy( when = entry>0 and supertrend_up(10,3) )\n");
-  await format.click();
+  await formatCode(page);
   await expectCode(page).toBe("fast, slow = sma(close, 5), sma(close, 20)\nscore = 0\nscore += 1 if close > close[1] else 0\nif fast > slow:\n    entry = score\nelse:\n    entry = 0\nbuy(when=entry > 0 and supertrend_up(10, 3))\n");
   await expect(errors).toHaveCount(0);
   await expect(page.locator(".bt-tok-builtin", { hasText: "supertrend_up" })).toHaveCount(1);

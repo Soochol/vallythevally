@@ -33,3 +33,14 @@ it("로그인하지 않은 방문자에게는 열지 않고 로그인이 필요�
   expect(useLoginPromptStore.getState().open).toBe(true);
   expect(visibleToasts(useSelectionStore.getState()).map((toast) => toast.text)).toContain(LOGIN_FOR_CODE);
 });
+
+it("조건 줄의 종류를 새 코드로 바꾸면 그 줄을 대신할 빈 코드를 열고, 방문자에게는 로그인을 알린다", () => {
+  const openBlank = () => renderHook(() => useConditionCode(WINDOW, "a")).result.current!.openBlank({ key: 3 });
+  openBlank();
+  expect(open).toHaveBeenCalledWith({ indicatorId: null, window: WINDOW, reveal: undefined, link: { window: WINDOW, screen: "a", indicatorId: expect.any(String), line: null, created: false, replaces: { key: 3 } } });
+  open.mockClear();
+  usePersistStore.setState({ phase: { kind: "visitor" } as never });
+  openBlank();
+  expect(open).not.toHaveBeenCalled();
+  expect(useLoginPromptStore.getState().open).toBe(true);
+});

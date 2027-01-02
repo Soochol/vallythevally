@@ -5,7 +5,9 @@ import { PageFrame } from "../pages/PageFrame";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { EmptyState, Skeleton } from "../overlay/State";
 import { locate, periodIn, setParamValue, type Located } from "./codeText";
+import type { EditPace } from "../code-editor/editPace";
 import { useLanguageService } from "../code-editor/languageService";
+import { SAME_TYPING_MS } from "../custom-indicator/panelState";
 import { ALL, curvesOf, focusFits, monthOf, type Focus } from "./curves";
 import { EquityChart } from "./EquityChart";
 import { MonthlyHeatmap } from "./MonthlyHeatmap";
@@ -59,7 +61,7 @@ import { hasNoTrades } from "./report/headline";
 import { useLasting } from "../code-editor/useLasting";
 import "./backtestPage.css";
 
-const HISTORY = 30;
+const HISTORY = 100;
 const STALE_MARK_DELAY_MS = 1500;
 const IMPORTED_HOLD_BARS = 20;
 
@@ -68,6 +70,7 @@ type PickKind = SpeechMode | "open";
 interface Earlier {
   doc: StrategyDoc;
   reopen?: Opened | null;
+  typedAt?: number;
 }
 
 export function BacktestPage() {
@@ -76,15 +79,28 @@ export function BacktestPage() {
   const { source, origin } = doc;
   const setSource = (next: string) => setDoc((now) => ({ ...now, source: next }));
   const [history, setHistory] = useState<Earlier[]>([]);
+  const [undone, setUndone] = useState<Earlier[]>([]);
+  const remember = (entry: Earlier) => {
+    setHistory((h) => [...h, entry].slice(-HISTORY));
+    setUndone([]);
+  };
   const change = (next: StrategyDoc, leaving: Omit<Earlier, "doc">) => {
     if (sameDoc(next, doc)) return;
     forgetTuning();
-    setHistory((h) => [...h, { doc, ...leaving }].slice(-HISTORY));
+    remember({ doc, ...leaving });
     setDoc(next);
   };
   const replace = (next: string) => change({ ...doc, source: next }, {});
   const record = (next: string) => {
-    if (next !== source) setHistory((h) => [...h, { doc }].slice(-HISTORY));
+    if (next !== source) remember({ doc });
+  };
+  const write = (next: string, pace: EditPace) => {
+    const now = performance.now();
+    const last = history.at(-1);
+    if (pace === "typing" && last?.typedAt !== undefined && now - last.typedAt < SAME_TYPING_MS) setHistory((h) => [...h.slice(0, -1), { ...last, typedAt: now }]);
+    else remember(pace === "typing" ? { doc, typedAt: now } : { doc });
+    forgetTuning();
+    setSource(next);
   };
   const switchStrategy = (next: StrategyDoc) => change(next, { reopen: readOpened() });
   const startNew = (next: StrategyDoc) => {
@@ -98,11 +114,22 @@ export function BacktestPage() {
     const previous = history[at];
     if (previous === undefined) return;
     setHistory((h) => h.slice(0, at));
+    setUndone((u) => [...u, { doc, ...(previous.reopen === undefined ? {} : { reopen: readOpened() }) }]);
     forgetTuning();
     setDoc(previous.doc);
     if (previous.reopen !== undefined) strategies.reopen(previous.reopen);
   };
-  const service = useLanguageService();
+  const redo = () => {
+    const next = undone.at(-1);
+    if (next === undefined) return;
+    setUndone((u) => u.slice(0, -1));
+    setHistory((h) => [...h, { doc, ...(next.reopen === undefined ? {} : { reopen: readOpened() }) }].slice(-HISTORY));
+    forgetTuning();
+    setDoc(next.doc);
+    if (next.reopen !== undefined) strategies.reopen(next.reopen);
+  };
+  const language = useLanguageService();
+  const service = language.value;
   const analysis = useMemo(() => service?.analyze(source) ?? null, [service, source]);
   const strategyInfo = analysis?.ok ? analysis.strategy : null;
   const minute = strategyInfo?.minute ?? false;
@@ -638,17 +665,15 @@ export function BacktestPage() {
           source={source}
           diagnostics={diagnostics}
           analysis={analysis}
-          service={service}
+          language={language}
           formatTick={formatTick}
           memory={editorMemory}
           request={strategyCode.request}
           onClose={strategyCode.close}
           canUndo={history.length > 0}
           onUndo={undo}
-          onChange={(text) => {
-            forgetTuning();
-            setSource(text);
-          }}
+          onRedo={redo}
+          onChange={write}
           onFormat={format}
         />,
         strategyCode.sheet,

@@ -1,20 +1,19 @@
-import { isolateHistory } from "@codemirror/commands";
 import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { WindowId } from "../../layout/kinds";
-import { adjustCodePanelLayout, DEFAULT_CODE_PANEL_LAYOUT, keepCodePanelLayout, useCodePanelLayout } from "../../persist/codePanelLayout";
 import { indicatorCssColor, isIndicatorColor } from "../../chart/indicators/kinds";
 import type { ScriptDiagnostic, ScriptIndicator, ScriptIndicatorAnalysis, ScriptSpan, ScriptSummaryLine } from "../../wasm/script/script";
 import { outputKey } from "../../lib/customCondition";
 import { CodeEditor } from "../code-editor/CodeEditor";
 import { offsetAt } from "../code-editor/codeTokens";
+import type { EditPace } from "../code-editor/editPace";
+import { ERROR_DELAY_MS } from "../code-editor/errorDelay";
+import { loadLanguageService } from "../code-editor/languageService";
 import { plainMessage } from "../code-editor/plainMessage";
 import { useLasting } from "../code-editor/useLasting";
 import { Select } from "../menu/Select";
-import { useElementSize } from "../workspace/size";
 import { argHelpAt } from "./argHelp";
-import { CODE_SPLIT_MIN } from "../code-panel/codeSplit";
 import { changeBetween, type CodeChange } from "./code/change";
 import { fixFor } from "./code/fix";
 import { definedNames } from "./code/lexer";
@@ -22,6 +21,7 @@ import { convertPine, looksLikePine } from "./code/pine/convert";
 import type { PineConversion } from "./code/pine/types";
 import { alertCalls, addPlotLine, drawCalls, MAX_PLOTS, removeDrawn, type NumberEdit } from "./code/plots";
 import { drawnLabels } from "./drawnLabels";
+import { DictionaryPane, useDictionaryPlace } from "./DictionaryPane";
 import { EditorHead } from "./EditorHead";
 import { planInsert, type SnippetPlan } from "./code/snippet";
 import { FunctionDictionary } from "./dictionary/FunctionDictionary";
@@ -34,17 +34,13 @@ import { nextColor } from "./plotColors";
 import type { HeadStatus } from "./conditionHead";
 import type { BaseCode } from "./panelSession";
 import type { SaveView } from "./saveStatus";
-import { SplitHandle } from "./SplitHandle";
 import type { Place, PlotLook } from "./types";
 import { showUsedLines, usedLines } from "./usedLines";
 import { useLineValues } from "./useLineValues";
 import { createValueColumn, type LineLook } from "./valueColumn";
 import "./indicatorEditor.css";
 
-const ERROR_DELAY_MS = 700;
 const NO_DIAGNOSTICS: readonly ScriptDiagnostic[] = [];
-const MIN_CODE_WIDTH = 300;
-const MIN_DICTIONARY_WIDTH = 200;
 const READ_ONLY = [EditorState.readOnly.of(true), EditorState.transactionFilter.of((transaction) => (transaction.docChanged && transaction.annotation(Transaction.userEvent) !== undefined ? [] : transaction))];
 const PLACES = [{ value: "auto", label: "저절로" }, { value: "price", label: "봉 위" }, { value: "own", label: "아래 패널" }] as const;
 
@@ -64,14 +60,16 @@ export interface IndicatorEditorProps {
   restore: { readonly changed: boolean; run(): void } | null;
   canUndo: boolean;
   onUndo(): void;
+  onRedo(): void;
   onCopy: (() => void) | null;
   chart: { readonly on: boolean; toggle(): void } | null;
   removal: { readonly conditions: number; run(): void } | null;
   removed: { readonly name: string; restore(): void } | null;
   source: string;
-  onSource(source: string): void;
+  onSource(source: string, pace: EditPace): void;
   analysis: ScriptIndicatorAnalysis | null;
   used?: ReadonlySet<string>;
+  codeUse?: ReactNode;
   screenUse?: ReactNode;
   reveal?: ScriptSpan;
   params: Readonly<Record<string, number>>;
@@ -111,7 +109,7 @@ const conversionSummary = ({ movedLines, refusedLines, differingLines }: PineCon
   ].filter(Boolean).join(". ");
 
 function rewrite(view: EditorView, change: CodeChange, userEvent: string) {
-  view.dispatch({ changes: change, userEvent, annotations: isolateHistory.of("full") });
+  view.dispatch({ changes: change, userEvent });
   view.focus();
 }
 
@@ -127,16 +125,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
   const [pine, setPine] = useState<PineTalk | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const [startedEmpty] = useState(() => source.trim() === "");
-  const bodyWidth = useElementSize(body)?.w ?? 0;
-  const stacked = bodyWidth > 0 && bodyWidth < CODE_SPLIT_MIN.panel;
-  const [stackedDictionaryOpen, setStackedDictionaryOpen] = useState(false);
-  const keptDictionaryOpen = useCodePanelLayout((s) => s.dictionaryOpen) ?? startedEmpty;
-  const dictionaryOpen = stacked ? stackedDictionaryOpen : keptDictionaryOpen;
-  const toggleDictionary = () => {
-    if (stacked) setStackedDictionaryOpen(!dictionaryOpen);
-    else keepCodePanelLayout({ dictionaryOpen: !dictionaryOpen });
-  };
-  const dictionaryWidth = useCodePanelLayout((s) => s.dictionaryWidth);
+  const dictionary = useDictionaryPlace(body, startedEmpty);
 
   const drawn = useLastDrawn(analysis, source);
   const broken = analysis !== null && !analysis.ok;
@@ -160,7 +149,7 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
 
   const apply = (next: string) => {
     const view = editor.current;
-    if (!view) props.onSource(next);
+    if (!view) props.onSource(next, "whole");
     else view.dispatch({ changes: changeBetween(view.state.doc.toString(), next) });
   };
 
@@ -210,6 +199,14 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
   const applyFix = (fixed: string) => {
     const view = editor.current;
     if (view) rewrite(view, changeBetween(view.state.doc.toString(), fixed), "input.fix");
+  };
+
+  const format = async () => {
+    const service = await loadLanguageService();
+    const text = editor.current?.state.doc.toString();
+    if (text === undefined) return;
+    const formatted = service.format(text);
+    if (formatted.ok && formatted.text.trimEnd() !== text.trimEnd()) apply(formatted.text.trimEnd());
   };
 
   const convert = ({ from, to, text }: PastedRange) => {
@@ -332,15 +329,16 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
 
   return (
     <div className="ci">
-      <EditorHead {...props} dictionaryOpen={dictionaryOpen} onToggleDictionary={toggleDictionary} />
-      <div ref={body} className="ci-body" data-stacked={stacked || undefined}>
+      <EditorHead {...props} dictionaryOpen={dictionary.open} onToggleDictionary={dictionary.toggle} onFormat={lock === "all" || broken || source.trim() === "" ? null : () => void format().catch(() => undefined)} />
+      <div ref={body} className="ci-body" data-stacked={dictionary.stacked || undefined}>
         <div className="ci-code">
           <div className="ci-editor">
-            <CodeEditor source={source} onChange={props.onSource} diagnostics={diagnostics} service={language} ariaLabel="지표 코드" extensions={extensions} editorRef={editor} />
+            <CodeEditor source={source} onChange={props.onSource} onUndo={props.onUndo} onRedo={props.onRedo} diagnostics={diagnostics} service={language} ariaLabel="지표 코드" extensions={extensions} editorRef={editor} />
           </div>
           <div className="ci-under">
             <div className="ci-say" aria-live="polite">{message}</div>
             {message === null && (arg ? <p className="ci-help"><b>{arg.label}</b>{arg.help}</p> : <p className="ci-help">{meaning}</p>)}
+            {!broken && props.codeUse}
             {!lock && <Knobs params={params} values={props.params} onParam={props.onParam} />}
             {props.screenUse}
           </div>
@@ -354,34 +352,20 @@ export function IndicatorEditor(props: IndicatorEditorProps) {
             </div>
           )}
         </div>
-        {dictionaryOpen && (
-          <>
-            {!stacked && <SplitHandle
-              label="코드와 함수 사전 경계"
-              value={dictionaryWidth}
-              grows="left"
-              measure={() => {
-                const pane = body.current?.querySelector(".ci-dictionary");
-                if (!body.current || !pane) return null;
-                return { size: pane.getBoundingClientRect().width, min: MIN_DICTIONARY_WIDTH, max: Math.max(MIN_DICTIONARY_WIDTH, body.current.clientWidth - MIN_CODE_WIDTH) };
-              }}
-              onSize={(size) => adjustCodePanelLayout({ dictionaryWidth: size })}
-              onReset={() => adjustCodePanelLayout({ dictionaryWidth: DEFAULT_CODE_PANEL_LAYOUT.dictionaryWidth })}
-            />}
-            <div className="ci-dictionary" style={stacked ? undefined : { width: dictionaryWidth }}>
-              {language && (
-                <FunctionDictionary
-                  initialTab={source.trim() === "" ? "do" : "fn"}
-                  runExample={language.runExample}
-                  onInsert={insert}
-                  onDragStart={(entry) => {
-                    dragged.current = entry;
-                  }}
-                  onDragEnd={endDrag}
-                />
-              )}
-            </div>
-          </>
+        {dictionary.open && (
+          <DictionaryPane body={body} stacked={dictionary.stacked}>
+            {language && (
+              <FunctionDictionary
+                initialTab={source.trim() === "" ? "do" : "fn"}
+                runExample={language.runExample}
+                onInsert={insert}
+                onDragStart={(entry) => {
+                  dragged.current = entry;
+                }}
+                onDragEnd={endDrag}
+              />
+            )}
+          </DictionaryPane>
         )}
       </div>
       {!lock && pickedItems.length > 0 && (

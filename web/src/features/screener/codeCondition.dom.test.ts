@@ -105,6 +105,32 @@ describe("새 조건이 조건이 되는 때", () => {
     expect(useConditionLink.getState().owedSearch).toMatchObject({ window: WINDOW, screen: SCREEN });
   });
 
+  it("종류를 바꾸던 줄이 있으면 그 줄을 대신한다", () => {
+    const { editing } = opened(2);
+    const replaces = lines(editing)[0]!;
+    useCodePanel.getState().openCode({ kind: "new", chart: null, beside: WINDOW, indicatorId: MINE }, { ...pending, created: false, replaces });
+    keep(entryOf(SIGNALS));
+    expect(lines(editing).map((line) => line.kind)).toEqual(["custom_indicator", "new_high"]);
+  });
+
+  it("대신할 줄이 그 사이 다른 조건이 됐으면 건드리지 않는다", () => {
+    const { editing } = opened();
+    const replaces = lines(editing)[0]!;
+    editing.edit((draft) => ({ ...draft, conditions: draft.conditions.map((line) => ({ ...line, period: "W" }) as typeof line) }));
+    useCodePanel.getState().openCode({ kind: "new", chart: null, beside: WINDOW, indicatorId: MINE }, { ...pending, created: false, replaces });
+    keep(entryOf(SIGNALS));
+    expect(lines(editing).map((line) => line.kind)).toEqual(["new_high", "custom_indicator"]);
+  });
+
+  it("대신할 줄을 지웠으면 새 줄로 넣는다", () => {
+    const { editing } = opened(2);
+    const replaces = lines(editing)[0]!;
+    editing.edit((draft) => removeCondition(draft, replaces.key));
+    useCodePanel.getState().openCode({ kind: "new", chart: null, beside: WINDOW, indicatorId: MINE }, { ...pending, created: false, replaces });
+    keep(entryOf(SIGNALS));
+    expect(lines(editing).map((line) => line.kind)).toEqual(["new_high", "custom_indicator"]);
+  });
+
   it.each([
     ["숫자 변수만 있는 코드", () => entryOf(NUMBERS)],
     ["찾기에 쓸 수 없는 코드", () => entryOf(SIGNALS, { definition: { ...entryOf(SIGNALS).definition!, unscreenable: "이 코드로는 찾을 수 없습니다" } })],

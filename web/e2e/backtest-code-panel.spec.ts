@@ -107,6 +107,43 @@ test("닫았다 열어도 코드와 되돌리기 기록이 남아 Ctrl+Z와 되�
   await expect(panel(page).getByRole("button", { name: "되돌리기" })).toBeDisabled();
 });
 
+test("함수 사전을 열 수 있고, 되돌리기와 다시 하기가 머리 단추와 같은 이력을 쓴다", async ({ page }) => {
+  await topToggle(page).click();
+  const before = await codeText(page);
+  await panel(page).getByRole("button", { name: "함수 사전" }).click();
+  const dictionary = panel(page).getByRole("region", { name: "함수 사전" });
+  await expect(dictionary).toBeVisible();
+  await code(page).click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("x = 1");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("y = 2");
+  const after = await codeText(page);
+  await page.keyboard.press("Control+z");
+  await expectCode(page).not.toBe(after);
+  await page.keyboard.press("Control+Shift+z");
+  await expectCode(page).toBe(after);
+  const undo = panel(page).getByRole("button", { name: "되돌리기" });
+  for (let step = 0; step < 6 && (await undo.isEnabled()); step += 1) await undo.click();
+  await expectCode(page).toBe(before);
+});
+
+test("틀린 줄을 누르면 그 줄로 가고 고치기로 바로잡는다", async ({ page }) => {
+  await topToggle(page).click();
+  const before = await codeText(page);
+  await code(page).click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.insertText("x = smaa(close, 5)");
+  const errors = page.getByRole("list", { name: "코드 오류" });
+  await expect(errors).toBeVisible();
+  await page.keyboard.press("Control+Home");
+  await errors.getByRole("button").first().click();
+  await expect(page.locator(".cm-activeLine")).toContainText("smaa");
+  await errors.getByRole("button", { name: /^고치기/ }).click();
+  await expectCode(page).toBe(`${before}x = sma(close, 5)`);
+  await expect(errors).toHaveCount(0);
+});
+
 test("Esc는 이름 칸, 팝오버, 자동 완성 목록을 먼저 닫고 판은 그대로 둔다", async ({ page }) => {
   await topToggle(page).click();
   const name = page.getByRole("textbox", { name: "전략 이름" });

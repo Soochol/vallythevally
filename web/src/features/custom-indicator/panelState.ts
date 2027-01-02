@@ -1,11 +1,13 @@
 import type { CustomIndicatorLook } from "../../api/generated/CustomIndicatorLook";
 import type { CustomIndicatorPlotLook } from "../../api/generated/CustomIndicatorPlotLook";
 import type { ChartSettings, PeriodProfile } from "../../chart/settings";
+import type { EditPace } from "../code-editor/editPace";
 import type { Place } from "./types";
 
 const MAX_LOOK_PLOTS = 16;
 const SAME_GESTURE_MS = 50;
 const SAME_EDIT_MS = 1000;
+export const SAME_TYPING_MS = 500;
 
 export type LookPatch = Partial<Omit<CustomIndicatorPlotLook, "label" | "dashed">>;
 export type PanelStage = "original" | "fresh" | "mine" | "copy";
@@ -30,7 +32,7 @@ export interface Arranged {
 }
 
 export type PanelEvent =
-  | { readonly type: "edit"; readonly change: Change; readonly before: Change; readonly at: number }
+  | { readonly type: "edit"; readonly change: Change; readonly before: Change; readonly at: number; readonly pace?: EditPace }
   | { readonly type: "copy"; readonly at: number }
   | { readonly type: "tuned"; readonly slot: string; readonly before: Arranged; readonly at: number }
   | { readonly type: "mirror"; readonly compiled: Compiled; readonly look: CustomIndicatorLook }
@@ -59,9 +61,9 @@ export type PanelEffect =
   | { readonly type: "restore"; readonly params: Readonly<Record<string, number>> }
   | { readonly type: "chart"; readonly change: Extract<Change, { type: "param" | "look" | "place" }> };
 
-export type Step = { readonly at: number } & (
+export type Step = { readonly at: number; readonly typing?: boolean } & (
   | { readonly kind: "edit"; readonly changes: readonly Change[] }
-  | { readonly kind: "copy" }
+  | { readonly kind: "copy"; readonly source: string }
   | { readonly kind: "tune"; readonly slot: string; readonly before: Arranged }
 );
 
@@ -119,6 +121,8 @@ export const openMine = (document: OpenDocument, draft: string | null): PanelSta
 export const openFresh = (document: Omit<OpenDocument, "compiled">): PanelState => opened("fresh", { ...document, compiled: { source: "", labels: [] } });
 
 export const canUndo = (state: PanelState): boolean => state.history.length > 0;
+
+export const editsSinceCopy = ({ history }: PanelState): readonly Step[] => history.slice(history.findLastIndex((step) => step.kind !== "edit") + 1);
 
 export const isUnwritten = (state: PanelState): boolean =>
   state.born !== null && state.name === state.born && [state.source, state.compiled.source, state.description].every((text) => text.trim() === "");
@@ -180,16 +184,21 @@ function effectsOf(before: PanelState, after: PanelState, change: Change): Panel
 
 const slotOf = (change: Change): string => (change.type === "param" ? `param:${change.key}` : change.type === "look" ? `look:${change.label}:${Object.keys(change.patch).join()}` : change.type);
 
-function remembered(history: PanelState["history"], before: Change, at: number): PanelState["history"] {
+const typingOn = (last: Step | undefined, at: number, pace: EditPace): boolean => pace === "typing" && last?.typing === true && at - last.at < SAME_TYPING_MS;
+
+function remembered(history: PanelState["history"], before: Change, at: number, pace: EditPace): PanelState["history"] {
   const last = history.at(-1);
+  const merged = (step: Step) => [...history.slice(0, -1), step];
+  if (last && typingOn(last, at, pace)) return merged({ ...last, at });
+  const held = pace !== "gesture";
   if (last?.kind === "copy") {
-    if (at - last.at < SAME_GESTURE_MS) return [...history.slice(0, -1), { at, kind: "copy" }];
+    if (!held && at - last.at < SAME_GESTURE_MS) return merged({ ...last, at });
   } else if (last?.kind === "edit") {
-    const held = last.changes.some((change) => slotOf(change) === slotOf(before));
-    if (held && at - last.at < SAME_EDIT_MS) return [...history.slice(0, -1), { ...last, at }];
-    if (at - last.at < SAME_GESTURE_MS) return [...history.slice(0, -1), { at, kind: "edit", changes: [...last.changes, before] }];
+    const sameSlot = last.changes.some((change) => slotOf(change) === slotOf(before));
+    if (sameSlot && !held && !last.typing && at - last.at < SAME_EDIT_MS) return merged({ ...last, at });
+    if (!sameSlot && at - last.at < SAME_GESTURE_MS) return merged({ at, kind: "edit", changes: [...last.changes, before] });
   }
-  return [...history, { at, kind: "edit", changes: [before] }];
+  return [...history, { at, kind: "edit", changes: [before], ...(pace === "typing" ? { typing: true } : {}) }];
 }
 
 interface Turn {
@@ -199,20 +208,24 @@ interface Turn {
 
 const same = (state: PanelState): Turn => ({ state, effects: [] });
 
-function copied(state: PanelState, at: number): PanelState {
-  return { ...state, stage: "copy", history: [{ at, kind: "copy" }] };
+function copied(next: PanelState, from: PanelState, at: number, pace: EditPace): PanelState {
+  const last = from.history.at(-1);
+  const [typed] = last?.kind === "edit" && typingOn(last, at, pace) ? last.changes : [];
+  const began = typed?.type === "source" ? typed.source : null;
+  const history = began === null ? from.history : from.history.slice(0, -1);
+  return { ...next, stage: "copy", history: [...history, { at, kind: "copy", source: began ?? from.source, ...(pace === "typing" ? { typing: true } : {}) }] };
 }
 
-function edit(state: PanelState, change: Change, before: Change, at: number): Turn {
+function edit(state: PanelState, change: Change, before: Change, at: number, pace: EditPace): Turn {
   const next = applied(state, change);
   if (state.stage === "original") {
-    if (change.type === "source" && !change.labels) return same(next);
-    const copy = copied(next, at);
+    if (change.type === "source" && !change.labels) return same(next.source === state.source ? state : { ...next, history: remembered(state.history, before, at, pace) });
+    const copy = copied(next, state, at, pace);
     const chart: PanelEffect[] = change.type === "param" || change.type === "place" ? [{ type: "chart", change }] : [];
     return { state: copy, effects: [saveOf(copy), { type: "copy" }, ...chart] };
   }
   if (state.stage === "fresh" && isUnwritten(next)) return same(next);
-  const kept: PanelState = { ...next, stage: state.stage === "fresh" ? "mine" : state.stage, history: remembered(state.history, before, at) };
+  const kept: PanelState = { ...next, stage: state.stage === "fresh" ? "mine" : state.stage, history: remembered(state.history, before, at, pace) };
   const effects = effectsOf(state, kept, change);
   if (state.stage !== "fresh" || effects.some((effect) => effect.type === "save")) return { state: kept, effects };
   return { state: kept, effects: [saveOf(kept), ...effects] };
@@ -228,7 +241,10 @@ function tuned(state: PanelState, slot: string, before: Arranged, at: number): T
 function mirrored(state: PanelState, compiled: Compiled, look: CustomIndicatorLook): PanelState {
   if (state.stage !== "original" || !state.original) return state;
   const source = state.source === state.compiled.source ? compiled.source : state.source;
-  return { ...state, source, compiled, look, origin: compiled.source, original: { ...state.original, compiled, look } };
+  const old = state.compiled.source;
+  const followed = (change: Change): Change => (change.type === "source" && change.source === old ? { ...change, source: compiled.source } : change);
+  const history = old === compiled.source ? state.history : state.history.map((step) => (step.kind === "edit" ? { ...step, changes: step.changes.map(followed) } : step));
+  return { ...state, source, compiled, look, history, origin: compiled.source, original: { ...state.original, compiled, look } };
 }
 
 function reverted(state: PanelState): Turn {
@@ -242,8 +258,16 @@ function undo(state: PanelState, keepCopy: boolean): Turn {
   const last = state.history.at(-1);
   if (last === undefined) return same(state);
   const history = state.history.slice(0, -1);
-  if (last.kind === "copy") return keepCopy ? same({ ...state, history }) : reverted(state);
+  if (last.kind === "copy") {
+    if (keepCopy) return same({ ...state, history: [] });
+    const back = reverted(state);
+    return { state: { ...back.state, source: last.source, history }, effects: back.effects };
+  }
   if (last.kind === "tune") return { state: { ...state, history }, effects: [{ type: "retune", arranged: last.before }] };
+  if (state.stage === "original") {
+    const [typed] = last.changes;
+    return same({ ...state, history, ...(typed?.type === "source" ? { source: typed.source } : {}) });
+  }
   let next: PanelState = { ...state, history };
   const effects: PanelEffect[] = [];
   for (const change of last.changes.toReversed()) {
@@ -257,10 +281,10 @@ function undo(state: PanelState, keepCopy: boolean): Turn {
 export function transition(state: PanelState, event: PanelEvent): Turn {
   switch (event.type) {
     case "edit":
-      return edit(state, event.change, event.before, event.at);
+      return edit(state, event.change, event.before, event.at, event.pace ?? "gesture");
     case "copy": {
       if (state.stage !== "original") return same(state);
-      const copy = copied(state, event.at);
+      const copy = copied(state, state, event.at, "whole");
       const draft: PanelEffect[] = copy.source === copy.compiled.source ? [] : [{ type: "draft", id: copy.id, source: copy.source }];
       return { state: copy, effects: [saveOf(copy), ...draft, { type: "copy" }] };
     }

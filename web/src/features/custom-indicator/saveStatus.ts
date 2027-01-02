@@ -25,7 +25,7 @@ export function saveView({ panel, save, unsaved, updatedAt, visitor }: SaveFacts
   return visitor ? { kind: "local" } : { kind: "account", at: updatedAt ?? null };
 }
 
-export const justCopied = ({ history }: PanelState): boolean => history.length === 1 && history[0]!.kind === "copy";
+export const justCopied = ({ history }: PanelState): boolean => history.at(-1)?.kind === "copy";
 
 export function saveLabel(view: SaveView): string {
   switch (view.kind) {

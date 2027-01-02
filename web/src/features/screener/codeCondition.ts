@@ -71,7 +71,8 @@ export function followCodeConditions(editingFor: EditingFor): () => void {
     const used = usingLine(editing, link);
     if (used) return used.key;
     const chosen = editing.view().chosen!;
-    const picked = pickCondition(chosen.draft, { add: chosen.draft.conditions.at(-1)?.period ?? "D" }, { entry });
+    const replaced = link.replaces && chosen.draft.conditions.find((line) => JSON.stringify(line) === JSON.stringify(link.replaces));
+    const picked = pickCondition(chosen.draft, replaced ? { replace: replaced.key } : { add: chosen.draft.conditions.at(-1)?.period ?? "D" }, { entry });
     if (!picked.ok) {
       useSelectionStore.getState().showToast(FULL_CONDITIONS);
       return null;

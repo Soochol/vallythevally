@@ -32,6 +32,21 @@
   overflow-wrap: anywhere;
 }
 
+.bt-diag-go {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .bt-diag-at {
   font-family: var(--font-mono);
   font-weight: 500;

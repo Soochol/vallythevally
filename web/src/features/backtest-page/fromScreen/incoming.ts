@@ -5,11 +5,9 @@ import type { Screen } from "../../../api/generated/Screen";
 import { failureText } from "../failureText";
 import { leftOutText, type StrategyDoc } from "./origin";
 
-export type ImportedStrategy = Required<StrategyDoc>;
+export const useIncomingStrategy = create<{ strategy: StrategyDoc | null }>()(() => ({ strategy: null }));
 
-export const useIncomingStrategy = create<{ strategy: ImportedStrategy | null }>()(() => ({ strategy: null }));
-
-export function takeIncomingStrategy(): ImportedStrategy | null {
+export function takeIncomingStrategy(): StrategyDoc | null {
   const { strategy } = useIncomingStrategy.getState();
   if (strategy) useIncomingStrategy.setState({ strategy: null });
   return strategy;
@@ -25,7 +23,7 @@ export function useOpenInBacktest(onOpened: () => void) {
   const [pending, setPending] = useState(false);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
-  const open = async (screen: Screen) => {
+  const open = async (screen: Screen, { followsScreen = true }: { followsScreen?: boolean } = {}) => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -40,7 +38,7 @@ export function useOpenInBacktest(onOpened: () => void) {
         return;
       }
       const { source, fingerprint, leftOut } = reply;
-      useIncomingStrategy.setState({ strategy: { source, origin: { screenId: screen.id, name: screen.name, fingerprint, source, leftOut } } });
+      useIncomingStrategy.setState({ strategy: followsScreen ? { source, origin: { screenId: screen.id, name: screen.name, fingerprint, source, leftOut } } : { source } });
       onOpened();
     } catch (error: unknown) {
       if (!controller.signal.aborted) refuse([failureText(error, "조건식을 백테스트로 옮기지 못했습니다")]);

@@ -14,6 +14,7 @@ export interface ConditionLink {
   readonly indicatorId: string;
   readonly line: number | null;
   readonly created: boolean;
+  readonly replaces?: { readonly key: number };
   readonly base?: BaseCopy;
 }
 

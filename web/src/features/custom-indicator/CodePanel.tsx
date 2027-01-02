@@ -27,6 +27,7 @@ import { entryOfSnippet } from "./code/snippet";
 import { SNIPPET_MIME } from "./dictionary/types";
 import { dropOnChart } from "./drop";
 import { conditionRefusal, lineOutgrew, usedBeyondLine } from "../screener/codeCondition";
+import { CodeUseRow } from "../screener/CodeUseRow";
 import { useIndicatorScreenUse } from "../screener/IndicatorScreenUse";
 import { screenHubFor } from "../screener/useScreenEditing";
 import { isBarCondition } from "../../lib/screener";
@@ -37,7 +38,7 @@ import type { LoadItem, MineItem } from "./loadItems";
 import { LoadMenu } from "./LoadMenu";
 import { plotLooks, shownPlace } from "./panelChart";
 import { clippedName, openPanelSession, takenNames, type BaseConditionSeed, type Opened, type PanelSession, type ReadCode } from "./panelSession";
-import { canUndo, isUnwritten } from "./panelState";
+import { canUndo, editsSinceCopy, isUnwritten } from "./panelState";
 import { conditionStatus } from "./conditionHead";
 import { type BaseConditionCode, useBaseConditionCode } from "./useBaseConditionCode";
 import { justCopied, saveView } from "./saveStatus";
@@ -89,8 +90,10 @@ function seedFor(target: ConditionTarget, read: ReadCode, client: QueryClient): 
 
 function openFor(target: IndicatorCodeTarget, language: IndicatorLanguage, read: ReadCode | null, client: QueryClient): Opened {
   if (current?.target === target) return current.opened;
+  const panel = current && "session" in current.opened ? current.opened.session.snapshot().panel : null;
+  const earlier = target.kind === "mine" && panel?.id === target.indicatorId && panel.stage !== "original" ? editsSinceCopy(panel) : [];
   endCurrent();
-  const opened = openPanelSession(target, language.analyze, () => useCodePanel.getState().close(), allowsSpec, (reopened) => useCodePanel.setState({ target: reopened }), target.kind === "condition" && read ? seedFor(target, read, client) : null);
+  const opened = openPanelSession(target, language.analyze, () => useCodePanel.getState().close(), allowsSpec, (reopened) => useCodePanel.setState({ target: reopened }), target.kind === "condition" && read ? seedFor(target, read, client) : null, earlier);
   current = { target, opened };
   return opened;
 }
@@ -124,7 +127,7 @@ function useChartDrop(session: PanelSession | null, language: IndicatorLanguage 
       const before = session.snapshot().panel.source;
       const plan = dropOnChart(before, event.dataTransfer!, language.accepts);
       if (!plan) return;
-      session.write(plan.source);
+      session.write(plan.source, "whole");
       const entry = entryOfSnippet(event.dataTransfer!.getData(SNIPPET_MIME));
       if (entry?.kind === "recipe" && before.trim() === "") session.fill(entry.ko, entry.description);
     };
@@ -293,6 +296,10 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved, co
   const copy = original ? (condition ? null : session.copy) : panel.stage === "fresh" || panel.compiled.source === "" ? null : () => session.duplicate(openCode);
   const lock = condition && original ? (visitor ? "all" : "settings") : undefined;
 
+  const fromLine = useConditionLink((s) => s.link?.indicatorId === panel.id);
+  const usable = !original && condition === null && lock === undefined && panel.source.trim() !== "";
+  const chosenParams = shown && isCustom(shown) ? shown.params : panel.params;
+
   return (
     <IndicatorEditor
       cellId={cellId}
@@ -310,6 +317,7 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved, co
       restore={original || panel.origin === null || panel.stage === "fresh" ? null : { changed: panel.source !== panel.origin, run: session.restoreOrigin }}
       canUndo={canUndo(panel)}
       onUndo={session.undo}
+      onRedo={session.redo}
       onCopy={copy}
       chart={onChart}
       removal={entry && !original ? { conditions: screenUse.conditions, run: () => removeOpened(entry) } : null}
@@ -318,9 +326,10 @@ function SessionEditor({ session, language, menu, onMenu, removed, onRemoved, co
       onSource={session.write}
       analysis={analysis}
       used={screenUse.used}
+      codeUse={usable && compiled.ok ? <CodeUseRow key={panel.id} id={panel.id} name={panel.name} indicator={compiled.indicator} params={chosenParams} beside={session.target.beside} searchable={!fromLine} onLogin={visitor ? () => rememberForLogin(session) : null} /> : null}
       screenUse={refusal ? <div className="ci-screens"><p role="status">{refusal}</p></div> : screenUse.notice}
       reveal={session.target.kind === "mine" ? session.target.reveal : undefined}
-      params={shown && isCustom(shown) ? shown.params : panel.params}
+      params={chosenParams}
       onParam={(key, value, phase) => (phase === "preview" ? session.previewParam(key, value) : session.edit({ type: "param", key, value }))}
       plots={compiled.ok ? plotLooks(compiled.indicator, panel.look, line) : []}
       onPlotLook={(label, patch) => session.edit({ type: "look", label, patch })}

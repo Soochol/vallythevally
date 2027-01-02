@@ -209,7 +209,7 @@ export function Results({
       </div>
     );
   };
-  if (hold && holdReplacesResult(hold, result !== null)) return <HoldPanel hold={hold} />;
+  if (hold && holdReplacesResult(hold, result !== null)) return <HoldPanel hold={hold} windowId={windowId} />;
   if (result) return (
     <>
       {renderFailureBanner()}
