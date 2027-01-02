@@ -69,7 +69,7 @@ async fn execute(config: RunConfig) -> ExitCode {
     let (listing, listing_task) = watch_listings(data_dir.clone(), clock.clone(), POLL_INTERVAL);
     let _automatic = service.start_automatic(listing.symbols.clone());
     let market_disclosures_task = service.start_market_disclosures(listing.symbols.clone());
-    let inventories_task = service.start_inventories();
+    let documents_task = service.start_documents();
     let announcements_task = service.start_announcements(listing.symbols.clone());
     tokio::spawn(socket::serve(socket, Arc::new(Control { service: service.clone(), listing })));
     if let Some(telegram) = telegram {
@@ -82,7 +82,7 @@ async fn execute(config: RunConfig) -> ExitCode {
     let _ = stopped.wait_for(|stopped| *stopped).await;
     listing_task.abort();
     market_disclosures_task.abort();
-    inventories_task.abort();
+    documents_task.abort();
     announcements_task.abort();
     tracing::info!("재무 자료 프로세스를 끝냅니다");
     ExitCode::SUCCESS

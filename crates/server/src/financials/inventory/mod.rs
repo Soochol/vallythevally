@@ -2,21 +2,16 @@ pub(super) mod markup;
 mod records;
 mod table;
 
-use std::sync::Arc;
-use std::time::Duration;
-
+use domain::KstTime;
 use serde::{Deserialize, Serialize};
 
 use crate::api::{InventoryParts, InventorySegment};
-use super::{Financials, calculate::number, client::field, model::{Account, Collection, Failure, Interrupt, REPORT_CODES, Report}, schedule::next_check};
+use super::{Financials, calculate::number, client::field, documents::WantedDocument, model::{Account, Collection, Failure, REPORT_CODES, Report}, store::Store};
 
 pub(super) use records::{ORDER, TABLE};
 pub use table::read_inventory;
 
 const REPORTS_KEPT: usize = 12;
-const DOCUMENTS_A_DAY: i64 = 5_000;
-const FAILURES_IN_A_ROW: usize = 3;
-const IDLE: Duration = Duration::from_secs(10 * 60);
 const WON: &str = "KRW";
 const NAMES: [&str; 2] = ["재고자산", "유동재고자산"];
 
@@ -55,58 +50,21 @@ pub(super) fn latest_reports(corp: &str, collection: &Collection) -> Vec<Invento
     reports
 }
 
+impl WantedDocument for InventoryReport {
+    fn receipt_no(&self) -> &str { &self.receipt_no }
+
+    async fn next(store: &Store, now: KstTime) -> Result<Option<Self>, Failure> { store.next_inventory(now).await }
+
+    async fn save(&self, store: &Store, markup: Option<String>, now: KstTime) -> Result<(), Failure> {
+        let total = self.total;
+        let found = tokio::task::spawn_blocking(move || markup.and_then(|markup| read_inventory(&markup, total))).await.map_err(|_| Failure::InvalidResponse)?;
+        store.save_inventory(self, found.as_ref(), now).await
+    }
+
+    async fn postpone(&self, store: &Store, now: KstTime) -> Result<(), Failure> { store.postpone_inventory(self, now).await }
+}
+
 impl Financials {
-    pub async fn read_inventories(&self) -> Result<usize, Failure> {
-        let Some(client) = &self.client else { return Ok(0); };
-        let store = self.store()?;
-        let mut read = 0;
-        let mut failures = 0;
-        loop {
-            let now = self.clock.now();
-            let day_start = market_time::kst(now.kst_date(), 0, 0, 0);
-            if self.control.extra_reading_held(store).await || store.inventories_read_since(day_start).await? >= DOCUMENTS_A_DAY { return Ok(read); }
-            let Some(report) = store.next_inventory(now).await? else { return Ok(read); };
-            let found = match client.document_checked(&report.receipt_no, || self.control.is_paused()).await {
-                Ok(markup) => {
-                    let total = report.total;
-                    tokio::task::spawn_blocking(move || read_inventory(&markup, total)).await.map_err(|_| Failure::InvalidResponse)?
-                }
-                Err(Interrupt::Failure(Failure::SourceUnavailable)) => None,
-                Err(Interrupt::Halt(_)) => return Ok(read),
-                Err(Interrupt::Failure(failure @ (Failure::Network | Failure::Remote | Failure::InvalidResponse))) => {
-                    store.postpone_inventory(&report, now).await?;
-                    failures += 1;
-                    if failures == FAILURES_IN_A_ROW { return Err(failure); }
-                    continue;
-                }
-                Err(Interrupt::Failure(failure)) => return Err(failure),
-            };
-            store.save_inventory(&report, found.as_ref(), now).await?;
-            read += 1;
-            failures = 0;
-        }
-    }
-
-    pub fn start_inventories(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
-        let service = self.clone();
-        tokio::spawn(async move {
-            loop {
-                let mut next = service.clock.now();
-                if service.may_write() {
-                    match service.read_inventories().await {
-                        Ok(0) => {}
-                        Ok(read) => tracing::info!(read, "공시 본문에서 재고 항목을 읽었습니다"),
-                        Err(failure) => {
-                            tracing::warn!(?failure, "공시 본문에서 재고 항목을 읽지 못했습니다");
-                            if matches!(failure, Failure::RateLimited | Failure::Authentication) { next = next_check(service.clock.now()).plus_secs(IDLE.as_secs() as i64); }
-                        }
-                    }
-                }
-                service.clock.sleep_until(next.max(service.clock.now().plus_secs(IDLE.as_secs() as i64))).await;
-            }
-        })
-    }
-
     pub(super) async fn inventories(&self, corp: &str) -> Vec<crate::api::CompanyInventory> {
         let found = async {
             match self.readable().await? { Some(store) => store.inventories(corp).await, None => Ok(Vec::new()) }

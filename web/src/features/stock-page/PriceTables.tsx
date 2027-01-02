@@ -1,11 +1,9 @@
 import { useState } from "react";
 import type { StockStoryEvent } from "../../api/generated/StockStoryEvent";
-import { formatPercent, formatPrice } from "../../lib/format";
-import { toneOf } from "../market-page/marketFormat";
+import { formatPrice } from "../../lib/format";
 import { PercentValue, PhoneTable, TableValue } from "../phone-ui";
 import { formatSignedWon } from "../symbol-card/symbolCardModel";
 import { periodEnds, periodKey, type PeriodUnit, UNIT_NAMES } from "./periodEnds";
-import type { PriceSince } from "./sceneModel";
 import { type DayClose, datedName, sourceName, type StoryMark, type YearProfits } from "./stockPageModel";
 
 const PRICE_WIDTH = { close: 96, rate: 80, profit: 88 } as const;
@@ -115,33 +113,6 @@ export function EventTable({ days, marks, sourceNames }: EventTableProps) {
           </div>
         ))}
       </div>
-    </div>
-  );
-}
-
-interface SinceRow {
-  readonly day: DayClose;
-  readonly rate: number | null;
-}
-
-export function SinceTable({ since: { days, rate, note } }: { readonly since: PriceSince }) {
-  const rows: readonly SinceRow[] = [{ day: days.at(-1)!, rate }, { day: days[0]!, rate: null }];
-  return (
-    <div className="stock-quarters">
-      <h3 className="page-part-title">주가</h3>
-      <p className="stock-note">{note}</p>
-      <PhoneTable<SinceRow>
-        flow
-        density="compact"
-        ariaLabel={`주가, ${note}`}
-        rows={rows}
-        getRowKey={(row) => row.day.date}
-        columns={[
-          { key: "date", label: "날짜", render: ({ day }) => day.date.slice(2).replaceAll("-", ".") },
-          { key: "close", label: "종가", numeric: true, width: PRICE_WIDTH.close, render: ({ day }) => formatPrice(day.close, false) },
-          { key: "rate", label: "그 뒤", numeric: true, width: PRICE_WIDTH.rate, render: (row) => (row.rate === null ? null : <TableValue text={formatPercent(row.rate)} direction={toneOf(row.rate)} />) },
-        ]}
-      />
     </div>
   );
 }

@@ -23,6 +23,7 @@ import {
   sameDayTimeText,
   UNKNOWN_LABEL,
 } from "./statusModel";
+import { modelName, storyRowsToday, storySpendingText, storyUsd } from "./storyUse";
 import { ACCESS_OPTIONS, GATE_OPTIONS, statusTopics, type StatusTopicId } from "./statusTopics";
 import { TopicSplit } from "./TopicSplit";
 import { TrafficSection } from "./TrafficChart";
@@ -145,6 +146,33 @@ function AssistUse({ assist }: { readonly assist: OpsStatus["assist"] | null }) 
         </tr>
       ))}
     </Table>
+  );
+}
+
+function StoryUse({ status }: { readonly status: OpsStatus | null }) {
+  if (status === null || status.storyUse.state === "unknown") return <Empty>{UNKNOWN_LABEL}</Empty>;
+  const { storyUse, generatedAt } = status;
+  if (storyUse.value.length === 0) return <Empty>최근 30일 동안 쓴 기록이 없습니다.</Empty>;
+  return (
+    <>
+      <dl className="ops-facts">
+        <Fact label="오늘">{storySpendingText(storyUse, (rows) => storyRowsToday(rows, generatedAt))}</Fact>
+        <Fact label="최근 30일">{storySpendingText(storyUse)}</Fact>
+      </dl>
+      <Table label="종목 이야기 사용량" head={["날짜", "한 일", "모델", "호출", "입력 토큰", "출력 토큰", "비용"]}>
+        {storyUse.value.map((row) => (
+          <tr key={`${row.date}:${row.task}:${row.model}`}>
+            <Cell first><span className="num">{row.date}</span></Cell>
+            <Cell>{row.task}</Cell>
+            <Cell>{modelName(row.model)}</Cell>
+            <Cell><span className="num">{formatCount(row.calls)}</span></Cell>
+            <Cell><span className="num">{formatCount(row.inputTokens)}</span></Cell>
+            <Cell><span className="num">{formatCount(row.outputTokens)}</span></Cell>
+            <Cell><span className="num">{storyUsd(row.costMicros)}</span></Cell>
+          </tr>
+        ))}
+      </Table>
+    </>
   );
 }
 
@@ -294,6 +322,13 @@ function Pane({ id, status, query, save }: PaneProps) {
               );
             }}
           </Settings>
+        </>
+      );
+    case "story":
+      return (
+        <>
+          <PaneTitle>종목 이야기</PaneTitle>
+          <StoryUse status={status} />
         </>
       );
     case "mail":

@@ -3,6 +3,7 @@ import type { AnnouncedProfit } from "./AnnouncedProfit";
 import type { CompanyFigures } from "./CompanyFigures";
 import type { CompanyFiling } from "./CompanyFiling";
 import type { CompanyInventory } from "./CompanyInventory";
+import type { RestatedFigure } from "./RestatedFigure";
 import type { SymbolCode } from "./SymbolCode";
 
-export type CompanyFiguresPage = { symbol: SymbolCode, quarters: Array<CompanyFigures>, years: Array<CompanyFigures>, inventories: Array<CompanyInventory>, announcedProfits: Array<AnnouncedProfit>, filings: Array<CompanyFiling>, earningShares: number | null, };
+export type CompanyFiguresPage = { symbol: SymbolCode, quarters: Array<CompanyFigures>, years: Array<CompanyFigures>, inventories: Array<CompanyInventory>, announcedProfits: Array<AnnouncedProfit>, filings: Array<CompanyFiling>, restated: Array<RestatedFigure>, shareCount: number | null, };

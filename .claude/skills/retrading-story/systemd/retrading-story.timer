@@ -1,9 +1,9 @@
 [Unit]
-Description=토요일 아침마다 종목 이야기 새로 쓰기
+Description=평일 밤 종목 이야기 고치기
 
 [Timer]
-OnCalendar=Sat,Sun 08:00
-Persistent=true
+OnCalendar=Mon..Fri 21:00 Asia/Seoul
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target

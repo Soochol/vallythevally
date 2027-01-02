@@ -21,6 +21,14 @@ export const HEALTHY_STATUS: OpsStatus = {
     today: { state: "known", value: { calls: 3, costMicros: 31_000, heldMicros: 0 } },
     month: { state: "known", value: month },
   },
+  storyUse: {
+    state: "known",
+    value: [
+      { date: "2026-11-18", task: "공시 읽기", model: "claude-haiku-5-5", calls: 4, inputTokens: 74_000, outputTokens: 43_000, costMicros: 30_000 },
+      { date: "2026-11-18", task: "이야기 고치기", model: "claude-sonnet-5-6", calls: 5, inputTokens: 50_000, outputTokens: 14_000, costMicros: 490_000 },
+      { date: "2026-11-17", task: "이야기 고치기", model: "claude-sonnet-5-6", calls: 1, inputTokens: 8_000, outputTokens: 2_000, costMicros: 80_000 },
+    ],
+  },
   hub: {
     state: "known",
     value: {

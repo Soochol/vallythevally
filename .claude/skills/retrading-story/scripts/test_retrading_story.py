@@ -1,3 +1,4 @@
+import argparse
 import contextlib
 import copy
 import json
@@ -8,18 +9,20 @@ from datetime import date, datetime
 from pathlib import Path
 from unittest import mock
 
+import business_reader
 import checks
 import editor
 import fact_reader
 import facts
 import remote_edits
 import remote_facts
+import remote_news
 import remote_reader
 import remote_writer
+import nightly
 import retrading_story
 import selection
 import stored_story
-import weekly
 import writer
 
 
@@ -50,6 +53,24 @@ STORY = {
     "yearScenes": SCENES, "fiveYearScenes": [],
     "questions": [{"title": "4분기 이익", "when": "날짜 미정", "due": "", "quarter": "2026Q4", "known": "3분기 영업이익은 107조원입니다.", "unknown": "4분기 실적은 아직 나오지 않았습니다.", "sources": ["N1"]}],
 }
+
+
+class Restated(unittest.TestCase):
+    SERIES = {"period": "Q", "series": [{"metric": "operating_income", "points": [quarter(2024, "11014", 90), quarter(2025, "11014", 100), quarter(2025, "11011", 50), quarter(2026, "11014", 84)]}]}
+    LATER = [{"metric": "operating_income", "year": 2025, "quarter": 3, "value": 80}, {"metric": "operating_income", "year": 2025, "quarter": 4, "value": None}, {"metric": "operating_income", "year": 2025, "quarter": None, "value": 7}]
+
+    def test_the_year_ago_number_is_the_one_told_again(self):
+        told = remote_reader.retold(self.SERIES, self.LATER)
+        self.assertEqual(facts.profit_direction(self.SERIES), "down")
+        self.assertEqual(facts.profit_direction(told), "up")
+        line = facts.quarters_fact(told, "operating_income", "영업이익")
+        self.assertIn("5% 증가", line)
+        self.assertIn("2025년 3분기 영업이익은 회사가 나중 보고서에서 고쳐 적은 값", line)
+        self.assertNotIn("2025년 4분기", line)
+
+    def test_a_yearly_number_is_told_again_only_by_a_yearly_report(self):
+        yearly = {"period": "Y", "series": [{"metric": "operating_income", "points": [quarter(2025, "11011", 50)]}]}
+        self.assertEqual(remote_reader.retold(yearly, self.LATER)["series"][0]["points"][0]["value"], 7)
 
 
 class Selection(unittest.TestCase):
@@ -83,6 +104,11 @@ class Selection(unittest.TestCase):
         self.assertEqual(selection.turning_points([100, 130, 128, 90, 95, 140], 0.1, 9), [0, 1, 3, 5])
         self.assertEqual(selection.turning_points([100, 130, 90, 140, 100, 101], 0.1, 3), [0, 2, 5])
         self.assertEqual(selection.turning_points([100, 101], 0.1, 9), [0, 1])
+
+    def test_a_split_or_a_new_owner_is_kept_among_the_past_filings(self):
+        filed = lambda title: {**news(title), "pressName": "공시"}
+        found = [filed("가나전자 주요사항보고서(분할결정)"), filed("가나전자 최대주주변경"), filed("가나전자 기타 경영사항(특허권 취득)")]
+        self.assertEqual([selection.past_score(item, "가나전자", set()) > 0 for item in found], [True, True, False])
 
     def test_past_news_prefers_the_stock_over_the_market_and_skips_repeats(self):
         found = [news("코스피 급락, 가나전자 3% 내려"), news("가나전자, 9천억 수주에 급등"), news("[특징주] 가나전자, 9천억 수주에 급등", "연합뉴스")]
@@ -233,44 +259,62 @@ class Past(unittest.TestCase):
             self.assertEqual((sorted(retrading_story.known_past("000001")["months"]), retrading_story.known_past("000001")["through"]), (["2026-09", "2026-11"], "2026-11"))
 
 
-class Weekly(unittest.TestCase):
-    def test_first_saturday_writes_every_stock_and_late_start_keeps_the_same_week(self):
-        self.assertEqual([weekly.stock_count(date(2027, 2, day)) for day in (6, 13)], [1000, 300])
-        self.assertEqual([weekly.saturday_of(date(2027, 1, day)) for day in (9, 10, 15)], [date(2027, 1, 9)] * 3)
+class Nightly(unittest.TestCase):
+    GIVEN = argparse.Namespace(date="2026-12-30", financials="f", shared="s")
 
-    def test_writing_stops_on_sunday_night(self):
-        started = datetime(2027, 1, 9, 8, 0, tzinfo=retrading_story.KST)
-        self.assertEqual(weekly.deadline_of(date(2027, 1, 9), started), datetime(2027, 1, 10, 23, 0, tzinfo=retrading_story.KST))
+    EVENING = datetime(2026, 12, 30, 21, 0, tzinfo=retrading_story.KST)
 
-    def attempt(self, last_day, run):
-        with tempfile.TemporaryDirectory() as kept, mock.patch.object(retrading_story, "KEPT", Path(kept)), mock.patch.object(weekly, "run", run), mock.patch.object(weekly.subprocess, "run"):
-            retrading_story.save(retrading_story.source_path("2000-01-01", "000001"), SOURCE)
-            day = weekly.saturday_of(datetime.now(retrading_story.KST).date()).isoformat()
-            retrading_story.save(retrading_story.source_path(day, weekly.PROBE), {**SOURCE, "bars": [[last_day, 1, 1]]})
-            for code in range(1, 1001):
-                retrading_story.save(retrading_story.source_path(day, f"{code:06}"), SOURCE)
-            retrading_story.save(retrading_story.story_path(day, "000001", retrading_story.MODEL), {"held": False, "attempts": [{"usd": 0.1}]})
-            weekly.main()
-            weekly.main()
-            return (retrading_story.folder(day) / "weekly.json").exists()
+    def update(self, unfinished=None, left_out=None, now=EVENING, missing=()):
+        ran, told, rewritten = [], [], []
 
-    def test_week_without_a_new_trading_day_is_skipped(self):
-        run = mock.Mock(return_value=True)
-        self.assertFalse(self.attempt(SOURCE["bars"][-1][0], run))
-        self.assertEqual({call.args[1] for call in run.call_args_list}, {"prepare"})
+        def run(given, *words):
+            ran.append(words)
+            return (dict(unfinished or {}), list(missing)) if words[0] == "edit" else None
 
-    def test_finished_week_is_published_once(self):
-        run = mock.Mock(return_value=True)
-        self.assertTrue(self.attempt(SOURCE["bars"][-1][0] + 1, run))
-        self.assertEqual([call.args[1] for call in run.call_args_list], ["prepare", "propose", "propose", "publish"])
+        def rewrite(seen, args):
+            rewritten.append(seen)
+            return left_out or {}, []
 
+        with mock.patch.multiple(nightly, run=run, tell=told.append), mock.patch.multiple(nightly.story, WRITERS=1, rewrite=rewrite):
+            nightly.update(self.GIVEN, lambda: now, nightly.end_of(self.EVENING))
+        return ran, rewritten, told
 
-    def test_stopped_writing_is_told_once_and_goes_on(self):
-        step = mock.Mock(side_effect=[False, False, True])
-        later = datetime(2999, 1, 1, tzinfo=retrading_story.KST)
-        with mock.patch.object(weekly, "notify") as notify, mock.patch.object(weekly.time, "sleep") as rest:
-            self.assertTrue(weekly.until(later, step))
-        self.assertEqual((notify.call_count, rest.call_count), (1, 2))
+    def test_reading_comes_before_editing(self):
+        self.assertEqual([words[0] for words in self.update()[0]], ["read", "read-business", "read-news", "edit"])
+
+    def test_held_and_old_stories_are_written_again_until_the_night_ends(self):
+        unfinished = {"000001": ["1"], "000002": ["2"]}
+        self.assertEqual(self.update(unfinished)[1], [{"000001": ["1"]}, {"000002": ["2"]}])
+        self.assertEqual(self.update(unfinished, now=self.EVENING.replace(hour=23, minute=35))[1], [])
+        self.assertIn("지난 글을 그대로 둡니다", self.update({"000001": ["1"]}, {"000001": "검사에 걸렸습니다"})[2][0])
+
+    def test_the_night_ends_even_when_the_last_story_ran_past_midnight(self):
+        self.assertEqual(self.update({"000001": ["1"]}, now=self.EVENING.replace(hour=23, minute=52))[1], [])
+        self.assertEqual(self.update({"000001": ["1"]}, now=self.EVENING.replace(day=31, hour=0, minute=5))[1], [])
+
+    def test_stories_that_got_no_answer_make_the_night_try_again(self):
+        with self.assertRaises(SystemExit):
+            self.update(missing=("가나전자",))
+
+    def test_only_a_story_that_was_written_again_marks_its_facts_as_seen(self):
+        put, args = [], argparse.Namespace(date="2026-12-30", model="m", shared="s")
+        with tempfile.TemporaryDirectory() as kept, mock.patch.object(retrading_story, "KEPT", Path(kept)):
+            def propose(chosen):
+                retrading_story.save(retrading_story.story_path("2026-12-30", "000001", "m"), {"attempts": [{"input": 1, "output": 2, "usd": 0.1}, {"input": 1, "output": 2, "usd": 0.1}]})
+                retrading_story.save(retrading_story.source_path("2026-12-30", "000003"), {"articles": [], "filings": []})
+
+            with mock.patch.multiple(retrading_story, propose=propose, publishable=lambda day, codes, model: ([{"code": codes[0]}], []), send=mock.Mock(), server_facts=lambda request, sent: put.extend(sent)):
+                left_out, missing = retrading_story.rewrite({"000001": ["1"], "000002": ["2"], "000003": ["3"]}, args)
+        self.assertEqual([(one["code"], one["seen"], one["call"]["usd"], one["call"]["input"]) for one in put], [("000001", ["1"], 0.2, 2), ("000003", ["3"], 0, 0)])
+        self.assertEqual((list(left_out), missing), (["000003"], ["000002"]))
+
+    def test_a_failure_is_tried_again_and_told_once(self):
+        told, at = [], datetime(2026, 12, 30, 21, 0, tzinfo=retrading_story.KST)
+        with mock.patch.multiple(nightly, update=mock.Mock(side_effect=[SystemExit("서버"), OSError("서버"), OSError("서버"), None]), tell=told.append):
+            nightly.keep_trying(self.GIVEN, clock=lambda: at, rest=lambda _: None)
+        self.assertEqual(len(told), 1)
+        with mock.patch.multiple(nightly, update=mock.Mock(side_effect=OSError("서버")), tell=told.append), self.assertRaises(SystemExit):
+            nightly.keep_trying(self.GIVEN, clock=lambda: at.replace(hour=23, minute=35), rest=lambda _: None)
 
 
 class Asking(unittest.TestCase):
@@ -360,6 +404,84 @@ class Filings(unittest.TestCase):
             self.assertEqual([filing["receiptNo"] for filing in remote_facts.pending(financials, home, 10)], ["1"])
 
 
+class Business(unittest.TestCase):
+    REPORT = {
+        "code": "000001", "name": "가나전자", "receiptNo": "7", "year": 2026, "quarter": 3, "revenue": 1000e8, "revenueBefore": 800e8,
+        "body": "(단위: 백만원)\n가전 | 60,000 | 50,000 | 70,000\n부품 | 40,000 | 30,000 | 45,000\n합계 | 100,000 | 80,000 | 115,000",
+    }
+
+    def answer(self, *parts, line="가전과 부품을 만들어 파는 회사입니다", basis="segment"):
+        return {"line": line, "basis": basis, "parts": [dict(zip(("name", "about", "amount", "before"), part)) for part in parts]}
+
+    def read(self, *replies):
+        waiting, asked = list(replies), []
+
+        def asking(model, prompt, instructions, schema):
+            asked.append(prompt)
+            return waiting.pop(0), {"input": 10, "output": 5, "usd": 0.01, "seconds": 1}
+
+        return business_reader.read_one(self.REPORT, asking), asked
+
+    def test_amounts_are_kept_in_won_only_when_they_add_up_to_the_reported_revenue(self):
+        batch, asked = self.read(self.answer(("부품", "부속", "40,000", "30,000"), ("가전", "냉장고", "60,000", "50,000")))
+        told = batch["business"]
+        self.assertEqual([(part["name"], part["share"], part["amount"], part["before"]) for part in told["parts"]], [("가전", 0.6, 600e8, 500e8), ("부품", 0.4, 400e8, 300e8)])
+        self.assertEqual((told["overlaps"], told["problem"], len(asked)), (False, None, 1))
+
+    def test_a_whole_year_written_as_the_same_period_is_dropped(self):
+        batch, _ = self.read(self.answer(("가전", "", "60,000", "70,000"), ("부품", "", "40,000", "45,000")))
+        self.assertEqual([part["before"] for part in batch["business"]["parts"]], [None, None])
+
+    def test_an_invented_or_partial_split_is_asked_again_and_then_hidden(self):
+        batch, asked = self.read(self.answer(("가전", "", "61,234", "")), self.answer(("가전", "", "60,000", "")))
+        self.assertIn("본문에 없는 금액 61,234", asked[1])
+        self.assertEqual((batch["business"]["line"] is None, batch["business"]["parts"], batch["call"]["usd"]), (False, [], 0.02))
+        self.assertIn("맞지 않음", batch["business"]["problem"])
+
+    def test_one_part_that_is_nearly_everything_is_split_further_when_possible(self):
+        batch, asked = self.read(self.answer(("전자", "", "100,000", "")), self.answer(("가전", "", "60,000", ""), ("부품", "", "40,000", ""), basis="product"))
+        self.assertEqual((len(asked), batch["business"]["basis"], len(batch["business"]["parts"])), (2, "product", 2))
+        batch, _ = self.read(self.answer(("전자", "", "100,000", "")), self.answer(basis="none"))
+        self.assertEqual((batch["business"]["parts"], batch["business"]["basis"], batch["business"]["problem"]), ([], None, None))
+
+    def test_a_line_with_an_unknown_number_or_ending_is_held(self):
+        good = (("가전", "", "60,000", ""), ("부품", "", "40,000", ""))
+        batch, _ = self.read(self.answer(*good, line="세계 1,234곳에 파는 회사입니다"), self.answer(*good, line="가전을 만들어 팝니다, 아주 많이"))
+        self.assertIsNone(batch["business"]["line"])
+
+    def test_told_companies_come_first_and_read_reports_are_not_asked_again(self):
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            self.assertEqual(remote_facts.pending_businesses(home / "financials.db", home, 10), [])
+            with contextlib.closing(sqlite3.connect(home / "financials.db")) as database:
+                database.execute("CREATE TABLE securities (stock_code TEXT, body TEXT)")
+                database.execute("CREATE TABLE business_reports (corp_code TEXT, receipt_no TEXT, business_year INTEGER, quarter INTEGER, revenue REAL, revenue_before REAL, body TEXT)")
+                database.executemany("INSERT INTO securities VALUES (?, ?)", [(code, json.dumps({"company": {"corp_code": corp, "name": code}})) for code, corp in (("000001", "1"), ("000005", "1"), ("000002", "2"), ("000003", "3"))])
+                database.executemany("INSERT INTO business_reports VALUES (?, ?, 2025, 4, 1.0, NULL, ?)", [("1", "7", "본문"), ("2", "8", "본문"), ("3", "9", None)])
+                database.commit()
+            remote_writer.store(home, [{"code": "000002", "date": "2026-12-20", "type": "유형", "model": "시험", "title": "제목"}])
+            self.assertEqual([report["code"] for report in remote_facts.pending_businesses(home / "financials.db", home, 10)], ["000002", "000001"])
+            batch, _ = self.read(self.answer(("가전", "", "60,000", ""), ("부품", "", "40,000", "")))
+            remote_facts.put(home, [batch])
+            self.assertEqual([report["code"] for report in remote_facts.pending_businesses(home / "financials.db", home, 10)], ["000002"])
+
+
+class Wording(unittest.TestCase):
+    def test_relative_years_and_broker_views_are_refused_but_the_company_itself_is_not(self):
+        self.assertEqual(len(checks.wording_problems("하나증권은 내년 이익이 는다고 봅니다", "가나전자")), 2)
+        self.assertEqual(checks.wording_problems("가나증권은 2027년에 합병할 계획입니다", "가나증권"), [])
+        self.assertEqual(checks.wording_problems("목표주가를 올렸습니다", "가나전자"), ["증권사의 전망이나 의견 '목표주가'"])
+
+    def test_a_short_flat_ending_joins_the_scene_before_it(self):
+        bars = [[20261201 + index, 10000 + (index if index < 20 else 20) * 200] for index in range(28)]
+        scene = lambda start, name: {"from": start, "name": name, "title": name, "happened": f"{name} 일.", "thought": name, "sources": [name]}
+        story = {"yearScenes": [scene("2026-12-01", "가"), scene("2026-12-08", "나"), scene("2026-12-22", "다")]}
+        joined = checks.without_flat_ending(story, {**SOURCE, "longBars": bars})["yearScenes"]
+        self.assertEqual([(one["name"], one["happened"], one["sources"]) for one in joined][-1], ("나", "나 일. 다 일.", ["나", "다"]))
+        rising = [[day, close + (index * 300 if index > 20 else 0)] for index, (day, close) in enumerate(bars)]
+        self.assertEqual(len(checks.without_flat_ending(story, {**SOURCE, "longBars": rising})["yearScenes"]), 3)
+
+
 class Editing(unittest.TestCase):
     def case(self, **changes):
         scenes = [{**SCENES[0], "from": "2026-12-01"}, {**SCENES[1], "from": "2026-12-08"}]
@@ -370,7 +492,7 @@ class Editing(unittest.TestCase):
         return {"story": story, "date": "2026-12-28", "longBars": SOURCE["longBars"], "quarters": SOURCE["quarters"], "facts": [fact], "announced": [], "earnings": [], "articles": [], "seen": ["7"], **changes}
 
     def earnings(self):
-        return [{"receiptNo": "8", "code": "000001", "date": "2026-12-24", "year": 2026, "quarter": 4, "operatingProfit": 110e12}]
+        return [{"receiptNo": "8", "code": "000001", "date": "2026-12-24", "year": 2026, "quarter": 4, "operatingProfit": 110e12, "isPreliminary": True}]
 
     def edit(self, case, *replies):
         waiting, asked = list(replies), []
@@ -434,7 +556,7 @@ class Editing(unittest.TestCase):
         scenes = [{"from": "2026-01-02"}, {"from": "2026-02-02"}, {"from": "2026-04-02"}]
         self.assertEqual([scene["from"] for scene in editor.inside_window(scenes, days, "2026-02-20")], ["2026-03-02", "2026-04-02"])
 
-    def server(self, home, stories, facts, receipts=()):
+    def server(self, home, stories, facts, receipts=(), reports=False):
         (home / "shared" / "history").mkdir(parents=True)
         remote_writer.store(home / "shared", stories)
         remote_facts.put(home / "shared", [{"call": self.CALL, "facts": facts}])
@@ -445,6 +567,9 @@ class Editing(unittest.TestCase):
             database.execute("CREATE TABLE securities (stock_code TEXT, body TEXT)")
             database.execute("CREATE TABLE notable_filings (receipt_no TEXT, title TEXT, body TEXT)")
             database.executemany("INSERT INTO notable_filings VALUES (?, '제목', ?)", [("1", "본문"), ("2", None)])
+            database.execute("CREATE TABLE company_disclosures (corp_code TEXT, disclosures TEXT)")
+            filed = [{"rcept_no": "90", "rcept_dt": "20261224", "report_nm": "분기보고서 (2026.09)"}, {"rcept_no": "91", "rcept_dt": "20261224", "report_nm": "[기재정정]분기보고서 (2026.06)"}]
+            database.execute("INSERT INTO company_disclosures VALUES ('9', ?)", (json.dumps(filed if reports else []),))
             database.execute("CREATE TABLE earnings_announcements (receipt_no TEXT, corp_code TEXT, announced_on TEXT, starts_on TEXT, ends_on TEXT, operating_profit REAL)")
             database.execute("INSERT INTO securities VALUES ('000001', ?)", (json.dumps({"company": {"corp_code": "9"}}),))
             database.executemany("INSERT INTO earnings_announcements VALUES (?, '9', '20261224', ?, '20261130', 1.0)", receipts)
@@ -455,13 +580,14 @@ class Editing(unittest.TestCase):
     def fact(self, receipt, code, date, weight="rewrite", line="일"):
         return {"receiptNo": receipt, "code": code, "date": date, "line": line, "evidence": line, "weight": weight, "problem": None}
 
-    def waiting(self, home, announced=(), failing=()):
+    def waiting(self, home, announced=(), failing=(), reported=(), series=(), **request):
         def answers(port, path):
             code = path.split("/")[1]
-            return None if code in failing else {"series": []} if "financials" in path else {"announcedProfits": list(announced)}
+            return None if code in failing else {"period": "Q", "series": list(series)} if "financials" in path else {"announcedProfits": list(announced), "quarters": list(reported), "restated": []}
 
-        request = {"shared": "shared", "financials": "financials.db", "port": 1, "today": "2026-12-28"}
-        with mock.patch.multiple(remote_edits, create=True, api=answers, universe=lambda: [], articles_after=lambda *_: []):
+        request = {"shared": "shared", "financials": "financials.db", "port": 1, "today": "2026-12-28", **request}
+        sizes = lambda database, stocks, count, day: sorted((stock["code"] for stock in stocks), reverse=True)
+        with mock.patch.multiple(remote_edits, create=True, largest_codes=sizes, api=answers, universe=lambda: [], retold=remote_reader.retold, articles_after=lambda *_: []):
             return list(remote_edits.waiting(request, home))
 
     def test_server_finds_only_stories_with_an_unseen_big_fact(self):
@@ -491,6 +617,70 @@ class Editing(unittest.TestCase):
             self.assertEqual([(item["quarter"], item["operatingProfit"], item["date"]) for item in case["earnings"]], [(3, 5.0, "2026-12-24")])
             self.assertEqual(case["seen"], ["5", "6"])
 
+    def test_a_periodic_report_counts_only_without_earlier_earnings_and_once_its_profit_arrived(self):
+        quarter = {"year": 2026, "quarter": 3, "disclosedAt": "2026-12-24"}
+        series = [{"metric": "operating_income", "points": [{"businessYear": 2026, "reportCode": "11014", "status": "available", "value": 7.0}]}]
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            self.server(home, [self.case()["story"]], [], reports=True)
+            self.assertEqual(self.waiting(home, reported=[quarter]), [])
+            case = self.waiting(home, reported=[quarter], series=series)[0]
+            self.assertEqual([(item["quarter"], item["operatingProfit"], item["isPreliminary"]) for item in case["earnings"]], [(3, 7.0, False)])
+            self.assertEqual(case["seen"], ["90"])
+            self.assertNotIn("잠정", editor.earnings_line(case["earnings"][0]))
+
+    def test_one_month_of_earnings_does_not_hide_the_quarterly_report(self):
+        quarter = {"year": 2026, "quarter": 3, "disclosedAt": "2026-12-24"}
+        series = [{"metric": "operating_income", "points": [{"businessYear": 2026, "reportCode": "11014", "status": "available", "value": 7.0}]}]
+        for starts, found in (("20260901", ["90"]), ("20260701", [])):
+            with tempfile.TemporaryDirectory() as home:
+                home = Path(home)
+                self.server(home, [self.case()["story"]], [], reports=True)
+                with contextlib.closing(sqlite3.connect(home / "financials.db")) as database:
+                    database.execute("INSERT INTO earnings_announcements VALUES ('5', '9', '20261215', ?, '20260930', 1.0)", (starts,))
+                    database.commit()
+                self.assertEqual([item["receiptNo"] for case in self.waiting(home, reported=[quarter], series=series) for item in case["earnings"]], found)
+
+    def test_a_quarter_left_empty_by_a_later_report_stays_empty(self):
+        empty = {"businessYear": 2026, "reportCode": "11011", "status": "not_calculable", "value": None}
+        told = [{"year": 2026, "quarter": 4, "operatingProfit": 5.0}]
+        points = lambda **extra: editor.with_earnings({"series": [{"metric": "operating_income", "points": [{**empty, **extra}]}]}, told)["series"][0]["points"]
+        self.assertEqual((len(points(isRestated=True)), len(points())), (0, 1))
+
+    def test_larger_companies_come_first(self):
+        with tempfile.TemporaryDirectory() as home:
+            home, old = Path(home), self.case()["story"]
+            self.server(home, [old, {**old, "code": "000002"}], [self.fact("1", "000001", "20261222"), self.fact("8", "000002", "20261222")])
+            self.assertEqual([case["story"]["code"] for case in self.waiting(home)], ["000002", "000001"])
+
+    def test_big_news_reaches_the_editor_as_an_article_told_by_its_line(self):
+        item = {"date": "2026-12-23", "seq": "5", "pressCode": "04", "categoryCode": "01", "title": "오전장 특징주", "pressName": "인포스탁"}
+        receipt = "20261223:5:04:01:000001"
+        story = self.case()["story"]
+        long_body = "다른 회사 이야기. " * 300 + "가나전자는 허가를 신청했다."
+        with mock.patch.multiple(remote_edits, create=True, ALIASES={}, ARTICLE_CHARS=1400, big_move_days=lambda _: set(), news_since=lambda *_: [item], explains=lambda *_: False, pick_articles=lambda items, *_: list(items), body=lambda *_: long_body):
+            told = remote_edits.articles_after(1, story, [], "2026-12-28", [], [{"receiptNo": receipt, "line": "항암제 허가 신청"}])
+            with mock.patch.multiple(remote_edits, create=True, NEAR_PAGES=3, news_since=lambda *_: [], news_pages=lambda *_: (None, False), body=lambda *_: None):
+                unreached = remote_edits.articles_after(1, story, [], "2026-12-28", [], [{"receiptNo": receipt, "line": "항암제 허가 신청"}])
+        self.assertEqual((told[0]["title"], told[0]["press"], "가나전자는 허가를" in told[0]["body"]), ("항암제 허가 신청", "인포스탁", True))
+        self.assertEqual([(item["title"], item["body"], item["article"]["seq"]) for item in unreached], [("항암제 허가 신청", "항암제 허가 신청", "5")])
+
+    def test_only_unread_company_news_after_the_story_is_read(self):
+        detail = lambda number, reason, kind="infostock_featured": {"detail": {"detail_type": "news", "reason": reason, "source_kind": kind, "article_id": f"20261223:{number}:04:01", "article_title": "특징주"}}
+        day = lambda date, *reasons: json.dumps({"date": date, "moves": [{"reasons": list(reasons)}]})
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            self.server(home, [self.case()["story"]], [self.fact("20261223:1:04:01:000001", "000001", "20261223")])
+            folder = home / "shared" / remote_news.HISTORY
+            folder.mkdir()
+            days = [day("20261218", detail(9, "지난 일")), day("20261223", detail(1, "읽은 일"), detail(2, "허가 신청"), detail(3, "공시", "exchange_disclosure")), day("20261224", detail(4, "허가 신청"))]
+            (folder / "000001.jsonl").write_text("\n".join(days) + "\n")
+            borrowed = {name: getattr(remote_edits, name) for name in ("opened", "latest_stories", "read_facts", "compact", "article_of", "about", "WHOLE_ARTICLE_CHARS")}
+            with mock.patch.multiple(remote_news, create=True, datetime=remote_edits.datetime, body=lambda _, article, __: "가나전자 허가 신청" if article["date"] == "2026-12-23" else None, **borrowed), mock.patch.multiple(remote_edits, create=True, ARTICLE_CHARS=1400):
+                found = list(remote_news.unread_news({"shared": "shared", "port": 1, "today": "2026-12-28", "most": 10}, home))
+        self.assertEqual([item["receiptNo"] for item in found], ["20261223:2:04:01:000001"])
+        self.assertIn(self.case()["story"]["title"], found[0]["told"])
+
     def test_one_failing_stock_or_an_old_story_does_not_stop_the_others(self):
         with tempfile.TemporaryDirectory() as home:
             home, old = Path(home), self.case()["story"]
@@ -499,7 +689,8 @@ class Editing(unittest.TestCase):
             stories = remote_edits.latest_stories(home / "shared", "2026-12-28")
             with mock.patch.object(remote_edits, "latest_stories", return_value={**stories, "000002": {**plain, "code": "000002"}}):
                 found = self.waiting(home, failing=("000001",))
-            self.assertEqual([case.get("failed") is None for case in found], [False, False, True])
+            self.assertEqual([(case.get("isOld", False), "failed" in case, "story" in case) for case in found], [(False, False, True), (True, False, False), (False, True, False)])
+            self.assertEqual(found[1]["seen"], ["8"])
 
 
 class Publishing(unittest.TestCase):

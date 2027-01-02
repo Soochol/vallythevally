@@ -7,6 +7,7 @@ import { formatPrice, formatWon, MINUS } from "../../lib/format";
 import { object, subject, topic, toward } from "../../lib/josa";
 import { formatSignedWon } from "../symbol-card/symbolCardModel";
 import { inventoryQuarters, type InventoryQuarter, inventoryTotal, WHOLE_COMPANY } from "./inventoryModel";
+import { restated, yearEarlier } from "./restatedModel";
 import { type DayClose, quarterValues } from "./stockPageModel";
 
 export type FigureKey = "revenue" | "operatingIncome" | "margin" | "roe" | "operatingCashFlow" | "capitalSpending" | "freeCash" | "inventory" | "finishedGoods" | "debtRatio" | "returned" | "dps";
@@ -18,13 +19,20 @@ export interface PeriodValue {
   readonly year: number;
   readonly quarter: number | null;
   readonly value: number;
+  readonly isRestated?: boolean;
 }
+
+type Period = Pick<PeriodValue, "year" | "quarter">;
 
 type Series = readonly PeriodValue[];
 
+const QUARTERS_A_YEAR = 4;
+
+type SeriesKey = FigureKey | "earnedForCash" | "dividends" | "treasury";
+
 export interface CompanyBook {
-  readonly quarters: Readonly<Record<FigureKey | "dividends" | "treasury", Series>>;
-  readonly years: Readonly<Record<FigureKey | "dividends" | "treasury", Series>>;
+  readonly quarters: Readonly<Record<SeriesKey, Series>>;
+  readonly years: Readonly<Record<SeriesKey, Series>>;
 }
 
 const periodOrder = (a: PeriodValue, b: PeriodValue) => a.year - b.year || (a.quarter ?? 0) - (b.quarter ?? 0);
@@ -41,38 +49,51 @@ function pick(rows: readonly CompanyFigures[], read: (row: CompanyFigures) => nu
   }).toSorted(periodOrder);
 }
 
+const periodIndex = ({ year, quarter }: Period): number => year * QUARTERS_A_YEAR + (quarter ?? 0);
+
+function recentYearSums(series: Series): Series {
+  return series.flatMap(({ year, quarter }, index) => {
+    const recent = series.slice(Math.max(0, index - QUARTERS_A_YEAR + 1), index + 1);
+    const isWholeYear = recent.length === QUARTERS_A_YEAR && periodIndex({ year, quarter }) - periodIndex(recent[0]!) === QUARTERS_A_YEAR - 1;
+    return isWholeYear ? [{ year, quarter, value: recent.reduce((sum, { value }) => sum + value, 0) }] : [];
+  });
+}
+
 const both = (a: number | null, b: number | null, join: (a: number, b: number) => number): number | null => (a === null || b === null ? null : join(a, b));
 
 const samePeriod = (a: PeriodValue) => (b: PeriodValue): boolean => a.year === b.year && a.quarter === b.quarter;
 
-function bookOf(page: FinancialsPage | undefined, rows: readonly CompanyFigures[], inventories: readonly InventoryQuarter[], span: Span): CompanyBook[Span] {
-  const revenue = reported(page, "revenue", span);
-  const operatingIncome = reported(page, "operating_income", span);
+function bookOf(page: FinancialsPage | undefined, figures: CompanyFiguresPage | undefined, inventories: readonly InventoryQuarter[], span: Span): CompanyBook[Span] {
+  const revenue = restated(reported(page, "revenue", span), "revenue", figures);
+  const operatingIncome = restated(reported(page, "operating_income", span), "operating_income", figures);
+  const rows = figures?.[span] ?? [];
   const cashRows = revenue.length === 0 ? [] : rows;
+  const paid = (from: readonly CompanyFigures[], read: (row: CompanyFigures) => number | null): Series => (span === "quarters" ? recentYearSums(pick(from, read)) : pick(from, read));
   return {
     revenue,
     operatingIncome,
     margin: operatingIncome.flatMap((income) => {
       const sales = revenue.find(samePeriod(income));
-      return sales === undefined || sales.value <= 0 ? [] : [{ ...income, value: (income.value / sales.value) * 100 }];
+      return sales === undefined || sales.value <= 0 ? [] : [{ ...income, value: (income.value / sales.value) * 100, isRestated: income.isRestated === true || sales.isRestated === true }];
     }),
     roe: reported(page, "owner_roe", span),
     inventory: inventories.map(({ parts, ...period }) => ({ ...period, value: inventoryTotal(parts) })),
     finishedGoods: inventories.some(({ parts }) => parts.finished > 0) ? inventories.map(({ parts, ...period }) => ({ ...period, value: parts.finished })) : [],
     debtRatio: reported(page, "debt_ratio", span),
     dps: span === "years" ? reported(page, "dps", span) : [],
-    operatingCashFlow: pick(cashRows, (row) => row.operatingCashFlow),
-    capitalSpending: pick(cashRows, (row) => row.capitalSpending),
-    freeCash: pick(cashRows, (row) => both(row.operatingCashFlow, row.capitalSpending, (cash, spent) => cash - spent)),
-    dividends: pick(rows, (row) => row.dividendsPaid),
-    treasury: pick(rows, (row) => row.treasuryPurchases),
-    returned: pick(rows, (row) => both(row.dividendsPaid, row.treasuryPurchases, (dividends, treasury) => dividends + treasury)),
+    earnedForCash: span === "quarters" ? recentYearSums(operatingIncome) : operatingIncome,
+    operatingCashFlow: paid(cashRows, (row) => row.operatingCashFlow),
+    capitalSpending: paid(cashRows, (row) => row.capitalSpending),
+    freeCash: paid(cashRows, (row) => both(row.operatingCashFlow, row.capitalSpending, (cash, spent) => cash - spent)),
+    dividends: paid(rows, (row) => row.dividendsPaid),
+    treasury: paid(rows, (row) => row.treasuryPurchases),
+    returned: paid(rows, (row) => both(row.dividendsPaid, row.treasuryPurchases, (dividends, treasury) => dividends + treasury)),
   };
 }
 
 export const companyBook = (quarterly: FinancialsPage | undefined, annual: FinancialsPage | undefined, figures: CompanyFiguresPage | undefined): CompanyBook => ({
-  quarters: bookOf(quarterly, figures?.quarters ?? [], inventoryQuarters(figures?.inventories ?? [], WHOLE_COMPANY), "quarters"),
-  years: bookOf(annual, figures?.years ?? [], [], "years"),
+  quarters: bookOf(quarterly, figures, inventoryQuarters(figures?.inventories ?? [], WHOLE_COMPANY), "quarters"),
+  years: bookOf(annual, figures, [], "years"),
 });
 
 function isCurrent(series: Series, newest: PeriodValue | undefined): boolean {
@@ -90,10 +111,8 @@ export function spansOf(book: CompanyBook, figure: FigureKey): readonly Span[] {
 
 export const yearBefore = (series: Series): PeriodValue | null => {
   const last = series.at(-1);
-  return last === undefined ? null : series.find((point) => point.year === last.year - 1 && point.quarter === last.quarter) ?? null;
+  return last === undefined ? null : yearEarlier(series, last);
 };
-
-type Period = Pick<PeriodValue, "year" | "quarter">;
 
 export const periodLabel = ({ year, quarter }: Period): string => (quarter === null ? String(year) : `${String(year).slice(2)}.${quarter}Q`);
 
@@ -128,7 +147,7 @@ export const ROW_NAMES: Readonly<Record<RowKey, string>> = {
   dps: "주당 배당금",
 };
 
-export const FIGURE_NOTES: Readonly<Record<Exclude<FigureKey, "inventory">, string>> = {
+const FIGURE_NOTES: Readonly<Record<Exclude<FigureKey, "inventory">, string>> = {
   revenue: "물건과 서비스를 팔아 번 돈 전체입니다",
   operatingIncome: "매출에서 만들고 파는 데 든 돈을 뺀 이익입니다",
   margin: "매출 100원에서 영업이익이 몇 원 남았는지 봅니다",
@@ -141,6 +160,54 @@ export const FIGURE_NOTES: Readonly<Record<Exclude<FigureKey, "inventory">, stri
   returned: "그 기간에 실제로 나간 배당금과 자사주를 산 돈입니다. 배당은 정한 분기와 나간 분기가 다를 수 있습니다",
   dps: "한 주에 한 해 동안 준 배당금입니다",
 };
+
+const RECENT_YEAR_KEYS: ReadonlySet<RowKey> = new Set<RowKey>(["operatingCashFlow", "capitalSpending", "freeCash", "returned"]);
+
+export const sumsRecentYear = (figure: RowKey, span: Span): boolean => span === "quarters" && RECENT_YEAR_KEYS.has(figure);
+
+const LEAST_MOVE = 0.1;
+const REASON_NOTES: Partial<Record<FigureKey, string>> = {
+  margin: "매출 100원에서 남은 영업이익",
+  roe: "주주의 돈 100원으로 번 이익",
+  debtRatio: "자기 돈 100원에 있는 빚",
+};
+
+export interface Reason {
+  readonly key: FigureKey;
+  readonly before: string;
+  readonly now: string;
+  readonly note: string;
+  readonly move: number;
+}
+
+function reasonOf(book: CompanyBook, key: FigureKey, told: Period): Reason | null {
+  const series = book.quarters[key];
+  const last = series.find((point) => point.year === told.year && point.quarter === told.quarter);
+  const before = last === undefined ? null : yearEarlier(series, last);
+  if (last === undefined || before === null) return null;
+  return {
+    key,
+    before: formatFigure(key, before.value),
+    now: formatFigure(key, last.value),
+    note: REASON_NOTES[key] ?? (sumsRecentYear(key, "quarters") ? "최근 네 분기 합" : `${last.quarter}분기`),
+    move: Math.abs(last.value - before.value) / (Math.max(Math.abs(last.value), Math.abs(before.value)) || 1),
+  };
+}
+
+export function reasonsOf(book: CompanyBook, told: Period): readonly Reason[] {
+  const found = (keys: readonly FigureKey[]) => keys.flatMap((key) => reasonOf(book, key, told) ?? []);
+  const sells = book.quarters.revenue.length > 0;
+  const earned = found(sells ? ["revenue", "margin"] : ["operatingIncome", "roe"]);
+  const spent = found(sells ? ["capitalSpending", "freeCash", "debtRatio"] : ["returned"]).filter(({ move }) => move >= LEAST_MOVE);
+  return [...earned, ...spent.toSorted((a, b) => b.move - a.move).slice(0, 1)];
+}
+
+const SHOWN_RESTATED = 12;
+
+export function figureNote(book: CompanyBook, figure: Exclude<FigureKey, "inventory">, span: Span): string {
+  const isRestated = book[span][figure].slice(-SHOWN_RESTATED).some((point) => point.isRestated === true);
+  return [FIGURE_NOTES[figure], ...(sumsRecentYear(figure, span) ? ["분기마다 최근 네 분기를 더한 값입니다"] : []), ...(isRestated ? ["회사가 나중 보고서에서 고쳐 적은 지난 값은 고친 값으로 보입니다"] : [])].join(". ");
+}
 
 export const QUESTIONS: readonly { readonly title: string; readonly rows: readonly RowKey[] }[] = [
   { title: "얼마나 버나", rows: ["revenue", "operatingIncome", "margin", "roe"] },
@@ -156,7 +223,7 @@ export interface FigurePair {
 }
 
 export const PAIRS: Partial<Record<FigureKey, FigurePair>> = {
-  operatingCashFlow: { kind: "beside", names: ["영업이익", "영업현금흐름"], keys: ["operatingIncome", "operatingCashFlow"] },
+  operatingCashFlow: { kind: "beside", names: ["영업이익", "영업현금흐름"], keys: ["earnedForCash", "operatingCashFlow"] },
   capitalSpending: { kind: "beside", names: ["영업현금흐름", "설비투자"], keys: ["operatingCashFlow", "capitalSpending"] },
   returned: { kind: "stacked", names: ["배당", "자사주"], keys: ["dividends", "treasury"] },
 };
@@ -171,15 +238,11 @@ export function pairedValues(book: CompanyBook[Span], pair: FigurePair): readonl
   return pair.kind === "stacked" ? pairs.filter(({ other }) => other !== null) : pairs;
 }
 
-const QUARTERS_A_YEAR = 4;
-
 export interface PerShareStep {
   readonly from: KstDate;
   readonly per: number | null;
   readonly pbr: number | null;
 }
-
-const quarterIndex = (row: CompanyFigures): number => row.year * QUARTERS_A_YEAR + (row.quarter ?? 0);
 
 function withoutOlderPeriods(steps: readonly (PerShareStep & { readonly period: number })[]): readonly PerShareStep[] {
   let newest = 0;
@@ -191,15 +254,15 @@ function withoutOlderPeriods(steps: readonly (PerShareStep & { readonly period: 
 }
 
 export function perShareSteps(page: CompanyFiguresPage | undefined): readonly PerShareStep[] {
-  const shares = page?.earningShares ?? null;
+  const shares = page?.shareCount ?? null;
   if (page === undefined || shares === null) return [];
-  const rows = page.quarters.toSorted((a, b) => quarterIndex(a) - quarterIndex(b));
+  const rows = page.quarters.toSorted((a, b) => periodIndex(a) - periodIndex(b));
   const steps = rows.flatMap((row, index) => {
     if (row.disclosedAt === null) return [];
     const recent = rows.slice(Math.max(0, index - QUARTERS_A_YEAR + 1), index + 1);
-    const isWholeYear = recent.length === QUARTERS_A_YEAR && quarterIndex(row) - quarterIndex(recent[0]!) === QUARTERS_A_YEAR - 1;
+    const isWholeYear = recent.length === QUARTERS_A_YEAR && periodIndex(row) - periodIndex(recent[0]!) === QUARTERS_A_YEAR - 1;
     const profit = isWholeYear ? recent.reduce<number | null>((sum, { ownerProfit }) => both(sum, ownerProfit, (a, b) => a + b), 0) : null;
-    return [{ period: quarterIndex(row), from: row.disclosedAt, per: profit === null ? null : profit / shares, pbr: row.ownerEquity === null ? null : row.ownerEquity / shares }];
+    return [{ period: periodIndex(row), from: row.disclosedAt, per: profit === null ? null : profit / shares, pbr: row.ownerEquity === null ? null : row.ownerEquity / shares }];
   });
   return withoutOlderPeriods(steps.toSorted((a, b) => a.from.localeCompare(b.from)));
 }
@@ -269,5 +332,5 @@ export function figuresHeadline(book: CompanyBook): string | null {
   const cash = grownTimes(book.quarters.operatingCashFlow);
   const cashPeriod = book.quarters.operatingCashFlow.at(-1);
   const profitText = `${last.quarter}분기 영업이익은 ${changed(times)}`;
-  return cash === null || cashPeriod === undefined || !samePeriod(last)(cashPeriod) ? profitText : `${profitText}. 영업으로 들어온 현금은 ${changed(cash)}`;
+  return cash === null || cashPeriod === undefined || !samePeriod(last)(cashPeriod) ? profitText : `${profitText}. 최근 네 분기에 영업으로 들어온 현금은 ${changed(cash)}`;
 }

@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import business_reader
 import editor
 import fact_reader
 import facts
@@ -23,6 +24,7 @@ PREVIEW_PORT = 8082
 SERVED_SHARED_DIR = "vally-data/hoga/shared"
 SERVED_FINANCIALS = "vally-data/server/financials.db"
 MOST_FILINGS = 300
+REWRITE_TASK = "이야기 다시 쓰기"
 NEWS_DAYS = 60
 NEAR_DAYS = 365
 PAST_YEARS = 5
@@ -151,13 +153,17 @@ def previous_scenes(day, code, model):
     return next((found["story"] for found in map(written, reversed(paths)) if found), None)
 
 
+def lacks_material(source):
+    return len(source["articles"]) < facts.STORY_ARTICLES and not any(item["weight"] in ("severe", "bad") for item in source["filings"])
+
+
 def write_one(day, code, model, again):
     path = story_path(day, code, model)
     kept = written(path)
     if kept and not again:
         return kept
     source = json.loads(source_path(day, code).read_text())
-    if len(source["articles"]) < facts.STORY_ARTICLES and not any(item["weight"] in ("severe", "bad") for item in source["filings"]):
+    if lacks_material(source):
         return {"name": source["name"], "skipped": "해설 기사와 살펴볼 공시가 적어 규칙으로만 채웁니다"}
     try:
         result = writer.write_story(source, model, previous=previous_scenes(day, code, model))
@@ -258,14 +264,23 @@ def server_facts(request, sent=None):
 
 def read_filings(args):
     filings = server_facts({"do": "pending", "financials": args.financials, "shared": args.shared, "most": args.most})
-    print(f"읽을 공시 {len(filings)}건", flush=True)
+    return read_each("공시", filings, fact_reader.FILINGS, args)
+
+
+def read_news(args):
+    request = {"shared": args.shared, "port": PREVIEW_PORT, "today": args.date, "most": args.most}
+    return read_each("뉴스", list(server_lines(request, "remote_edits.py", "remote_news.py")), fact_reader.NEWS, args)
+
+
+def read_each(name, filings, reading, args):
+    print(f"읽을 {name} {len(filings)}건", flush=True)
     if args.dry_run:
         return
     usd = held = failures = 0
-    for batches in fact_reader.read(filings):
+    for batches in fact_reader.read(filings, reading=reading):
         failures = 0 if batches else failures + 1
         if failures == FAILURES_TO_STOP:
-            raise SystemExit("공시를 잇달아 읽지 못해 멈췄습니다. 읽은 것은 남겼고, 같은 명령을 다시 실행하면 이어서 합니다")
+            raise SystemExit(f"{name}를 잇달아 읽지 못해 멈췄습니다. 읽은 것은 남겼고, 같은 명령을 다시 실행하면 이어서 합니다")
         if not batches:
             print("한 묶음을 읽지 못해 건너뜁니다", flush=True)
             continue
@@ -278,15 +293,39 @@ def read_filings(args):
     print(f"보류 {held}건, {usd:.3f}달러")
 
 
+def read_businesses(args):
+    reports = server_facts({"do": "pending-businesses", "financials": args.financials, "shared": args.shared, "most": args.most})
+    print(f"읽을 사업 내용 {len(reports)}건", flush=True)
+    if args.dry_run:
+        return
+    usd = failures = 0
+    for report, batch in zip(reports, business_reader.read(reports)):
+        failures = 0 if batch else failures + 1
+        if failures == FAILURES_TO_STOP:
+            raise SystemExit("사업 내용을 잇달아 읽지 못해 멈췄습니다. 읽은 것은 남겼고, 같은 명령을 다시 실행하면 이어서 합니다")
+        if not batch:
+            print(f"{report['name']}: 읽지 못해 건너뜁니다", flush=True)
+            continue
+        server_facts({"do": "put", "shared": args.shared}, [batch])
+        told = batch["business"]
+        usd += batch["call"]["usd"]
+        print(f"{report['name']}: {told['line'] or '보류'}, 매출 구성 {len(told['parts'])}줄{', ' + told['problem'] if told['problem'] else ''}", flush=True)
+    print(f"{usd:.3f}달러")
+
+
 def waiting_edits(args):
     request = {"shared": args.shared, "financials": args.financials, "port": PREVIEW_PORT, "today": args.date, "codes": args.stocks}
-    cases = []
+    cases, old, missing = [], {}, []
     for case in server_lines(request, "remote_edits.py"):
-        if case.get("failed"):
+        if case.get("isOld"):
+            print(f"{case['name']}: 옛 모양의 글이라 통째로 다시 써야 합니다", flush=True)
+            old[case["code"]] = case["seen"]
+        elif case.get("failed"):
             print(f"{case['name']}: {case['failed']}", flush=True)
+            missing.append(case["name"])
         else:
             cases.append(case)
-    return cases
+    return cases, old, missing
 
 
 def edit_one(case, model):
@@ -298,22 +337,55 @@ def edit_one(case, model):
 
 
 def edit_stories(args):
-    cases = waiting_edits(args)
+    cases, unfinished, missing = waiting_edits(args)
     print(f"새 사실이 나온 글 {len(cases)}편", flush=True)
     usd = 0
     with ThreadPoolExecutor(WRITERS) as pool:
-        for result in pool.map(lambda case: edit_one(case, args.model), cases):
+        for case, result in zip(cases, pool.map(lambda case: edit_one(case, args.model), cases)):
             if result is None:
+                missing.append(case["story"]["name"])
                 continue
             usd += result["call"]["usd"]
             outcome = f"보류, {'; '.join(result['problems']['final'])}" if result["problems"]["final"] else ", ".join(result["changed"]) or "고칠 것 없음"
             print(f"{result['name']}: {outcome}", flush=True)
+            if result["problems"]["final"]:
+                unfinished[result["code"]] = result["seen"]
             if args.dry_run:
                 continue
             if result["story"]:
                 send([result["story"]], args.shared)
-            server_facts({"do": "put", "shared": args.shared}, [{"call": result["call"], "code": result["code"], "seen": result["seen"]}])
+            server_facts({"do": "put", "shared": args.shared}, [{"call": result["call"], "code": result["code"], "seen": [] if result["problems"]["final"] else result["seen"]}])
     print(f"{usd:.3f}달러")
+    return unfinished, missing
+
+
+def rewrite(seen, args):
+    asked = ["propose", *seen, "--date", args.date, "--model", args.model, "--again"]
+    chosen = parser().parse_args(asked)
+    for code in seen:
+        story_path(args.date, code, args.model).unlink(missing_ok=True)
+        source_path(args.date, code).unlink(missing_ok=True)
+    chosen.run(chosen)
+    left_out, missing = {}, []
+    for code in seen:
+        path = story_path(args.date, code, args.model)
+        if not path.exists():
+            source = source_path(args.date, code)
+            if not source.exists() or not lacks_material(json.loads(source.read_text())):
+                missing.append(code)
+                continue
+            left_out[code] = "쓸 기사가 적습니다"
+            server_facts({"do": "put", "shared": args.shared}, [{"call": {"task": REWRITE_TASK, "model": args.model, "input": 0, "output": 0, "usd": 0}, "code": code, "seen": seen[code]}])
+            continue
+        attempts = json.loads(path.read_text())["attempts"]
+        spent = {name: sum(attempt[name] for attempt in attempts) for name in ("input", "output", "usd")}
+        ready, reasons = publishable(args.date, [code], args.model)
+        if ready:
+            send(ready, args.shared)
+        else:
+            left_out[code] = reasons[0][1]
+        server_facts({"do": "put", "shared": args.shared}, [{"call": {"task": REWRITE_TASK, "model": args.model, **spent}, "code": code, "seen": seen[code]}])
+    return left_out, missing
 
 
 def parser():
@@ -334,6 +406,18 @@ def parser():
     reading.add_argument("--shared", default=SERVED_SHARED_DIR)
     reading.add_argument("--dry-run", action="store_true")
     reading.set_defaults(run=read_filings)
+    business = commands.add_parser("read-business")
+    business.add_argument("--most", type=int, default=MOST_FILINGS)
+    business.add_argument("--financials", default=SERVED_FINANCIALS)
+    business.add_argument("--shared", default=SERVED_SHARED_DIR)
+    business.add_argument("--dry-run", action="store_true")
+    business.set_defaults(run=read_businesses)
+    news = commands.add_parser("read-news")
+    news.add_argument("--date", default=datetime.now(KST).date().isoformat())
+    news.add_argument("--most", type=int, default=MOST_FILINGS)
+    news.add_argument("--shared", default=SERVED_SHARED_DIR)
+    news.add_argument("--dry-run", action="store_true")
+    news.set_defaults(run=read_news)
     editing = commands.add_parser("edit")
     editing.add_argument("stocks", nargs="*")
     editing.add_argument("--date", default=datetime.now(KST).date().isoformat())

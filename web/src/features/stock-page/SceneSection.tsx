@@ -11,9 +11,9 @@ import { formatSignedWon } from "../symbol-card/symbolCardModel";
 import { Segmented } from "../ui/Segmented";
 import { dateTicks, INDEX_CODE } from "./marketModel";
 import { type Announcement, announcedIn, placeAnnouncements, type PlacedAnnouncement, SCENE_SPANS, type Scene, scenePeriod, scenePriceNote, sceneProfit, type SceneSpan, type SceneWindow, sceneWindow } from "./sceneModel";
-import { type DayClose, datedName, type QuarterValue } from "./stockPageModel";
+import { type DayClose, datedName } from "./stockPageModel";
 import { StorySources } from "./StorySources";
-import { QuarterTable, SceneTable } from "./StoryTables";
+import { SceneTable } from "./StoryTables";
 import { useIndexCloses, useInvestorYear } from "./useStockPageData";
 
 const NARROW_WIDTH = 700;
@@ -132,8 +132,6 @@ interface Props {
   readonly story: StockStory;
   readonly market: Market;
   readonly days: readonly DayClose[];
-  readonly profits: readonly QuarterValue[];
-  readonly revenues: readonly QuarterValue[];
   readonly announcements: readonly Announcement[];
 }
 
@@ -172,7 +170,7 @@ function ToldScene({ story, scene }: { readonly story: StockStory; readonly scen
   );
 }
 
-export function SceneSection({ story, market, days, announcements, profits, revenues }: Props) {
+export function SceneSection({ story, market, days, announcements }: Props) {
   const tabled = useMediaQuery(PHONE_QUERY);
   const stage = useRef<HTMLDivElement>(null);
   const { w: width } = useElementSize(stage, !tabled);
@@ -206,7 +204,6 @@ export function SceneSection({ story, market, days, announcements, profits, reve
         <>
           <SceneTable shown={shown} span={span} at={spot} investors={investors} onPick={setAt} />
           <ToldScene story={story} scene={scene} />
-          <QuarterTable profits={profits} revenues={revenues} />
         </>
       ) : (
         <>

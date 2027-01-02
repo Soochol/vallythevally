@@ -7,7 +7,7 @@ AUTOMATIC = re.compile(
 )
 HOLDING_NOTICE = re.compile(r"소유주식수|지분율|특정증권등|주식 [\d,]+주 +[↑↓]")
 STRONG = re.compile(r"특징주|급등|급락|목표가|목표주가|리포트")
-USEFUL = re.compile(r"실적|영업이익|영업익|수주|계약|임상|승인|허가|증자|전망|인수|합병|소송|규제|공급|양산|배당|자사주|흑자|적자|가격|점유율|투자|상장|외국인|기관")
+USEFUL = re.compile(r"인적분할|물적분할|실적|영업이익|영업익|수주|계약|임상|승인|허가|증자|전망|인수|합병|소송|규제|공급|양산|배당|자사주|흑자|적자|가격|점유율|투자|상장|외국인|기관")
 ALIASES = {"005930": ["삼전"], "000660": ["하이닉스", "삼전닉스"], "373220": ["LG엔솔"], "005380": ["현대차"], "012450": ["한화에어로"]}
 FILING_KINDS = (
     ("횡령·배임", "severe", r"횡령|배임"),
@@ -21,12 +21,14 @@ FILING_KINDS = (
     ("소송", "bad", r"소송|가처분|경영권 분쟁"),
     ("제재·사고", "bad", r"중대재해|과징금|벌금|제재"),
     ("계약 해지", "bad", r"공급계약ㆍ?해지|공급계약 ?해지|계약해지"),
-    ("최대주주·대표 변경", "neutral", r"최대주주 ?변경|최대주주변경|대표이사"),
+    ("최대주주 변경", "neutral", r"최대주주 ?변경"),
+    ("대표 변경", "neutral", r"대표이사"),
+    ("합병·분할", "neutral", r"합병|분할(?!납)"),
     ("공급계약", "good", r"공급계약"),
     ("자사주·환원", "good", r"자기주식|자사주|주식소각|현금ㆍ현물배당 ?결정|현금ㆍ현물배당결정|기업가치 제고"),
     ("실적", "neutral", r"영업\(잠정\)실적|매출액또는손익구조|영업실적"),
     ("임상·허가", "neutral", r"임상|품목허가"),
-    ("투자·인수·양도", "neutral", r"타법인주식|유형자산|신규시설투자|영업양[수도]|합병|분할"),
+    ("투자·인수·양도", "neutral", r"타법인주식|유형자산|신규시설투자|영업양[수도]"),
     ("시장 조치", "neutral", r"투자경고|투자위험|단기과열"),
     ("그 밖의 경영사항", "neutral", r"투자판단 관련|기타 경영사항|채무보증|단기차입금"),
 )
@@ -112,6 +114,7 @@ MARKET_WRAP_COST = 4
 PAST_PER_NEAR_MONTH = 2
 PAST_PER_FAR_MONTH = 1
 PAST_FILING_SCORE = {"severe": 8, "bad": 5}
+PAST_TURN_SCORE = {"합병·분할": 6, "최대주주 변경": 5}
 
 
 def turning_points(closes, smallest, most):
@@ -142,7 +145,7 @@ def zigzag(closes, threshold):
 def past_score(item, name, move_days):
     kind = filing_kind(item["title"]) if is_filing(item) else None
     if kind:
-        return PAST_FILING_SCORE.get(kind[1], 0)
+        return PAST_TURN_SCORE.get(kind[0], PAST_FILING_SCORE.get(kind[1], 0))
     return article_score(item, name, move_days) - (MARKET_WRAP_COST if MARKET_WRAP.search(item["title"]) else 0)
 
 

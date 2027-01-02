@@ -29,7 +29,7 @@ describe("재고", () => {
 
   test("영업이익보다 새 분기의 재고는 보이고 오래된 재고는 숨긴다", () => {
     const profits = { series: [{ metric: "operating_income", points: [{ businessYear: 2026, reportCode: "11012", status: "available", value: 1 }] }] } as unknown as FinancialsPage;
-    const spansWith = (quarter: number) => spansOf(companyBook(profits, undefined, { symbol: "005930", quarters: [], years: [], inventories: [held(2026, quarter, jo(1, 0, 0))], earningShares: null, announcedProfits: [], filings: [] }), "inventory");
+    const spansWith = (quarter: number) => spansOf(companyBook(profits, undefined, { symbol: "005930", quarters: [], years: [], inventories: [held(2026, quarter, jo(1, 0, 0))], restated: [], shareCount: null, announcedProfits: [], filings: [] }), "inventory");
     expect([1, 2, 3].map(spansWith)).toEqual([[], ["quarters"], ["quarters"]]);
   });
 

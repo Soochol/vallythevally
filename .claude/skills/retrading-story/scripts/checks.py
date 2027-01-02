@@ -9,6 +9,10 @@ CALENDAR = re.compile(r"(?:\d{4}|\d{2})\s*[~∼-]\s*\d{2,4}\s*년|\d{4}\s*년(?:
 ORDINAL = re.compile(r"\d+\s*(?:분기|세대|차(?![가-힣])|나노|상(?![가-힣]))|[1-4]Q")
 ADVICE = re.compile(r"매수 ?(?:기회|추천|하세요)|사야|담아야|유망(?:하|한|주)|비중을 (?:늘|줄)|저가 ?매수(?:하|할|를 (?:권|추천))|팔아야|추천(?:합|드)|(?:오를|내릴|상승할|하락할) (?:것입니다|전망입니다)")
 PRICE_NOW = re.compile(r"종가|(?:최고가?|최저가?|고점|저점)(?:보다|에서| 대비)[^.]{0,12}\d|주가[^.]{0,8}\d[\d,.]*\s*(?:%|원)")
+RELATIVE_YEAR = re.compile(r"내후년|내년|올해|작년|재작년|지난해")
+BROKER_VIEW = re.compile(r"목표 ?주가|목표가|적정 ?주가|투자 ?의견|증권사|[가-힣A-Za-z]+증권(?=[은이도])")
+SHORT_LAST_SCENE_DAYS = 15
+FLAT_PERCENT = 3
 QUARTER = re.compile(r"\d{4}Q[1-4]")
 THOUSANDS = re.compile(r"(\d+)천\s*(\d{1,3})(?=\s*[조억만])")
 FULL_DATE = re.compile(r"(?<!\d)(?:20\d{2}(\d{2})(\d{2})|(?:20)?\d{2}\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2}))(?!\d)")
@@ -101,6 +105,12 @@ def price_problem(headline):
     return [f"날마다 바뀌는 주가 숫자 '{found.group(0)}'"] if found else []
 
 
+def wording_problems(text, name):
+    year = RELATIVE_YEAR.search(text)
+    views = [found.group(0) for found in BROKER_VIEW.finditer(text) if found.group(0) != name]
+    return [*([f"읽는 때에 따라 뜻이 바뀌는 말 '{year.group(0)}'. 연도로 적음"] if year else []), *([f"증권사의 전망이나 의견 '{views[0]}'"] if views else [])]
+
+
 def question_problems(item, told_on):
     problems = []
     due, quarter = item.get("due", ""), item.get("quarter", "")
@@ -127,6 +137,21 @@ def with_window_starts(story, source):
         scenes = story[key] if len(window) > 1 else []
         started[key] = [{**scene, "from": dashed(window[0][0])} if index == 0 else scene for index, scene in enumerate(scenes)]
     return started
+
+
+def without_flat_ending(story, source):
+    if len(story["yearScenes"]) < 3:
+        return story
+    days, closes = zip(*((dashed(bar[0]), bar[1]) for bar in facts.year_window(source)))
+    scenes = story["yearScenes"]
+    if len(scenes) < 3 or scenes[-1]["from"] not in days:
+        return story
+    start = days.index(scenes[-1]["from"])
+    if len(days) - start > SHORT_LAST_SCENE_DAYS or abs(facts.percent(closes[-1], closes[max(0, start - 1)])) >= FLAT_PERCENT:
+        return story
+    *earlier, before, last = scenes
+    joined = {**before, "happened": f"{before['happened']} {last['happened']}", "thought": last["thought"], "sources": list(dict.fromkeys([*before["sources"], *last["sources"]]))}
+    return {**story, "yearScenes": [*earlier, joined]}
 
 
 def source_dates(source):
@@ -174,12 +199,12 @@ def scene_problems(key, scenes, window, texts, dates):
 def story_problems(story, source, built):
     texts, dates = source_texts(source, built), source_dates(source)
     headline = f"{story['title']} {story['lead']} {story['why']}"
-    problems = [("headline", None, problem) for problem in text_problems(headline, story["headlineSources"], texts) + unsaid_status(story, source) + price_problem(headline)]
+    problems = [("headline", None, problem) for problem in text_problems(headline, story["headlineSources"], texts) + unsaid_status(story, source) + price_problem(headline) + wording_problems(headline, source["name"])]
     for key, window_of in SCENE_SETS.items():
         problems += scene_problems(key, story[key], window_of(source), texts, dates)
     for index, item in enumerate(story["questions"]):
         written = " ".join(item[word] for word in ("title", "when", "known", "unknown"))
-        problems += [("questions", index, problem) for problem in text_problems(written, item["sources"], texts) + question_problems(item, source["date"])]
+        problems += [("questions", index, problem) for problem in text_problems(written, item["sources"], texts) + question_problems(item, source["date"]) + wording_problems(written, source["name"])]
     return problems
 
 

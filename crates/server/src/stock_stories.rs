@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{Connection, SqliteConnection};
 
-use crate::api::{ApiErrorCode, KstDate as WireDate, StockFact, StockFactWeight, StockStoryAnswer, StockStoryEdition};
+use crate::api::{ApiErrorCode, KstDate as WireDate, StockBusiness, StockBusinessBasis, StockFact, StockFactWeight, StockStoryAnswer, StockStoryEdition};
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 
@@ -41,6 +41,10 @@ async fn stock_story<H: CollectedHost>(State(st): State<Arc<H>>, AxumPath(code):
             tracing::error!(code, reason = %detail, "공시 한 줄을 읽지 못했습니다");
             Vec::new()
         });
+        answer.business = business_of(&shared_dir, &stock).await.unwrap_or_else(|detail| {
+            tracing::error!(code, reason = %detail, "사업 내용을 읽지 못했습니다");
+            None
+        });
         Ok(answer)
     })
     .await
@@ -52,7 +56,7 @@ fn database_path(shared_dir: &Path) -> PathBuf {
 }
 
 fn no_story() -> StockStoryAnswer {
-    StockStoryAnswer { story: None, editions: Vec::new(), facts: Vec::new() }
+    StockStoryAnswer { business: None, story: None, editions: Vec::new(), facts: Vec::new() }
 }
 
 async fn opened(path: &Path, expected: i64) -> Result<SqliteConnection, String> {
@@ -71,22 +75,78 @@ async fn facts_of(shared_dir: &Path, stock: &StockCode) -> Result<Vec<StockFact>
         return Ok(Vec::new());
     }
     let mut database = opened(&path, FACTS_SCHEMA_VERSION).await?;
-    let rows: Vec<(String, String, String)> = sqlx::query_as("SELECT receipt_no, line, weight FROM facts WHERE code = ? AND line IS NOT NULL ORDER BY date, receipt_no")
+    let rows: Vec<(String, String, String, String)> = sqlx::query_as("SELECT receipt_no, date, line, weight FROM facts WHERE code = ? AND line IS NOT NULL ORDER BY date, receipt_no")
         .bind(stock.as_str())
         .fetch_all(&mut database)
         .await
         .map_err(|error| error.to_string())?;
     rows.into_iter()
-        .map(|(receipt_no, line, weight)| {
+        .map(|(receipt_no, date, line, weight)| {
             let weight = match weight.as_str() {
                 "rewrite" => StockFactWeight::Rewrite,
                 "listed" => StockFactWeight::Listed,
                 "routine" => StockFactWeight::Routine,
                 other => return Err(format!("모르는 중요도 {other}입니다")),
             };
-            Ok(StockFact { receipt_no, line, weight })
+            let date = KstDate::parse_yyyymmdd(&date).map(WireDate).ok_or_else(|| format!("{date}는 날짜가 아닙니다"))?;
+            Ok(StockFact { receipt_no, date, line, weight })
         })
         .collect()
+}
+
+type BusinessRow = (String, String, i32, u8, Option<String>, String, bool);
+
+async fn business_of(shared_dir: &Path, stock: &StockCode) -> Result<Option<StockBusiness>, String> {
+    let path = shared_dir.join("stock-stories").join("facts.db");
+    if !tokio::fs::try_exists(&path).await.map_err(|error| error.to_string())? {
+        return Ok(None);
+    }
+    let mut database = opened(&path, FACTS_SCHEMA_VERSION).await?;
+    let has_businesses: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'businesses')").fetch_one(&mut database).await.map_err(|error| error.to_string())?;
+    if !has_businesses {
+        return Ok(None);
+    }
+    let row: Option<BusinessRow> = sqlx::query_as("SELECT line, receipt_no, year, quarter, basis, parts, overlaps FROM businesses WHERE code = ? AND line IS NOT NULL")
+        .bind(stock.as_str())
+        .fetch_optional(&mut database)
+        .await
+        .map_err(|error| error.to_string())?;
+    row.map(|(line, receipt_no, year, quarter, basis, parts, overlaps)| {
+        let basis = basis.map(|name| match name.as_str() {
+            "segment" => Ok(StockBusinessBasis::Segment),
+            "product" => Ok(StockBusinessBasis::Product),
+            "region" => Ok(StockBusinessBasis::Region),
+            other => Err(format!("모르는 매출 기준 {other}입니다")),
+        }).transpose()?;
+        let parts = serde_json::from_str(&parts).map_err(|error| error.to_string())?;
+        Ok(StockBusiness { line, receipt_no, year, quarter, basis, parts, overlaps })
+    }).transpose()
+}
+
+pub struct StoryCalls {
+    pub date: String,
+    pub task: String,
+    pub model: String,
+    pub calls: i64,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub usd: f64,
+}
+
+pub async fn story_calls_since(shared_dir: &Path, first: KstDate) -> Result<Vec<StoryCalls>, String> {
+    let path = shared_dir.join("stock-stories").join("facts.db");
+    if !tokio::fs::try_exists(&path).await.map_err(|error| error.to_string())? {
+        return Ok(Vec::new());
+    }
+    let mut database = opened(&path, FACTS_SCHEMA_VERSION).await?;
+    let rows: Vec<(String, String, String, i64, i64, i64, f64)> = sqlx::query_as(
+        "SELECT date(at, 'unixepoch', '+9 hours') AS day, task, model, COUNT(*), SUM(input), SUM(output), CAST(SUM(usd) AS REAL) FROM calls WHERE day >= ? GROUP BY day, task, model ORDER BY day DESC, MIN(at)",
+    )
+    .bind(first.to_string())
+    .fetch_all(&mut database)
+    .await
+    .map_err(|error| error.to_string())?;
+    Ok(rows.into_iter().map(|(date, task, model, calls, input_tokens, output_tokens, usd)| StoryCalls { date, task, model, calls, input_tokens, output_tokens, usd }).collect())
 }
 
 async fn story_by_day(shared_dir: &Path, stock: &StockCode, wanted: Option<KstDate>, today: KstDate) -> Result<StockStoryAnswer, String> {
@@ -117,7 +177,7 @@ async fn story_by_day(shared_dir: &Path, stock: &StockCode, wanted: Option<KstDa
     })
     .transpose()
     .map_err(|error: serde_json::Error| error.to_string())?;
-    Ok(StockStoryAnswer { story, editions, facts: Vec::new() })
+    Ok(StockStoryAnswer { business: None, story, editions, facts: Vec::new() })
 }
 
 fn requested_stock(code: &str) -> Result<StockCode, ApiFailure> {
@@ -161,7 +221,26 @@ mod tests {
         let batch = json!([{ "call": { "task": "공시 읽기", "model": "시험", "input": 1, "output": 1, "usd": 0.1 }, "facts": [fact("1", "005930", Some("1,200억원 공급계약")), fact("2", "005930", None), fact("3", "000660", Some("다른 회사"))] }]);
         put_facts(dir.path(), &batch);
         put_facts(dir.path(), &batch);
-        assert_eq!(facts_of(dir.path(), &stock).await, Ok(vec![StockFact { receipt_no: "1".into(), line: "1,200억원 공급계약".into(), weight: StockFactWeight::Rewrite }]));
+        assert_eq!(facts_of(dir.path(), &stock).await, Ok(vec![StockFact { receipt_no: "1".into(), date: "2026-12-09".parse().unwrap(), line: "1,200억원 공급계약".into(), weight: StockFactWeight::Rewrite }]));
+        let used = story_calls_since(dir.path(), KstDate::parse_yyyymmdd("20261201").unwrap()).await.unwrap();
+        assert_eq!(used.iter().map(|day| (day.task.as_str(), day.model.as_str(), day.calls, day.input_tokens, day.output_tokens, day.usd)).collect::<Vec<_>>(), [("공시 읽기", "시험", 2, 2, 2, 0.2)]);
+        assert!(story_calls_since(dir.path(), KstDate::parse_yyyymmdd("20990101").unwrap()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn what_the_company_sells_is_read_as_the_skill_wrote_it_and_a_held_line_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let stock = |code: &str| StockCode::parse(code).unwrap();
+        let call = json!({ "task": "사업 내용 읽기", "model": "시험", "input": 1, "output": 1, "usd": 0.1 });
+        put_facts(dir.path(), &json!([]));
+        assert_eq!(business_of(dir.path(), &stock("005930")).await, Ok(None));
+        let told = |code: &str, line: Option<&str>| json!({ "call": call, "business": { "code": code, "receiptNo": "7", "year": 2025, "quarter": 4, "line": line, "basis": "segment", "overlaps": true, "problem": null,
+            "parts": [{ "name": "가전", "about": "냉장고", "share": 0.6, "amount": 6e11, "before": null }, { "name": "부품", "about": "", "share": 0.4, "amount": 4e11, "before": 3e11 }] } });
+        put_facts(dir.path(), &json!([told("005930", Some("가전을 만들어 파는 회사입니다")), told("000660", None)]));
+        let found = business_of(dir.path(), &stock("005930")).await.unwrap().unwrap();
+        assert_eq!((found.line.as_str(), found.year, found.quarter, found.basis, found.overlaps), ("가전을 만들어 파는 회사입니다", 2025, 4, Some(StockBusinessBasis::Segment), true));
+        assert_eq!(found.parts.iter().map(|part| (part.name.as_str(), part.share, part.before)).collect::<Vec<_>>(), [("가전", 0.6, None), ("부품", 0.4, Some(3e11))]);
+        assert_eq!(business_of(dir.path(), &stock("000660")).await, Ok(None));
     }
 
     async fn title_on(shared_dir: &Path, today: &str) -> Result<Option<String>, String> {

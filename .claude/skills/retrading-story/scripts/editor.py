@@ -24,15 +24,16 @@ SCHEMA = {
 
 
 def with_earnings(series, earnings):
-    known = [point for entry in series["series"] for point in entry["points"] if point["status"] == "available"]
-    told = {(point["businessYear"], point["reportCode"]) for point in known}
+    given = [point for entry in series["series"] for point in entry["points"]]
+    known = [point for point in given if point["status"] == "available"]
+    told = {(point["businessYear"], point["reportCode"]) for point in given if point["status"] == "available" or point.get("isRestated")}
     added = {(item["year"], REPORT_CODES[item["quarter"]]): item["operatingProfit"] for item in earnings}
     points = known + [{"businessYear": year, "reportCode": code, "status": "available", "value": value} for (year, code), value in added.items() if (year, code) not in told]
     return {"series": [{"metric": "operating_income", "points": sorted(points, key=lambda point: (point["businessYear"], facts.QUARTERS[point["reportCode"]]))}]}
 
 
 def earnings_line(item):
-    return f"{item['year']}년 {item['quarter']}분기 영업이익(잠정) {facts.won(item['operatingProfit'])} 발표"
+    return f"{item['year']}년 {item['quarter']}분기 영업이익{'(잠정)' if item['isPreliminary'] else ''} {facts.won(item['operatingProfit'])} 발표"
 
 
 def next_number(story):
@@ -126,7 +127,8 @@ def scene_problems(part, scene, case, known, ids):
 
 def question_problems(item, case, known, ids):
     answered = {f"{found['year']}Q{found['quarter']}" for found in case["earnings"]}
-    problems = words_problems(" ".join(item[word] for word in QUESTION_WORDS), known) + checks.question_problems(item, case["date"])
+    written = " ".join(item[word] for word in QUESTION_WORDS)
+    problems = words_problems(written, known) + checks.question_problems(item, case["date"]) + checks.wording_problems(written, case["story"]["name"])
     problems += [f"출처에 없는 번호 {key}" for key in item["sources"] if key not in ids]
     return problems + (["이미 나온 실적을 묻는 질문"] if item["quarter"] in answered else [])
 
@@ -145,7 +147,7 @@ def edit_problems(reply, case, added):
     problems = []
     if "headline" in changed:
         headline = " ".join(reply[name] for name in HEADLINE)
-        problems += [f"제목과 설명: {problem}" for problem in words_problems(headline, known) + checks.price_problem(headline)]
+        problems += [f"제목과 설명: {problem}" for problem in words_problems(headline, known) + checks.price_problem(headline) + checks.wording_problems(headline, story["name"])]
     elif case["earnings"]:
         problems.append("제목과 설명: 새 실적이 나왔는데 고치지 않음")
     for part in ("lastScene", "newScene"):

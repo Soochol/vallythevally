@@ -53,9 +53,9 @@ test("쉬는 실시간 가격과 누적 거절은 확인할 것이 아니다", (
   expect(statusTopics(status, OPS_SETTINGS).find((topic) => topic.id === "read")?.state).toBe("거절 84건");
 });
 
-test("받지 못해도 일곱 항목이 남고 모르는 값은 알 수 없음이다", () => {
+test("받지 못해도 여덟 항목이 남고 모르는 값은 알 수 없음이다", () => {
   const topics = statusTopics(null, null);
-  expect(topics.map((topic) => topic.title)).toEqual(["자료 시각", "접속과 거절", "공개와 가입", "실시간 허브", "읽기", "AI 보조", "로그인 메일"]);
-  expect(topics.map((topic) => topic.state)).toEqual(["알 수 없음", "알 수 없음", "계정 알 수 없음", "알 수 없음", "알 수 없음", "알 수 없음", "알 수 없음"]);
+  expect(topics.map((topic) => topic.title)).toEqual(["자료 시각", "접속과 거절", "공개와 가입", "실시간 허브", "읽기", "AI 보조", "종목 이야기", "로그인 메일"]);
+  expect(topics.map((topic) => topic.state)).toEqual(["알 수 없음", "알 수 없음", "계정 알 수 없음", "알 수 없음", "알 수 없음", "알 수 없음", "오늘 알 수 없음", "알 수 없음"]);
   expect(attentionCount(topics)).toBe(0);
 });

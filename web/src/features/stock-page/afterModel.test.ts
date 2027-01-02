@@ -2,14 +2,14 @@ import { describe, expect, test } from "vitest";
 import type { CompanyFiguresPage } from "../../api/generated/CompanyFiguresPage";
 import type { MoveReasonHistoryDay } from "../../api/generated/MoveReasonHistoryDay";
 import type { StockStoryQuestion } from "../../api/generated/StockStoryQuestion";
-import { type AfterSpan, answerOf, happenedAfter, whenText } from "./afterModel";
+import { type AfterSpan, answerOf, changedSince, happenedAfter, whenText } from "./afterModel";
 import { type Announcement, announcementsOf, quartersKnownOn, withAnnounced } from "./sceneModel";
 
 const SPAN: AfterSpan = { from: "2026-12-01", until: null };
-const announced = (date: string, year: number, quarter: number, value: number): Announcement => ({ date, year, quarter, value });
-const ANNOUNCED = [announced("2026-01-08", 2025, 4, 20.1e12), announced("2026-10-08", 2026, 3, 107.4e12), announced("2027-01-08", 2026, 4, 110e12)];
+const announced = (date: string, year: number, quarter: number, value: number): Announcement => ({ date, year, quarter, value, before: null });
+const ANNOUNCED = [announced("2026-01-08", 2025, 4, 20.1e12), announced("2026-10-08", 2026, 3, 107.4e12), { ...announced("2027-01-08", 2026, 4, 110e12), before: { year: 2025, quarter: 4, value: 20.1e12 } }];
 const filing = (date: string, name: string, receiptNo: string, isSubsidiary = false, isCorrection = false) => ({ date, name, receiptNo, isSubsidiary, isCorrection });
-const page = (given: Partial<CompanyFiguresPage>): CompanyFiguresPage => ({ symbol: "005930", quarters: [], years: [], inventories: [], announcedProfits: [], filings: [], earningShares: null, ...given });
+const page = (given: Partial<CompanyFiguresPage>): CompanyFiguresPage => ({ symbol: "005930", quarters: [], years: [], inventories: [], announcedProfits: [], filings: [], restated: [], shareCount: null, ...given });
 const news = (date: string, reason: string, press = "가나경제", title = reason): MoveReasonHistoryDay => ({ date, moves: [{ direction: "up", peakChangePct: 3, reasons: [{ since: 1, heldSecs: 60, detail: { kind: "news", reason, press, articleTime: "09:10:00", title } }] }] });
 const question = (title: string, when: string): StockStoryQuestion => ({ title, when, due: null, answeredBy: null, known: "", unknown: "", sources: [] });
 
@@ -31,18 +31,27 @@ describe("이 글 뒤에 생긴 일", () => {
 
   test("읽은 공시는 이름 대신 한 줄로 보이고 정해진 절차는 뺀다", () => {
     const figures = page({ filings: [filing("2026-12-09", "새 시설 투자", "1", false, true), filing("2026-12-08", "자사주 처분 결정", "2"), filing("2026-12-07", "소송 제기", "3")] });
-    const items = happenedAfter(SPAN, "가나전자", [], figures, [{ receiptNo: "1", line: "공장 투자금 446억원으로 늘림", weight: "rewrite" }, { receiptNo: "2", line: "임직원 보상용 지급", weight: "routine" }], []);
+    const items = happenedAfter(SPAN, "가나전자", [], figures, [{ receiptNo: "1", date: "2026-12-09", line: "공장 투자금 446억원으로 늘림", weight: "rewrite" }, { receiptNo: "2", date: "2026-12-08", line: "임직원 보상용 지급", weight: "routine" }], []);
     expect(items.map(({ text, note }) => [text, note])).toEqual([["공장 투자금 446억원으로 늘림", "정정"], ["소송 제기", ""]]);
   });
 
   test("같은 날 같은 이름의 공시는 내용이 다르면 모두 보이고 같으면 한 번만 보인다", () => {
     const figures = page({ filings: ["1", "2", "3", "4"].map((receiptNo) => filing("2026-12-09", "공급계약 체결", receiptNo)) });
-    const items = happenedAfter(SPAN, "가나전자", [], figures, [{ receiptNo: "1", line: "서식 정정", weight: "routine" }, { receiptNo: "2", line: "1,200억원 공급계약", weight: "rewrite" }], []);
+    const items = happenedAfter(SPAN, "가나전자", [], figures, [{ receiptNo: "1", date: "2026-12-09", line: "서식 정정", weight: "routine" }, { receiptNo: "2", date: "2026-12-08", line: "1,200억원 공급계약", weight: "rewrite" }], []);
     expect(items.map(({ receiptNo, text }) => [receiptNo, text])).toEqual([["2", "1,200억원 공급계약"], ["3", "공급계약 체결"]]);
   });
 
   test("지난 글에는 다음 글을 쓴 날까지만 붙인다", () => {
     expect(happenedAfter({ from: "2026-10-01", until: "2026-12-31" }, "가나전자", ANNOUNCED, undefined, [], []).map(({ date }) => date)).toEqual(["2026-10-08"]);
+  });
+});
+
+describe("달라진 것", () => {
+  test("지난 글과 이 글 사이의 실적과 큰일만 최신부터 셋까지 적는다", () => {
+    const fact = (date: string, line: string, weight: "rewrite" | "listed" = "rewrite") => ({ receiptNo: line, date, line, weight });
+    const facts = [fact("2026-12-01", "지난 글에 든 일"), fact("2026-12-09", "공급계약"), fact("2026-12-09", "공급계약"), fact("2026-12-10", "작은 일", "listed"), fact("2026-12-11", "합병 결정"), fact("2026-12-12", "공장 중단"), fact("2027-01-09", "이 글 뒤의 일")];
+    expect(changedSince({ from: "2026-12-01", until: "2027-01-08" }, ANNOUNCED, facts)).toEqual(["1월 8일 4분기 영업이익 110조", "12월 12일 공장 중단", "12월 11일 합병 결정"]);
+    expect(changedSince({ from: "2026-12-01", until: "2026-12-05" }, ANNOUNCED, facts)).toEqual([]);
   });
 });
 

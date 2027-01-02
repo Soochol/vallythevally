@@ -5,7 +5,7 @@ import type { StockFact } from "../../api/generated/StockFact";
 import type { MoveReasonHistoryDay } from "../../api/generated/MoveReasonHistoryDay";
 import type { StockStoryQuestion } from "../../api/generated/StockStoryQuestion";
 import { formatSignedWon } from "../symbol-card/symbolCardModel";
-import type { Announcement } from "./sceneModel";
+import { type Announcement, yearEarlierText } from "./sceneModel";
 import { dayName } from "./stockPageModel";
 
 export type AfterKind = "실적" | "공시" | "뉴스";
@@ -34,10 +34,7 @@ const within = ({ from, until }: AfterSpan, date: KstDate): boolean => date > fr
 const profitText = ({ quarter, value }: Announcement): string => `${quarter}분기 영업이익 ${formatSignedWon(value)}`;
 
 function earningsAfter(span: AfterSpan, announcements: readonly Announcement[]): readonly AfterItem[] {
-  return announcements.filter(({ date }) => within(span, date)).map((one) => {
-    const before = announcements.find(({ year, quarter }) => year === one.year - 1 && quarter === one.quarter);
-    return { id: `실적 ${one.year} ${one.quarter}`, date: one.date, kind: "실적", text: profitText(one), note: before === undefined ? "" : `1년 전 ${formatSignedWon(before.value)}`, receiptNo: null };
-  });
+  return announcements.filter(({ date }) => within(span, date)).map((one) => ({ id: `실적 ${one.year} ${one.quarter}`, date: one.date, kind: "실적", text: profitText(one), note: yearEarlierText(one), receiptNo: null }));
 }
 
 function newsAfter(span: AfterSpan, name: string, days: readonly MoveReasonHistoryDay[]): readonly AfterItem[] {
@@ -63,6 +60,15 @@ export function happenedAfter(span: AfterSpan, name: string, announcements: read
     .map((filing): AfterItem => ({ id: filing.receiptNo, date: filing.date, kind: "공시", text: read.get(filing.receiptNo)?.line ?? filing.name, note: filingNote(filing), receiptNo: filing.receiptNo }));
   const told = filings.filter((one, at) => filings.findIndex((other) => other.date === one.date && other.text === one.text && other.note === one.note) === at);
   return [...earnings, ...told, ...newsAfter(span, name, days)].toSorted((a, b) => b.date.localeCompare(a.date) || ORDER[a.kind] - ORDER[b.kind]);
+}
+
+const MOST_CHANGES = 3;
+
+export function changedSince(span: AfterSpan, announcements: readonly Announcement[], facts: readonly StockFact[]): readonly string[] {
+  const earnings = earningsAfter(span, announcements).map(({ date, text }) => ({ date, text }));
+  const told = facts.filter(({ date, weight }) => weight === "rewrite" && within(span, date)).map(({ date, line }) => ({ date, text: line }));
+  const lines = [...earnings, ...told].toSorted((a, b) => b.date.localeCompare(a.date)).map(({ date, text }) => `${dayName(date)} ${text}`);
+  return [...new Set(lines)].slice(0, MOST_CHANGES);
 }
 
 const ASKS_PROFIT = /([1-4])분기.*(?:이익|실적)/;

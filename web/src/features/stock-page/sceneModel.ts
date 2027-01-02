@@ -7,7 +7,8 @@ import { formatPercent, formatSignedVolume, MINUS } from "../../lib/format";
 import { MARKET_LABEL } from "../../lib/symbol";
 import { formatSignedWon } from "../symbol-card/symbolCardModel";
 import { returnsOn } from "./marketModel";
-import { datedName, type DayClose, dayName, quarterName, type QuarterValue, storyDirection } from "./stockPageModel";
+import { restated, yearEarlier } from "./restatedModel";
+import { datedName, type DayClose, dayName, quarterName, type QuarterValue } from "./stockPageModel";
 import type { InvestorYear } from "./useStockPageData";
 
 export type SceneSpan = "year" | "five-years";
@@ -64,17 +65,22 @@ export const quartersKnownOn = (date: KstDate, profits: readonly QuarterValue[],
 
 export interface Announcement extends QuarterValue {
   readonly date: KstDate;
+  readonly before: QuarterValue | null;
 }
 
 export interface PlacedAnnouncement extends Announcement {
   readonly at: number;
 }
 
+const LAST_QUARTER = 4;
+
 export function announcementsOf(profits: readonly QuarterValue[], figures: CompanyFiguresPage | undefined): readonly Announcement[] {
+  const corrected = restated(profits, "operating_income", figures);
   return profits
     .flatMap((profit) => {
       const date = announcedDay(profit, figures);
-      return date === null ? [] : [{ ...profit, date }];
+      const told = profit.quarter === LAST_QUARTER ? corrected.find((one) => sameQuarter(one, profit)) : profit;
+      return date === null || told === undefined ? [] : [{ ...told, date, before: yearEarlier(corrected, told) }];
     })
     .toSorted((a, b) => a.date.localeCompare(b.date) || a.year - b.year || a.quarter - b.quarter);
 }
@@ -93,6 +99,8 @@ export interface Measured {
   readonly value: string;
   readonly note: string;
 }
+
+export const yearEarlierText = ({ before }: Announcement): string => (before === null ? "" : `1년 전 ${formatSignedWon(before.value)}${before.isRestated === true ? "(회사가 고쳐 적은 값)" : ""}`);
 
 function extremeNote(announced: readonly Announcement[], first: Announcement, last: Announcement): string {
   const lowest = announced.reduce((found, one) => (one.value < found.value ? one : found));
@@ -115,8 +123,7 @@ export function sceneProfit({ days }: SceneWindow, scene: Scene, announcements: 
     return { value: "없음", note: `직전 실적은 ${day}에 나온 ${latest.quarter}분기 ${formatSignedWon(latest.value)}` };
   }
   if (first !== last) return { value: `${formatSignedWon(first.value)} → ${formatSignedWon(last.value)}`, note: `${quarterName(first)}부터 ${quarterName(last)}까지 ${announced.length}번 발표${extremeNote(announced, first, last)}` };
-  const before = announcements.find(({ year, quarter }) => year === last.year - 1 && quarter === last.quarter);
-  return { value: formatSignedWon(last.value), note: [quarterName(last), `${dayName(last.date)} 발표`, ...(before === undefined ? [] : [`1년 전 ${formatSignedWon(before.value)}`])].join(", ") };
+  return { value: formatSignedWon(last.value), note: [quarterName(last), `${dayName(last.date)} 발표`, yearEarlierText(last)].filter((text) => text !== "").join(", ") };
 }
 
 const MILLION = 1e6;
@@ -162,35 +169,4 @@ export function scenePeriod({ days }: SceneWindow, scene: Scene, span: SceneSpan
   const nameOf = span === "year" ? dayName : monthName;
   const [from, to] = [nameOf(days[scene.from]!.date), nameOf(days[scene.to]!.date)];
   return from === to ? from : `${from}부터 ${to}까지`;
-}
-
-export interface PriceSince {
-  readonly days: readonly DayClose[];
-  readonly rate: number;
-  readonly note: string;
-}
-
-const SHORTEST_SINCE = 10;
-
-export function priceSince(year: readonly DayClose[], type: string): PriceSince | null {
-  const last = year.at(-1);
-  if (last === undefined || year.length < 2) return null;
-  const tone = storyDirection(type);
-  const closes = year.map(({ close }) => close);
-  const turn = tone === "flat" ? 0 : closes.indexOf(tone === "down" ? Math.max(...closes) : Math.min(...closes));
-  const start = year.length - turn < SHORTEST_SINCE ? 0 : turn;
-  const days = year.slice(start);
-  const named = start === 0 || tone === "flat" ? "" : tone === "down" ? "최근 1년 종가가 가장 높던 " : "최근 1년 종가가 가장 낮던 ";
-  return { days, rate: (last.close / days[0]!.close - 1) * 100, note: `${named}${dayName(days[0]!.date)}부터` };
-}
-
-export function profitChange(quarters: readonly QuarterValue[]): Measured | null {
-  const last = quarters.at(-1);
-  const before = last === undefined ? undefined : quarters.find(({ year, quarter }) => year === last.year - 1 && quarter === last.quarter);
-  if (last === undefined || before === undefined) return null;
-  const note = `${quarterName(last)} 영업이익, 1년 전과 비교`;
-  if (before.value <= 0 || last.value <= 0) return { value: last.value > 0 ? "흑자로 바뀜" : before.value > 0 ? "적자로 바뀜" : "적자 이어짐", note };
-  const times = last.value / before.value;
-  const percent = Math.round((times - 1) * 100);
-  return { value: times >= 2 ? `${times.toFixed(1)}배` : `${percent > 0 ? "+" : percent < 0 ? MINUS : ""}${Math.abs(percent)}%`, note };
 }

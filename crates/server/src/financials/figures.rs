@@ -2,17 +2,18 @@ use std::collections::BTreeMap;
 
 use domain::KstDate;
 
-use crate::api::{self, AnnouncedProfit, CompanyFigures, CompanyFiguresPage, FinancialValueStatus as Status, SymbolCode};
+use crate::{api::{self, AnnouncedProfit, CompanyFigures, CompanyFiguresPage, FinancialValueStatus as Status, SymbolCode}, market_source::ScreenerListing};
 use super::{announcements::{Announcement, announces_monthly, first_announcements}, calculate::{Amount, Calculation, Concept, amount, annual, end, months, number, quarter}, client::field, company_records::{ReadSnapshot, filing_title}, model::{Account, Basis, Collection, FactPeriod, Report, REPORT_CODES}, reporting_month};
 
-const WON: &str = "KRW";
+pub(super) const WON: &str = "KRW";
 const LEAST_PRECISE_EARNINGS: f64 = 20.0;
+const COMPANY_DIGITS: usize = 5;
 const CUMULATIVE_MONTHS: [i32; 4] = [3, 6, 9, 12];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Span { Quarter, Year }
 
-fn won(result: Calculation) -> Option<Amount> {
+pub(super) fn won(result: Calculation) -> Option<Amount> {
     result.ok().filter(|amount| amount.currency == WON && amount.value.is_finite())
 }
 
@@ -94,7 +95,7 @@ fn announced_on(report: &Report, collection: &Collection, announced: &[Announcem
     first_announcements(announced).map(|one| one.announced_on).filter(|day| *day > closed && *day <= disclosed).min().map(api::KstDate)
 }
 
-fn first_disclosed_on(report: &Report, collection: &Collection) -> Option<api::KstDate> {
+pub(super) fn first_disclosed_on(report: &Report, collection: &Collection) -> Option<api::KstDate> {
     let title = title_of(report, collection)?;
     collection.disclosures.iter().filter(|row| filing_title(field(row, "report_nm")) == title).filter_map(|row| KstDate::parse_yyyymmdd(field(row, "rcept_dt"))).min().map(api::KstDate)
 }
@@ -151,6 +152,11 @@ fn announced_profits(collection: &Collection, announced: &[Announcement]) -> Vec
     found.into_values().map(|(_, profit)| profit).collect()
 }
 
+pub fn listed_shares(symbol: &str, listing: &[ScreenerListing]) -> Option<f64> {
+    let company = symbol.get(..COMPANY_DIGITS)?;
+    listing.iter().filter(|one| one.code.as_str().starts_with(company)).map(|one| one.listed_shares.map(|shares| shares.get() as f64)).reduce(|sum, shares| Some(sum? + shares?))?
+}
+
 pub fn company_figures(symbol: &str, snapshot: &ReadSnapshot, announced: &[Announcement]) -> CompanyFiguresPage {
     let collection = &snapshot.collection;
     let collect = |span: Span| {
@@ -165,6 +171,7 @@ pub fn company_figures(symbol: &str, snapshot: &ReadSnapshot, announced: &[Annou
         inventories: Vec::new(),
         announced_profits: announced_profits(collection, announced),
         filings: Vec::new(),
-        earning_shares: collection.reports.values().filter_map(|report| earning_shares(report, collection)).max_by_key(|(day, _)| *day).map(|(_, shares)| shares),
+        restated: super::restated::restated_figures(collection),
+        share_count: collection.reports.values().filter_map(|report| earning_shares(report, collection)).max_by_key(|(day, _)| *day).map(|(_, shares)| shares),
     }
 }

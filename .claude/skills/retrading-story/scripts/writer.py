@@ -79,13 +79,13 @@ def write_story(source, model, asking=ask, previous=None):
     facts = fact_builder.build(source)
     prompt = brief(source, facts, previous)
     story, spent = asking(model, prompt)
-    story = checks.with_window_starts(story, source)
+    story = checks.without_flat_ending(checks.with_window_starts(story, source), source)
     first = checks.story_problems(story, source, facts)
     attempts, final = [spent], first
     if first:
         fixed = f"{prompt}\n\n[앞서 쓴 답]\n{json.dumps(story, ensure_ascii=False)}\n\n[고칠 것]\n{checks.problem_lines(first, story)}\n\n고칠 것만 고쳐 전체를 다시 냅니다. 근거가 없는 숫자는 빼거나 근거 번호를 바로잡습니다."
         story, spent = asking(model, fixed)
-        story = checks.with_window_starts(story, source)
+        story = checks.without_flat_ending(checks.with_window_starts(story, source), source)
         attempts.append(spent)
         final = checks.story_problems(story, source, facts)
     held = any(group == "headline" for group, _, _ in final)

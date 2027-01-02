@@ -335,7 +335,7 @@ test("셋업 묶음: 계정 A 내보내기 뒤 계정 B 새 컨텍스트에서 �
   }
 });
 
-test("운영 페이지: 상태 일곱 항목과 시세 수신 표시, 쓰기 요청 0건 및 금지어 없음", async ({ page, scenario }) => {
+test("운영 페이지: 상태 여덟 항목과 시세 수신 표시, 쓰기 요청 0건 및 금지어 없음", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/chart");
@@ -347,7 +347,7 @@ test("운영 페이지: 상태 일곱 항목과 시세 수신 표시, 쓰기 요
 
   await expect(page).toHaveURL(/\/ops$/);
   const main = page.getByRole("main", { name: "운영" });
-  await expect(main.locator(".ops-row strong")).toHaveText(["자료 시각", "접속과 거절", "공개와 가입", "실시간 허브", "읽기", "AI 보조", "로그인 메일"]);
+  await expect(main.locator(".ops-row strong")).toHaveText(["자료 시각", "접속과 거절", "공개와 가입", "실시간 허브", "읽기", "AI 보조", "종목 이야기", "로그인 메일"]);
   await assertNoForbiddenCopy(page);
 
   await main.getByRole("tab", { name: /^시세 수신/ }).click();

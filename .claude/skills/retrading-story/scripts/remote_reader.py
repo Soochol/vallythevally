@@ -21,6 +21,7 @@ NEAR_PAGES = 3
 TURNS = ((250, 0.1, 9), (None, 0.2, 9))
 INDEX_SYMBOLS = {"kospi": "IDX:001", "kosdaq": "IDX:101"}
 INDEX_VENUE = 3
+REPORT_ORDER = {"11013": 1, "11012": 2, "11014": 3, "11011": 4}
 BIG_MOVE_PERCENT = 4
 DATA = pathlib.Path.home() / "vally-data/hoga"
 SHARED = DATA / "shared"
@@ -155,6 +156,20 @@ def long_bars(db, symbol, venue, day):
     return db.execute("select day, close/100.0 from daily_bars where symbol=? and venue=? and day between ? and ? order by day", (symbol, venue, first, day)).fetchall()
 
 
+def retold(series, restated):
+    if series is None:
+        return None
+    later = {(one["metric"], one["year"], one["quarter"]): one["value"] for one in restated if (one["quarter"] is None) == (series["period"] == "Y")}
+
+    def point_of(metric, point):
+        key = (metric, point["businessYear"], REPORT_ORDER[point["reportCode"]] if series["period"] == "Q" else None)
+        if key not in later or point["status"] != "available":
+            return point
+        return {**point, "isRestated": True, "value": later[key], "status": "available" if later[key] is not None else "not_calculable"}
+
+    return {**series, "series": [{**entry, "points": [point_of(entry["metric"], point) for point in entry["points"]]} for entry in series["series"]]}
+
+
 def collect(db, port, stock, stocks, themes, start, today, known_month):
     code, name, day = stock["code"], stock["name"], int(today.replace("-", ""))
     bars = db.execute("select day, close/100.0, traded_won from daily_bars where symbol=? and venue=0 and day<=? order by day desc limit 250", (code, day)).fetchall()[::-1]
@@ -185,14 +200,15 @@ def collect(db, port, stock, stocks, themes, start, today, known_month):
                 closes = [row[0] for row in db.execute("select close from daily_bars where symbol=? and venue=0 and day<=? order by day desc limit 21", (symbol, day))]
                 if len(closes) == 21 and closes[20]:
                     peers.append({"theme": theme["name"], "name": named.get(symbol, symbol), "change": (closes[0] / closes[20] - 1) * 100})
+    restated = (api(port, f"symbols/{code}/company-figures") or {}).get("restated", [])
     reasons = SHARED / "move-reason-history" / f"{code}.jsonl"
     return {
         "code": code, "name": name, "market": stock["market"], "status": stock["status"], "date": today, "since": start,
         "longBars": long, "index": long_bars(db, INDEX_SYMBOLS[stock["market"]], INDEX_VENUE, day), "past": past,
         "bars": bars, "flows": flows, "foreign": foreign, "peers": peers,
         "fundamentals": api(port, f"symbols/{code}/fundamentals"),
-        "quarters": api(port, f"symbols/{code}/financials?period=Q"),
-        "years": api(port, f"symbols/{code}/financials?period=Y"),
+        "quarters": retold(api(port, f"symbols/{code}/financials?period=Q"), restated),
+        "years": retold(api(port, f"symbols/{code}/financials?period=Y"), restated),
         "reasons": [json.loads(line) for line in reasons.read_text().splitlines()] if reasons.exists() else [],
         "counts": {"all": len(news), "explaining": len(explaining), "filings": sum(is_filing(item) for item in news)},
         "articles": [item for item in articles if item["body"]], "filings": [item for item in filings if item["body"]],

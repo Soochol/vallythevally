@@ -23,14 +23,16 @@ import { useSendSymbol } from "../pages/sendSymbol";
 import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { yearRange } from "../symbol-card/symbolCardModel";
 import { useNewestPrice } from "../symbol-card/useNewestPrice";
-import { type AfterSpan, happenedAfter } from "./afterModel";
-import { AfterStory } from "./AfterStory";
+import { type AfterSpan, changedSince, happenedAfter } from "./afterModel";
+import { AfterStory, StoryChanges } from "./AfterStory";
 import { BandSection } from "./BandSection";
-import { companyBook, perShareSteps } from "./figuresModel";
+import { BusinessHead } from "./BusinessHead";
+import { companyBook, type FigureKey, perShareSteps, reasonsOf, type RowKey } from "./figuresModel";
 import { FiguresSection } from "./FiguresSection";
 import { CompareSection } from "./MarketSection";
 import { NowSection, OpenQuestions } from "./NowSection";
 import { PriceSection } from "./PriceSection";
+import { restated } from "./restatedModel";
 import { announcementsOf, quartersKnownOn, withAnnounced } from "./sceneModel";
 import { SceneSection } from "./SceneSection";
 import { type DayClose, datedName, datedSources, EVENT_RANGE, plainLead, type PriceRangeId, quarterProfits, quarterValues, showsEvents, sourceName, sourcesOf, storyDirection, yearProfits } from "./stockPageModel";
@@ -69,37 +71,47 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
   const peers = useThemePeers(code);
   const [range, setRange] = useState<PriceRangeId>("5y");
   const [picked, setPicked] = useState<StockStoryPoint | null>(null);
+  const [figure, setFigure] = useState<RowKey>("operatingIncome");
   const priceSection = useRef<HTMLElement>(null);
 
   const story = answer.data?.story ?? null;
   const editions = answer.data?.editions ?? [];
   const filingFacts = answer.data?.facts ?? NO_FACTS;
   const isPast = story !== null && editions[0] !== undefined && story.date < editions[0].date;
-  const quarters = quarterProfits(quarterly);
+  const quarters = restated(quarterProfits(quarterly), "operating_income", figures);
   const everyQuarter = useMemo(() => withAnnounced(quarterValues(quarterly, "operating_income"), figures), [quarterly, figures]);
-  const revenues = useMemo(() => quarterValues(quarterly, "revenue"), [quarterly]);
   const profits = useMemo(() => yearProfits(annual, quarterly), [annual, quarterly]);
   const book = useMemo(() => companyBook(quarterly, annual, figures), [quarterly, annual, figures]);
   const steps = useMemo(() => perShareSteps(figures), [figures]);
   const days = closes.data ?? NO_DAYS;
   const place = yearRange(price, facts);
   const scened = story !== null && story.yearScenes.length + story.fiveYearScenes.length > 0 ? story : null;
-  const told = useFiveYearCloses(code, "krx", scened !== null || (story !== null && story.why !== null));
+  const told = useFiveYearCloses(code, "krx", scened !== null);
   const tone = story === null ? "flat" : storyDirection(story.type);
 
-  const toldQuarters = useMemo(() => (story === null ? everyQuarter : quartersKnownOn(story.date, everyQuarter, figures)), [story, everyQuarter, figures]);
-  const announcements = useMemo(() => announcementsOf(toldQuarters, figures), [toldQuarters, figures]);
-  const everyAnnouncement = useMemo(() => announcementsOf(everyQuarter, figures), [everyQuarter, figures]);
   const toldOn = story?.date ?? null;
+  const knownQuarters = useMemo(() => (toldOn === null ? everyQuarter : quartersKnownOn(toldOn, everyQuarter, figures)), [toldOn, everyQuarter, figures]);
+  const toldQuarters = useMemo(() => restated(knownQuarters, "operating_income", figures, toldOn), [knownQuarters, figures, toldOn]);
+  const announcements = useMemo(() => announcementsOf(knownQuarters, figures), [knownQuarters, figures]);
+  const everyAnnouncement = useMemo(() => announcementsOf(everyQuarter, figures), [everyQuarter, figures]);
   const nextToldOn = editions.findLast(({ date }) => toldOn !== null && date > toldOn)?.date ?? null;
   const reasons = useQuery({ ...moveReasonsBeforeQuery(code, nextToldOn === null ? null : addKstDays(nextToldOn, 1)), enabled: toldOn !== null }).data ?? NO_REASONS;
   const span = useMemo((): AfterSpan | null => (toldOn === null ? null : { from: toldOn, until: nextToldOn }), [toldOn, nextToldOn]);
   const after = useMemo(() => (span === null ? [] : happenedAfter(span, name, everyAnnouncement, figures, filingFacts, reasons)), [span, name, everyAnnouncement, figures, filingFacts, reasons]);
+  const earlierToldOn = editions.find(({ date }) => toldOn !== null && date < toldOn)?.date ?? null;
+  const changes = useMemo(() => (earlierToldOn === null ? null : changedSince({ from: earlierToldOn, until: toldOn }, everyAnnouncement, filingFacts)), [earlierToldOn, toldOn, everyAnnouncement, filingFacts]);
+  const lastTold = toldQuarters.at(-1);
+  const whys = useMemo(() => (lastTold === undefined ? [] : reasonsOf(book, lastTold)), [book, lastTold]);
   const shownCloses = scened === null ? closes : told;
 
   const showEdition = (date: KstDate) => {
     setPicked(null);
     setEdition(date);
+  };
+
+  const pickFigure = (key: FigureKey) => {
+    setFigure(key);
+    document.getElementById("stock-figures")?.scrollIntoView({ block: "start" });
   };
 
   const pick = (point: StockStoryPoint) => {
@@ -123,6 +135,8 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
         </nav>
       </header>
 
+      {answer.data?.business != null && <BusinessHead business={answer.data.business} />}
+
       <div id="stock-narrative" className="stock-narrative">
         {answer.isPending ? <Skeleton label="이야기를 불러오는 중" rows={3} /> : answer.isError ? <ErrorState message="이야기를 불러오지 못했습니다" retry={() => void answer.refetch()} /> : (
           <div className="stock-story" data-testid="stock-story" data-tone={tone}>
@@ -134,12 +148,13 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
               </div>
             )}
             <h2 className="page-frame-title">{story?.title ?? "아직 쓴 이야기가 없습니다"}</h2>
+            {changes !== null && <StoryChanges lines={changes} since={earlierToldOn!} />}
             {!(tabled && story === null) && <p className="stock-lead">{story?.lead ?? plainLead(place, quarters)}</p>}
           </div>
         )}
         <AfterStory items={after} />
 
-        {shownCloses.isPending ? <Skeleton label="주가를 불러오는 중" shape="chart" minHeight={300} /> : shownCloses.isError ? <ErrorState message="주가를 불러오지 못했습니다" retry={() => void shownCloses.refetch()} /> : shownCloses.data.length > 1 && (scened !== null ? <SceneSection key={scened.date} story={scened} market={info.market} days={shownCloses.data} announcements={announcements} profits={toldQuarters} revenues={revenues} /> : (
+        {shownCloses.isPending ? <Skeleton label="주가를 불러오는 중" shape="chart" minHeight={300} /> : shownCloses.isError ? <ErrorState message="주가를 불러오지 못했습니다" retry={() => void shownCloses.refetch()} /> : shownCloses.data.length > 1 && (scened !== null ? <SceneSection key={scened.date} story={scened} market={info.market} days={shownCloses.data} announcements={announcements} /> : (
           <PriceSection
             name={name}
             days={shownCloses.data}
@@ -156,7 +171,7 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
 
         {story !== null && span !== null && (
           <div className="page-sections">
-            <NowSection story={story} days={told.data ?? NO_DAYS} profits={toldQuarters} revenues={revenues} scened={scened !== null} />
+            <NowSection story={story} told={lastTold} reasons={whys} onPick={pickFigure} />
             <OpenQuestions story={story} span={span} announcements={everyAnnouncement} />
             <StoryReasons story={story} picked={picked} onPick={pick} />
             <StoryNext story={story} />
@@ -165,7 +180,7 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
       </div>
 
       <div className="page-sections">
-        <FiguresSection code={code} book={book} inventories={figures?.inventories ?? []} isPending={awaitsQuarters} steps={steps} days={days} peers={peers} />
+        <FiguresSection code={code} chosen={figure} onChoose={setFigure} book={book} inventories={figures?.inventories ?? []} isPending={awaitsQuarters} steps={steps} days={days} peers={peers} />
         {days.length > 1 && (
           <section className="page-section stock-market" aria-label="가격과 수급" id="stock-market">
             <CompareSection name={name} market={info.market} days={days} peers={peers} onOpenChart={() => sendSymbol({ code, name })} />

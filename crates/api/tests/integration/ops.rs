@@ -378,6 +378,7 @@ fn idle_status(hub: OpsCell<OpsHubStatus>, generated_at: i64) -> OpsStatus {
             OpsCell::Unknown => OpsCell::Unknown,
         },
         assist: OpsAssist { enabled: false, daily_budget_micros: OpsCell::Known(10_000_000), today: OpsCell::Known(OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 }), month: OpsCell::Known(OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 }) },
+        story_use: OpsCell::Unknown,
         hub,
         generated_at,
     }

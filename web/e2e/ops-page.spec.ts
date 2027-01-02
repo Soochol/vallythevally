@@ -70,7 +70,7 @@ test("운영자는 레일에서 운영 페이지를 열어 다섯 탭을 왼쪽 
     expect(box.y + box.height).toBeLessThan(mainBox.y + mainBox.height);
   }
 
-  await expect(topicTitles(page)).toHaveText(["자료 시각", "접속과 거절", "공개와 가입", "실시간 허브", "읽기", "AI 보조", "로그인 메일"]);
+  await expect(topicTitles(page)).toHaveText(["자료 시각", "접속과 거절", "공개와 가입", "실시간 허브", "읽기", "AI 보조", "종목 이야기", "로그인 메일"]);
   const listBox = (await topic(page, "자료 시각").boundingBox())!;
   const fresh = main.getByRole("list", { name: "자료 시각" });
   expect((await fresh.boundingBox())!.x).toBeGreaterThan(listBox.x + listBox.width);
@@ -92,6 +92,8 @@ test("운영자는 레일에서 운영 페이지를 열어 다섯 탭을 왼쪽 
   await expect(main).toContainText("조건검색 사본 세대");
   await topic(page, "AI 보조").click();
   await expect(main.getByRole("table", { name: "AI 보조" })).toContainText("$0.1250");
+  await topic(page, "종목 이야기").click();
+  await expect(main.getByRole("table", { name: "종목 이야기 사용량" }).getByRole("row").nth(2)).toContainText("이야기 고치기");
   await assertNoForbiddenCopy(page, main);
 
   await tab(page, "시세 수신").click();
@@ -142,14 +144,14 @@ test("확인할 것이 있는 항목이 이유와 함께 위에 오고 거르기
   await page.goto("/ops");
 
   await expect(tab(page, "상태")).toHaveText("상태2");
-  await expect(topicTitles(page)).toHaveText(["자료 시각", "공개와 가입", "접속과 거절", "실시간 허브", "읽기", "AI 보조", "로그인 메일"]);
+  await expect(topicTitles(page)).toHaveText(["자료 시각", "공개와 가입", "접속과 거절", "실시간 허브", "읽기", "AI 보조", "종목 이야기", "로그인 메일"]);
   await expect(topic(page, "공개와 가입").locator("[data-tone=warn]")).toHaveText("계정 42 / 50");
-  await expect(filter(page, /^전체 7$/)).toBeChecked();
+  await expect(filter(page, /^전체 8$/)).toBeChecked();
 
   await filter(page, /^확인할 것 2$/).click();
   await expect(topicTitles(page)).toHaveText(["자료 시각", "공개와 가입"]);
-  await filter(page, /^전체 7$/).click();
-  await expect(topicTitles(page)).toHaveCount(7);
+  await filter(page, /^전체 8$/).click();
+  await expect(topicTitles(page)).toHaveCount(8);
 
   await tab(page, "시세 수신").click();
   await expect(tab(page, "시세 수신")).toHaveText("시세 수신1");
@@ -221,7 +223,7 @@ for (const path of ["/v1/ops/status", "/v1/ops/service-settings", "/v1/ops/colle
 test("보던 중에 운영자 권한이 회수되면 작업 영역으로 이탈한다", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator"] });
   await page.goto("/ops");
-  await expect(topicTitles(page)).toHaveCount(7);
+  await expect(topicTitles(page)).toHaveCount(8);
 
   for (const path of ["/v1/ops/collector/status", "/v1/ops/collector/coverage", "/v1/ops/collector/disk"]) scenario.reply(path, NOT_FOUND);
   await page.clock.runFor(61_000);
@@ -591,7 +593,7 @@ test("설정을 받지 못하면 설정 자리에만 이유를 보이고 상태�
 
   await expect(settingsRegion(page)).toContainText("서비스 설정을 불러오지 못했습니다");
   await expect(trafficSection(page)).toBeVisible();
-  await expect(topicTitles(page)).toHaveCount(7);
+  await expect(topicTitles(page)).toHaveCount(8);
 });
 
 const HELP: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
@@ -980,7 +982,7 @@ test.describe("휴대폰", () => {
     setupPublicOpsSession(scenario, { roles: ["operator"] });
     await page.goto("/ops");
 
-    await expect(topicTitles(page)).toHaveCount(7);
+    await expect(topicTitles(page)).toHaveCount(8);
     const back = opsMain(page).getByRole("button", { name: "목록으로" });
     await expect(back).toBeHidden();
     await expect(settingsRegion(page)).toBeHidden();

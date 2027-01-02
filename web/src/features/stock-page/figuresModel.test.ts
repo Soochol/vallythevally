@@ -2,11 +2,11 @@ import { describe, expect, test } from "vitest";
 import type { CompanyFigures } from "../../api/generated/CompanyFigures";
 import type { CompanyFiguresPage } from "../../api/generated/CompanyFiguresPage";
 import type { FinancialsPage } from "../../api/generated/FinancialsPage";
-import { companyBook, figuresHeadline, formatFigure, pairedValues, PAIRS, perShareSteps, spansOf, valuationDays, valuationSummary, yearBefore } from "./figuresModel";
+import { companyBook, figureNote, figuresHeadline, formatFigure, pairedValues, PAIRS, perShareSteps, reasonsOf, spansOf, valuationDays, valuationSummary, yearBefore } from "./figuresModel";
 import type { DayClose } from "./stockPageModel";
 
 const row = (year: number, quarter: number | null, values: Partial<CompanyFigures>): CompanyFigures => ({ year, quarter, announcedAt: null, disclosedAt: null, operatingCashFlow: null, capitalSpending: null, dividendsPaid: null, treasuryPurchases: null, ownerProfit: null, ownerEquity: null, ...values });
-const page = (quarters: CompanyFigures[], earningShares: number | null = 10): CompanyFiguresPage => ({ symbol: "005930", quarters, years: [], inventories: [], announcedProfits: [], filings: [], earningShares });
+const page = (quarters: CompanyFigures[], shareCount: number | null = 10): CompanyFiguresPage => ({ symbol: "005930", quarters, years: [], inventories: [], announcedProfits: [], filings: [], restated: [], shareCount });
 const day = (date: string, close: number): DayClose => ({ date, close, volume: 1, high: close, low: close });
 
 const REPORTS = ["11013", "11012", "11014", "11011"];
@@ -14,40 +14,77 @@ const profits = (points: readonly (readonly [number, number, number])[]) => ({
   series: ["operating_income", "revenue"].map((metric) => ({ metric, points: points.map(([businessYear, quarter, value]) => ({ businessYear, reportCode: REPORTS[quarter - 1]!, status: "available", value })) })),
 }) as unknown as FinancialsPage;
 
+describe("이유가 되는 숫자", () => {
+  const spent = (year: number, quarter: number, capitalSpending: number) => row(year, quarter, { operatingCashFlow: 10, capitalSpending });
+  const quartersOf = (year: number) => [1, 2, 3, 4].map((quarter) => [year, quarter] as const);
+  const told = [...quartersOf(2024), ...quartersOf(2025), ...quartersOf(2026)];
+
+  test("매출과 이익률을 먼저 놓고 가장 크게 바뀐 돈의 쓰임을 하나 더한다", () => {
+    const book = companyBook(profits(told.map(([year, quarter]) => [year, quarter, year * 1e8])), undefined, page(told.map(([year, quarter]) => spent(year, quarter, year === 2026 ? 4 : 1))));
+    const reasons = reasonsOf(book, { year: 2026, quarter: 4 });
+    expect(reasons.map(({ key, note }) => [key, note])).toEqual([["revenue", "4분기"], ["margin", "매출 100원에서 남은 영업이익"], ["capitalSpending", "최근 네 분기 합"]]);
+    expect([reasons[2]!.before, reasons[2]!.now]).toEqual([formatFigure("capitalSpending", 4), formatFigure("capitalSpending", 16)]);
+    expect(reasonsOf(book, { year: 2025, quarter: 4 }).map(({ key }) => key)).toEqual(["revenue", "margin"]);
+    expect(reasonsOf(book, { year: 2024, quarter: 1 })).toEqual([]);
+  });
+});
+
 describe("현금", () => {
   test("남은 현금과 돌려준 돈은 두 값이 다 있을 때만 낸다", () => {
-    const { quarters } = companyBook(profits([[2026, 2, 7]]), undefined, page([
-      row(2026, 1, { operatingCashFlow: 5, capitalSpending: 8, dividendsPaid: 2, treasuryPurchases: 0 }),
-      row(2026, 2, { operatingCashFlow: 5, dividendsPaid: 2 }),
-    ]));
-    expect(quarters.freeCash).toEqual([{ year: 2026, quarter: 1, value: -3 }]);
-    expect(quarters.returned).toEqual([{ year: 2026, quarter: 1, value: 2 }]);
-    expect(quarters.operatingCashFlow).toHaveLength(2);
+    const { years } = companyBook(undefined, profits([[2025, 4, 7]]), { ...page([]), years: [
+      row(2024, null, { operatingCashFlow: 5, capitalSpending: 8, dividendsPaid: 2, treasuryPurchases: 0 }),
+      row(2025, null, { operatingCashFlow: 5, dividendsPaid: 2 }),
+    ] });
+    expect(years.freeCash).toEqual([{ year: 2024, quarter: null, value: -3 }]);
+    expect(years.returned).toEqual([{ year: 2024, quarter: null, value: 2 }]);
+    expect(years.operatingCashFlow).toHaveLength(2);
+  });
+
+  test("분기의 현금은 이어진 네 분기를 더하고 빠진 분기가 있으면 내지 않는다", () => {
+    const spent = (year: number, quarter: number, dividendsPaid: number) => row(year, quarter, { operatingCashFlow: 5, capitalSpending: 1, dividendsPaid, treasuryPurchases: 0 });
+    const rows = [spent(2025, 3, 0), spent(2025, 4, 0), spent(2026, 1, 9), spent(2026, 2, 0), spent(2026, 3, 0)];
+    const { quarters } = companyBook(profits([[2025, 4, 1], [2026, 1, 2], [2026, 2, 3], [2026, 3, 4]]), undefined, page(rows));
+    expect(quarters.returned).toEqual([{ year: 2026, quarter: 2, value: 9 }, { year: 2026, quarter: 3, value: 9 }]);
+    expect(pairedValues(quarters, PAIRS.operatingCashFlow!).map(({ other, value }) => [other, value])).toEqual([[null, 20], [10, 20]]);
+    const broken = companyBook(profits([[2026, 3, 4]]), undefined, page(rows.filter(({ quarter }) => quarter !== 1)));
+    expect(broken.quarters.operatingCashFlow).toEqual([]);
+  });
+
+  test("고쳐 적은 지난 값으로 견주고, 기준이 다른 해와는 견주지 않는다", () => {
+    const told = profits([[2024, 3, 90], [2025, 3, 100], [2025, 4, 50], [2026, 3, 84]]);
+    const corrected = (quarter: number, value: number | null) => ({ metric: "operating_income" as const, year: 2025, quarter, value, disclosedAt: "2026-11-14" });
+    const book = companyBook(told, undefined, { ...page([]), restated: [corrected(3, 80), corrected(4, null)] });
+    expect(book.quarters.operatingIncome.map(({ value }) => value)).toEqual([90, 80, 84]);
+    expect(yearBefore(book.quarters.operatingIncome)?.value).toBe(80);
+    expect(yearBefore(book.quarters.operatingIncome.slice(0, 2))).toBeNull();
+    expect(figureNote(book, "operatingIncome", "quarters")).toContain("고쳐 적은");
+    expect(figureNote(book, "roe", "quarters")).not.toContain("고쳐 적은");
   });
 
   test("나란한 막대는 같은 분기끼리 놓고 없는 쪽은 비운다", () => {
-    const { quarters } = companyBook(profits([[2026, 2, 7]]), undefined, page([row(2026, 1, { operatingCashFlow: 5 }), row(2026, 2, { operatingCashFlow: 6 })]));
-    expect(pairedValues(quarters, PAIRS.operatingCashFlow!).map(({ other, value }) => [other, value])).toEqual([[null, 5], [7, 6]]);
+    const { years } = companyBook(undefined, profits([[2025, 4, 7]]), { ...page([]), years: [row(2024, null, { operatingCashFlow: 5 }), row(2025, null, { operatingCashFlow: 6 })] });
+    expect(pairedValues(years, PAIRS.operatingCashFlow!).map(({ other, value }) => [other, value])).toEqual([[null, 5], [7, 6]]);
   });
 
   test("매출이 없는 은행과 보험사는 현금 항목을 두지 않는다", () => {
-    const { quarters } = companyBook(undefined, undefined, page([row(2026, 1, { operatingCashFlow: 5, capitalSpending: 1, dividendsPaid: 2, treasuryPurchases: 0 })]));
-    expect([quarters.operatingCashFlow, quarters.capitalSpending, quarters.freeCash]).toEqual([[], [], []]);
-    expect(quarters.returned).toHaveLength(1);
+    const { years } = companyBook(undefined, undefined, { ...page([]), years: [row(2025, null, { operatingCashFlow: 5, capitalSpending: 1, dividendsPaid: 2, treasuryPurchases: 0 })] });
+    expect([years.operatingCashFlow, years.capitalSpending, years.freeCash]).toEqual([[], [], []]);
+    expect(years.returned).toHaveLength(1);
   });
 
   test("배당을 모르는 분기는 배당과 자사주 그래프에서 뺀다", () => {
-    const { quarters } = companyBook(undefined, undefined, page([row(2026, 1, { treasuryPurchases: 0 }), row(2026, 2, { dividendsPaid: 2, treasuryPurchases: 0 })]));
-    expect(pairedValues(quarters, PAIRS.returned!).map(({ quarter, other }) => [quarter, other])).toEqual([[2, 2]]);
+    const { years } = companyBook(undefined, undefined, { ...page([]), years: [row(2024, null, { treasuryPurchases: 0 }), row(2025, null, { dividendsPaid: 2, treasuryPurchases: 0 })] });
+    expect(pairedValues(years, PAIRS.returned!).map(({ year, other }) => [year, other])).toEqual([[2025, 2]]);
   });
 
   test("최근 분기 값이 없으면 연간으로, 연간도 오래됐으면 보이지 않는다", () => {
     const quarterly = profits([[2025, 4, 7], [2026, 1, 7]]);
     const spent = { operatingCashFlow: 5, capitalSpending: 1 };
+    const yearTo = (year: number, quarter: number) => [3, 2, 1, 0].map((back) => row(year - (back >= quarter ? 1 : 0), ((quarter - back + 3) % 4) + 1, spent));
     const book = (quarters: CompanyFigures[], years: CompanyFigures[]) => companyBook(quarterly, profits([[2025, 4, 7]]), { ...page(quarters), years });
-    expect(spansOf(book([row(2026, 1, spent)], [row(2025, null, spent)]), "freeCash")).toEqual(["quarters", "years"]);
-    expect(spansOf(book([row(2025, 4, spent)], [row(2025, null, spent)]), "freeCash")).toEqual(["years"]);
-    expect(spansOf(book([row(2022, 1, spent)], [row(2022, null, spent)]), "freeCash")).toEqual([]);
+    expect(spansOf(book(yearTo(2026, 1), [row(2025, null, spent)]), "freeCash")).toEqual(["quarters", "years"]);
+    expect(spansOf(book(yearTo(2025, 4), [row(2025, null, spent)]), "freeCash")).toEqual(["years"]);
+    expect(spansOf(book(yearTo(2022, 1), [row(2022, null, spent)]), "freeCash")).toEqual([]);
   });
 
   test("1년 전은 같은 분기를 찾는다", () => {
