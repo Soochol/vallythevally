@@ -1,3 +1,4 @@
+import type { CompanyFigures } from "../../api/generated/CompanyFigures";
 import type { CompanyFiguresPage } from "../../api/generated/CompanyFiguresPage";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { Market } from "../../api/generated/Market";
@@ -6,7 +7,7 @@ import { formatPercent, formatSignedVolume, MINUS } from "../../lib/format";
 import { MARKET_LABEL } from "../../lib/symbol";
 import { formatSignedWon } from "../symbol-card/symbolCardModel";
 import { returnsOn } from "./marketModel";
-import { type DayClose, dayName, quarterName, type QuarterValue, storyDirection } from "./stockPageModel";
+import { datedName, type DayClose, dayName, quarterName, type QuarterValue, storyDirection } from "./stockPageModel";
 import type { InvestorYear } from "./useStockPageData";
 
 export type SceneSpan = "year" | "five-years";
@@ -44,57 +45,78 @@ export function sceneWindow(days: readonly DayClose[], texts: readonly StockStor
   return shown.length < 2 ? null : { days: shown, scenes };
 }
 
-export function quartersKnownOn(date: KstDate, profits: readonly QuarterValue[], figures: CompanyFiguresPage | undefined): readonly QuarterValue[] {
-  const later = figures?.quarters.filter(({ disclosedAt }) => disclosedAt !== null && disclosedAt > date) ?? [];
-  return profits.filter(({ year, quarter }) => !later.some((figure) => figure.year === year && figure.quarter === quarter));
+const reportedOn = ({ announcedAt, disclosedAt }: CompanyFigures): KstDate | null => announcedAt ?? disclosedAt;
+
+const sameQuarter = (a: Pick<QuarterValue, "year" | "quarter">, b: { readonly year: number; readonly quarter: number | null }): boolean => a.year === b.year && a.quarter === b.quarter;
+
+export function withAnnounced(profits: readonly QuarterValue[], figures: CompanyFiguresPage | undefined): readonly QuarterValue[] {
+  const added = figures?.announcedProfits.filter((one) => !profits.some((known) => sameQuarter(known, one))) ?? [];
+  return [...profits, ...added.map(({ year, quarter, operatingProfit }) => ({ year, quarter, value: operatingProfit }))].toSorted((a, b) => a.year - b.year || a.quarter - b.quarter);
 }
 
-export interface QuarterSpan {
-  readonly year: number;
-  readonly quarter: number;
-  readonly from: number;
-  readonly to: number;
-  readonly value: number | null;
+function announcedDay(profit: QuarterValue, figures: CompanyFiguresPage | undefined): KstDate | null {
+  const figure = figures?.quarters.find((one) => sameQuarter(profit, one));
+  const reported = figure === undefined ? null : reportedOn(figure);
+  return reported ?? figures?.announcedProfits.find((one) => sameQuarter(profit, one))?.announcedAt ?? null;
 }
 
-const sameQuarter = (a: Pick<QuarterValue, "year" | "quarter">, b: Pick<QuarterValue, "year" | "quarter">): boolean => a.year === b.year && a.quarter === b.quarter;
+export const quartersKnownOn = (date: KstDate, profits: readonly QuarterValue[], figures: CompanyFiguresPage | undefined): readonly QuarterValue[] => profits.filter((profit) => (announcedDay(profit, figures) ?? date) <= date);
 
-export function quarterSpans(days: readonly DayClose[], profits: readonly QuarterValue[]): readonly QuarterSpan[] {
-  const spans: { year: number; quarter: number; from: number; to: number }[] = [];
-  for (const [index, { date }] of days.entries()) {
-    const at = { year: Number(date.slice(0, 4)), quarter: Math.ceil(Number(date.slice(5, 7)) / 3) };
-    const open = spans.at(-1);
-    if (open !== undefined && sameQuarter(open, at)) open.to = index;
-    else spans.push({ ...at, from: index, to: index });
-  }
-  return spans.map((span) => ({ ...span, value: profits.find((profit) => sameQuarter(profit, span))?.value ?? null }));
+export interface Announcement extends QuarterValue {
+  readonly date: KstDate;
 }
 
-const MOSTLY_COVERED_DAYS = 30;
-
-const coveredDays = (span: QuarterSpan, scene: Scene): number => Math.min(span.to, scene.to) - Math.max(span.from, scene.from) + 1;
-
-export function quartersOf(scene: Scene, spans: readonly QuarterSpan[]): readonly QuarterSpan[] {
-  const long = spans.filter((span) => coveredDays(span, scene) >= MOSTLY_COVERED_DAYS);
-  return long.length > 0 ? long : spans.toSorted((a, b) => coveredDays(b, scene) - coveredDays(a, scene)).slice(0, 1);
+export interface PlacedAnnouncement extends Announcement {
+  readonly at: number;
 }
+
+export function announcementsOf(profits: readonly QuarterValue[], figures: CompanyFiguresPage | undefined): readonly Announcement[] {
+  return profits
+    .flatMap((profit) => {
+      const date = announcedDay(profit, figures);
+      return date === null ? [] : [{ ...profit, date }];
+    })
+    .toSorted((a, b) => a.date.localeCompare(b.date) || a.year - b.year || a.quarter - b.quarter);
+}
+
+export function placeAnnouncements(days: readonly DayClose[], announcements: readonly Announcement[]): readonly PlacedAnnouncement[] {
+  const opening = days[0]?.date ?? "";
+  return announcements.flatMap((announcement) => {
+    const at = announcement.date < opening ? -1 : days.findIndex(({ date }) => date >= announcement.date);
+    return at === -1 ? [] : [{ ...announcement, at }];
+  });
+}
+
+export const announcedIn = (scene: Scene, placed: readonly PlacedAnnouncement[]): readonly PlacedAnnouncement[] => placed.filter(({ at }) => at >= scene.from && at <= scene.to);
 
 export interface Measured {
   readonly value: string;
   readonly note: string;
 }
 
-export function sceneProfit(quarters: readonly QuarterSpan[], profits: readonly QuarterValue[]): Measured | null {
-  const reported = quarters.flatMap(({ year, quarter, value }) => (value === null ? [] : [{ year, quarter, value }]));
-  const [first, last] = [reported[0], reported.at(-1)];
+function extremeNote(announced: readonly Announcement[], first: Announcement, last: Announcement): string {
+  const lowest = announced.reduce((found, one) => (one.value < found.value ? one : found));
+  const highest = announced.reduce((found, one) => (one.value > found.value ? one : found));
+  const ends = [first, last].map(({ value }) => formatSignedWon(value));
+  const told = (one: Announcement) => !ends.includes(formatSignedWon(one.value));
+  const nameOf = (one: Announcement) => `${quarterName(one)} ${formatSignedWon(one.value)}`;
+  return told(lowest) ? `, 가장 적을 때는 ${nameOf(lowest)}` : told(highest) ? `, 가장 많을 때는 ${nameOf(highest)}` : "";
+}
+
+export function sceneProfit({ days }: SceneWindow, scene: Scene, announcements: readonly Announcement[]): Measured | null {
+  if (announcements.length === 0) return null;
+  const announced = announcedIn(scene, placeAnnouncements(days, announcements));
+  const [first, last] = [announced[0], announced.at(-1)];
   if (first === undefined || last === undefined) {
-    const opening = quarters[0];
-    const latest = opening === undefined ? undefined : profits.findLast(({ year, quarter }) => year < opening.year || (year === opening.year && quarter < opening.quarter));
-    return latest === undefined ? null : { value: formatSignedWon(latest.value), note: `${quarterName(latest)}, 그때까지 나온 마지막 실적` };
+    const opening = days[scene.from]!.date;
+    const latest = announcements.findLast(({ date }) => date < opening);
+    if (latest === undefined) return { value: "없음", note: "" };
+    const day = latest.date.slice(0, 4) === opening.slice(0, 4) ? dayName(latest.date) : datedName(latest.date);
+    return { value: "없음", note: `직전 실적은 ${day}에 나온 ${latest.quarter}분기 ${formatSignedWon(latest.value)}` };
   }
-  if (!sameQuarter(first, last)) return { value: `${formatSignedWon(first.value)} → ${formatSignedWon(last.value)}`, note: `${quarterName(first)}와 ${quarterName(last)}` };
-  const before = profits.find(({ year, quarter }) => year === last.year - 1 && quarter === last.quarter);
-  return { value: formatSignedWon(last.value), note: [quarterName(last), ...(before === undefined ? [] : [`1년 전 ${formatSignedWon(before.value)}`])].join(", ") };
+  if (first !== last) return { value: `${formatSignedWon(first.value)} → ${formatSignedWon(last.value)}`, note: `${quarterName(first)}부터 ${quarterName(last)}까지 ${announced.length}번 발표${extremeNote(announced, first, last)}` };
+  const before = announcements.find(({ year, quarter }) => year === last.year - 1 && quarter === last.quarter);
+  return { value: formatSignedWon(last.value), note: [quarterName(last), `${dayName(last.date)} 발표`, ...(before === undefined ? [] : [`1년 전 ${formatSignedWon(before.value)}`])].join(", ") };
 }
 
 const MILLION = 1e6;

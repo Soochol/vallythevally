@@ -8,10 +8,12 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import editor
+import fact_reader
 import facts
 import selection
 import writer
-from stored_story import NotPublishable, stored_story
+from stored_story import NotPublishable, stored_question, stored_story
 
 HERE = Path(__file__).resolve().parent
 KEPT = Path.home() / ".local/state/vallythevally/stories"
@@ -19,6 +21,8 @@ KST = timezone(timedelta(hours=9))
 DEPLOY_CONFIG = Path.home() / ".config/vally/deploy.json"
 PREVIEW_PORT = 8082
 SERVED_SHARED_DIR = "vally-data/hoga/shared"
+SERVED_FINANCIALS = "vally-data/server/financials.db"
+MOST_FILINGS = 300
 NEWS_DAYS = 60
 NEAR_DAYS = 365
 PAST_YEARS = 5
@@ -59,14 +63,15 @@ def ssh(*words):
     return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=30", server_host(), *words]
 
 
-def server_command(request):
-    program = (HERE / "selection.py").read_text() + (HERE / "remote_reader.py").read_text()
+def server_command(request, *more):
+    *borrowed, last = ((HERE / name).read_text() for name in ("selection.py", "remote_reader.py", *more))
+    program = "\n".join([*(text.split('\nif __name__ == "__main__":')[0] for text in borrowed), last])
     quoted = "'" + json.dumps(request, ensure_ascii=False).replace("'", "'\\''") + "'"
     return ssh("python3", "-I", "-c", '"$(cat)"', quoted), program
 
 
-def server_lines(request):
-    command, program = server_command(request)
+def server_lines(request, *more):
+    command, program = server_command(request, *more)
     running = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     running.stdin.write(program)
     running.stdin.close()
@@ -221,9 +226,9 @@ def publishable(day, codes, model):
     return ready, left_out
 
 
-def send(stories):
+def send(stories, shared=SERVED_SHARED_DIR):
     program = shlex.quote((HERE / "remote_writer.py").read_text())
-    done = subprocess.run(ssh("python3", "-I", "-c", program, SERVED_SHARED_DIR), input=json.dumps(stories, ensure_ascii=False), capture_output=True, text=True)
+    done = subprocess.run(ssh("python3", "-I", "-c", program, shared), input=json.dumps(stories, ensure_ascii=False), capture_output=True, text=True)
     if done.returncode:
         raise SystemExit(f"서버에 쓰지 못했습니다: {done.stderr.strip()[-300:]}")
     return json.loads(done.stdout)
@@ -243,6 +248,74 @@ def publish(args):
     print(f"올린 종목 {send(ready)['written']}개")
 
 
+def server_facts(request, sent=None):
+    program = shlex.quote((HERE / "remote_facts.py").read_text())
+    done = subprocess.run(ssh("python3", "-I", "-c", program, shlex.quote(json.dumps(request))), input=json.dumps(sent, ensure_ascii=False), capture_output=True, text=True)
+    if done.returncode:
+        raise SystemExit(f"서버의 사실 기록을 쓰지 못했습니다: {done.stderr.strip()[-300:]}")
+    return json.loads(done.stdout)
+
+
+def read_filings(args):
+    filings = server_facts({"do": "pending", "financials": args.financials, "shared": args.shared, "most": args.most})
+    print(f"읽을 공시 {len(filings)}건", flush=True)
+    if args.dry_run:
+        return
+    usd = held = failures = 0
+    for batches in fact_reader.read(filings):
+        failures = 0 if batches else failures + 1
+        if failures == FAILURES_TO_STOP:
+            raise SystemExit("공시를 잇달아 읽지 못해 멈췄습니다. 읽은 것은 남겼고, 같은 명령을 다시 실행하면 이어서 합니다")
+        if not batches:
+            print("한 묶음을 읽지 못해 건너뜁니다", flush=True)
+            continue
+        server_facts({"do": "put", "shared": args.shared}, batches)
+        read = [fact for batch in batches for fact in batch["facts"]]
+        usd += sum(batch["call"]["usd"] for batch in batches)
+        held += sum(fact["problem"] is not None for fact in read)
+        for fact in read:
+            print(f"{fact['code']} {fact['date']} {fact['weight']}: {fact['line'] or '보류, ' + fact['problem']}", flush=True)
+    print(f"보류 {held}건, {usd:.3f}달러")
+
+
+def waiting_edits(args):
+    request = {"shared": args.shared, "financials": args.financials, "port": PREVIEW_PORT, "today": args.date, "codes": args.stocks}
+    cases = []
+    for case in server_lines(request, "remote_edits.py"):
+        if case.get("failed"):
+            print(f"{case['name']}: {case['failed']}", flush=True)
+        else:
+            cases.append(case)
+    return cases
+
+
+def edit_one(case, model):
+    try:
+        return editor.edit(case, model, stored_question)
+    except (writer.WriterFailed, subprocess.TimeoutExpired) as failure:
+        print(f"{case['story']['name']}: 문장을 받지 못했습니다: {failure}", flush=True)
+        return None
+
+
+def edit_stories(args):
+    cases = waiting_edits(args)
+    print(f"새 사실이 나온 글 {len(cases)}편", flush=True)
+    usd = 0
+    with ThreadPoolExecutor(WRITERS) as pool:
+        for result in pool.map(lambda case: edit_one(case, args.model), cases):
+            if result is None:
+                continue
+            usd += result["call"]["usd"]
+            outcome = f"보류, {'; '.join(result['problems']['final'])}" if result["problems"]["final"] else ", ".join(result["changed"]) or "고칠 것 없음"
+            print(f"{result['name']}: {outcome}", flush=True)
+            if args.dry_run:
+                continue
+            if result["story"]:
+                send([result["story"]], args.shared)
+            server_facts({"do": "put", "shared": args.shared}, [{"call": result["call"], "code": result["code"], "seen": result["seen"]}])
+    print(f"{usd:.3f}달러")
+
+
 def parser():
     top = argparse.ArgumentParser(prog="retrading_story.py")
     commands = top.add_subparsers(dest="command", required=True)
@@ -255,6 +328,20 @@ def parser():
         if run is publish:
             command.add_argument("--dry-run", action="store_true")
         command.set_defaults(run=run)
+    reading = commands.add_parser("read")
+    reading.add_argument("--most", type=int, default=MOST_FILINGS)
+    reading.add_argument("--financials", default=SERVED_FINANCIALS)
+    reading.add_argument("--shared", default=SERVED_SHARED_DIR)
+    reading.add_argument("--dry-run", action="store_true")
+    reading.set_defaults(run=read_filings)
+    editing = commands.add_parser("edit")
+    editing.add_argument("stocks", nargs="*")
+    editing.add_argument("--date", default=datetime.now(KST).date().isoformat())
+    editing.add_argument("--model", default=MODEL)
+    editing.add_argument("--financials", default=SERVED_FINANCIALS)
+    editing.add_argument("--shared", default=SERVED_SHARED_DIR)
+    editing.add_argument("--dry-run", action="store_true")
+    editing.set_defaults(run=edit_stories)
     return top
 
 

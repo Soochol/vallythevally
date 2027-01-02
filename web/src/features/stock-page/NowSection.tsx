@@ -5,7 +5,10 @@ import { useElementSize } from "../heatmap-page/useElementSize";
 import { toneOf } from "../market-page/marketFormat";
 import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { formatSignedWon } from "../symbol-card/symbolCardModel";
-import { priceSince, type PriceSince, profitChange } from "./sceneModel";
+import { normalizeDay } from "../../journal/historyPlan";
+import { useTodayKst } from "../replay-fills/useReplayFills";
+import { type AfterSpan, answerOf, whenText } from "./afterModel";
+import { type Announcement, priceSince, type PriceSince, profitChange } from "./sceneModel";
 import { type DayClose, daysInRange, dayName, quarterName, type QuarterValue } from "./stockPageModel";
 import { StorySources } from "./StorySources";
 import { QuarterTable } from "./StoryTables";
@@ -113,23 +116,38 @@ export function NowSection({ story, days, profits, revenues, scened }: Props & {
   );
 }
 
-export function OpenQuestions({ story }: { readonly story: StockStory }) {
+interface OpenQuestionsProps {
+  readonly story: StockStory;
+  readonly span: AfterSpan;
+  readonly announcements: readonly Announcement[];
+}
+
+export function OpenQuestions({ story, span, announcements }: OpenQuestionsProps) {
+  const today = normalizeDay(useTodayKst());
   if (story.questions.length === 0) return null;
+  const asked = story.questions.map((question) => ({ question, answer: answerOf(question, span, announcements) }));
   return (
     <section className="page-section stock-section" aria-label="아직 정해지지 않은 것">
       <h2 className="page-section-title">아직 정해지지 않은 것</h2>
       <ul className="stock-open">
-        {story.questions.map(({ title, when, known, unknown, sources }) => (
-          <li key={title}>
+        {asked.toSorted((a, b) => Number(b.answer !== null) - Number(a.answer !== null)).map(({ question, answer }) => (
+          <li key={question.title}>
             <div>
-              <h3 className="page-part-title">{title}</h3>
-              <p className="stock-note">{when}</p>
-              <StorySources story={story} ids={sources} />
+              <h3 className="page-part-title">{question.title}</h3>
+              <p className="stock-note" data-strong={answer !== null || undefined}>{answer === null ? whenText(question, span, announcements, today) : `${dayName(answer.date)}에 답이 나왔습니다`}</p>
+              <StorySources story={story} ids={question.sources} />
             </div>
-            <dl>
-              <div><dt>확인된 것</dt><dd>{known}</dd></div>
-              <div><dt>아직 모르는 것</dt><dd>{unknown}</dd></div>
-            </dl>
+            {answer === null ? (
+              <dl>
+                <div><dt>확인된 것</dt><dd>{question.known}</dd></div>
+                <div><dt>아직 모르는 것</dt><dd>{question.unknown}</dd></div>
+              </dl>
+            ) : (
+              <dl>
+                <div><dt>나온 답</dt><dd data-strong>{answer.text}</dd></div>
+                <div data-past><dt>글을 쓸 때</dt><dd>{question.unknown}</dd></div>
+              </dl>
+            )}
           </li>
         ))}
       </ul>

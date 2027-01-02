@@ -498,7 +498,7 @@ fn stock_story(code: &str) -> Value {
 #[tokio::test]
 async fn a_stock_story_is_read_from_the_shared_database_and_a_broken_one_is_an_error() {
     let h = Harness::start();
-    assert_eq!(h.get("/api/symbols/005930/story").await, (200, json!({"story": null, "editions": []})));
+    assert_eq!(h.get("/api/symbols/005930/story").await, (200, json!({"story": null, "editions": [], "facts": []})));
     let mut written = stock_story("005930");
     written["model"] = json!("시험");
     publish_stories(h.shared(), &[written]);
@@ -508,10 +508,10 @@ async fn a_stock_story_is_read_from_the_shared_database_and_a_broken_one_is_an_e
     for list in ["yearScenes", "fiveYearScenes", "questions"] {
         without_scenes[list] = json!([]);
     }
-    assert_eq!(h.get("/api/symbols/005930/story").await, (200, json!({"story": without_scenes, "editions": editions})));
-    assert_eq!(h.get("/api/symbols/005930/story?date=2026-11-08").await, (200, json!({"story": null, "editions": editions})));
+    assert_eq!(h.get("/api/symbols/005930/story").await, (200, json!({"story": without_scenes, "editions": editions, "facts": []})));
+    assert_eq!(h.get("/api/symbols/005930/story?date=2026-11-08").await, (200, json!({"story": null, "editions": editions, "facts": []})));
     assert_eq!(h.get("/api/symbols/005930/story?date=20261109").await.0, 400);
-    assert_eq!(h.get("/api/symbols/000660/story").await, (200, json!({"story": null, "editions": []})));
+    assert_eq!(h.get("/api/symbols/000660/story").await, (200, json!({"story": null, "editions": [], "facts": []})));
 
     std::fs::write(h.shared().join("stock-stories/stories.db"), "{").unwrap();
     assert_eq!(h.get("/api/symbols/005930/story").await.0, 503);

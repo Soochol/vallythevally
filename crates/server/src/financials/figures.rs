@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
+
 use domain::KstDate;
 
-use crate::api::{self, CompanyFigures, CompanyFiguresPage, FinancialValueStatus as Status, SymbolCode};
-use super::{calculate::{Amount, Calculation, Concept, amount, annual, end, months, number, quarter}, client::field, company_records::{ReadSnapshot, filing_title}, model::{Account, Basis, Collection, FactPeriod, Report, REPORT_CODES}};
+use crate::api::{self, AnnouncedProfit, CompanyFigures, CompanyFiguresPage, FinancialValueStatus as Status, SymbolCode};
+use super::{announcements::{Announcement, announces_monthly, first_announcements}, calculate::{Amount, Calculation, Concept, amount, annual, end, months, number, quarter}, client::field, company_records::{ReadSnapshot, filing_title}, model::{Account, Basis, Collection, FactPeriod, Report, REPORT_CODES}, reporting_month};
 
 const WON: &str = "KRW";
 const LEAST_PRECISE_EARNINGS: f64 = 20.0;
@@ -76,19 +78,35 @@ fn owner_share(report: &Report, owners: Concept, whole: Concept) -> Concept {
 
 fn profit_concept(report: &Report) -> Concept { owner_share(report, Concept::OwnerProfit, Concept::Profit) }
 
-fn first_disclosed_on(report: &Report, collection: &Collection) -> Option<api::KstDate> {
+fn title_of<'a>(report: &Report, collection: &'a Collection) -> Option<&'a str> {
     let receipt = report.statement.data.as_ref()?.accounts.first().map(|account| field(&account.fields, "rcept_no"))?;
-    let title = filing_title(field(collection.disclosures.iter().find(|row| field(row, "rcept_no") == receipt)?, "report_nm"));
+    Some(filing_title(field(collection.disclosures.iter().find(|row| field(row, "rcept_no") == receipt)?, "report_nm")))
+}
+
+fn closing_day(title: &str) -> Option<KstDate> {
+    KstDate::parse_yyyymmdd(&format!("{}01", reporting_month(title)?.replace('-', ""))).map(KstDate::last_of_month)
+}
+
+fn announced_on(report: &Report, collection: &Collection, announced: &[Announcement]) -> Option<api::KstDate> {
+    if announces_monthly(announced) { return None; }
+    let closed = closing_day(title_of(report, collection)?)?;
+    let disclosed = first_disclosed_on(report, collection)?.0;
+    first_announcements(announced).map(|one| one.announced_on).filter(|day| *day > closed && *day <= disclosed).min().map(api::KstDate)
+}
+
+fn first_disclosed_on(report: &Report, collection: &Collection) -> Option<api::KstDate> {
+    let title = title_of(report, collection)?;
     collection.disclosures.iter().filter(|row| filing_title(field(row, "report_nm")) == title).filter_map(|row| KstDate::parse_yyyymmdd(field(row, "rcept_dt"))).min().map(api::KstDate)
 }
 
-fn figures_of(report: &Report, collection: &Collection, span: Span) -> Option<CompanyFigures> {
+fn figures_of(report: &Report, collection: &Collection, announced: &[Announcement], span: Span) -> Option<CompanyFigures> {
     report.statement.data.as_ref()?;
     let quarter = u8::try_from(order(report)? + 1).ok()?;
     let value = |concept| flow(report, collection, concept, span).map(|amount| amount.value);
     Some(CompanyFigures {
         year: report.business_year,
         quarter: (span == Span::Quarter).then_some(quarter),
+        announced_at: announced_on(report, collection, announced),
         disclosed_at: first_disclosed_on(report, collection),
         operating_cash_flow: value(Concept::OperatingCashFlow),
         capital_spending: paid(report, collection, Concept::CapitalSpending, span),
@@ -112,10 +130,31 @@ fn earning_shares(report: &Report, collection: &Collection) -> Option<(KstDate, 
     (shares.is_finite() && shares >= 1.0).then(|| (day, shares.round()))
 }
 
-pub fn company_figures(symbol: &str, snapshot: &ReadSnapshot) -> CompanyFiguresPage {
+fn quarter_ending(day: KstDate, collection: &Collection) -> Option<(i32, u8)> {
+    let (known, closed) = collection.reports.values().find_map(|report| Some((report, closing_day(title_of(report, collection)?)?)))?;
+    let months = (day.year() - closed.year()) * 12 + i32::from(day.month()) - i32::from(closed.month());
+    if months % 3 != 0 { return None; }
+    let quarters = known.business_year * 4 + i32::try_from(order(known)?).ok()? + months / 3;
+    Some((quarters.div_euclid(4), u8::try_from(quarters.rem_euclid(4) + 1).ok()?))
+}
+
+fn announced_profits(collection: &Collection, announced: &[Announcement]) -> Vec<AnnouncedProfit> {
+    let mut found: BTreeMap<(i32, u8), (bool, AnnouncedProfit)> = BTreeMap::new();
+    for one in announced {
+        let Some(earnings) = one.earnings.filter(|earnings| earnings.covers_one_quarter()) else { continue; };
+        let (Some(operating_profit), Some((year, quarter))) = (earnings.operating_profit, quarter_ending(earnings.ends_on, collection)) else { continue; };
+        let known = found.get(&(year, quarter));
+        if known.is_some_and(|(is_consolidated, _)| *is_consolidated && !one.is_consolidated) { continue; }
+        let announced_at = known.map_or(api::KstDate(one.announced_on), |(_, first)| first.announced_at);
+        found.insert((year, quarter), (one.is_consolidated, AnnouncedProfit { year, quarter, announced_at, operating_profit, receipt_no: one.receipt_no.clone() }));
+    }
+    found.into_values().map(|(_, profit)| profit).collect()
+}
+
+pub fn company_figures(symbol: &str, snapshot: &ReadSnapshot, announced: &[Announcement]) -> CompanyFiguresPage {
     let collection = &snapshot.collection;
     let collect = |span: Span| {
-        let mut rows: Vec<_> = collection.reports.values().filter(|report| span == Span::Quarter || report.report_code == "11011").filter_map(|report| figures_of(report, collection, span)).collect();
+        let mut rows: Vec<_> = collection.reports.values().filter(|report| span == Span::Quarter || report.report_code == "11011").filter_map(|report| figures_of(report, collection, announced, span)).collect();
         rows.sort_by_key(|row| (row.year, row.quarter));
         rows
     };
@@ -124,6 +163,8 @@ pub fn company_figures(symbol: &str, snapshot: &ReadSnapshot) -> CompanyFiguresP
         quarters: collect(Span::Quarter),
         years: collect(Span::Year),
         inventories: Vec::new(),
+        announced_profits: announced_profits(collection, announced),
+        filings: Vec::new(),
         earning_shares: collection.reports.values().filter_map(|report| earning_shares(report, collection)).max_by_key(|(day, _)| *day).map(|(_, shares)| shares),
     }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { CompanyFigures } from "../../api/generated/CompanyFigures";
 import type { StockStoryScene } from "../../api/generated/StockStoryScene";
-import { priceSince, profitChange, quartersKnownOn, quartersOf, quarterSpans, scenePriceNote, sceneProfit, sceneWindow } from "./sceneModel";
+import { type Announcement, announcedIn, announcementsOf, placeAnnouncements, priceSince, profitChange, quartersKnownOn, scenePriceNote, sceneProfit, sceneWindow } from "./sceneModel";
 import type { DayClose, QuarterValue } from "./stockPageModel";
 
 const day = (date: string, close = 100): DayClose => ({ date, close, volume: 1, high: close, low: close });
@@ -23,15 +23,28 @@ describe("장면", () => {
     expect(sceneWindow(YEAR, [scene("2026-01-01"), scene("2026-05-01"), scene("2026-03-01")], "2026-12-31")).toBeNull();
   });
 
-  test("분기를 거의 덮은 장면은 처음과 마지막 실적을, 한 분기면 1년 전 실적을 붙인다", () => {
-    const profits = [quarter(2025, 1, 5e12), quarter(2026, 1, 10e12), quarter(2026, 2, 20e12), quarter(2026, 3, 30e12)];
-    const shown = sceneWindow(YEAR, [scene("2026-01-01"), scene("2026-04-01"), scene("2026-10-02")], "2026-12-31")!;
-    const spans = quarterSpans(shown.days, profits);
-    const told = shown.scenes.map((one) => sceneProfit(quartersOf(one, spans), profits));
-    expect(told[0]).toEqual({ value: "10.0조", note: "2026년 1분기, 1년 전 5.0조" });
-    expect(told[1]).toEqual({ value: "20.0조 → 30.0조", note: "2026년 2분기와 2026년 3분기" });
-    expect(told[2]).toEqual({ value: "30.0조", note: "2026년 3분기, 그때까지 나온 마지막 실적" });
-    expect(sceneProfit(quartersOf(shown.scenes[0]!, quarterSpans(shown.days, [])), [])).toBeNull();
+  const announced = (date: string, year: number, number: number, value: number): Announcement => ({ date, ...quarter(year, number, value) });
+
+  test("장면 안에서 발표한 실적만 그 장면의 실적으로 말한다", () => {
+    const announcements = [announced("2025-04-08", 2025, 1, 5e12), announced("2026-01-08", 2025, 4, 20e12), announced("2026-04-07", 2026, 1, 10e12), announced("2026-07-07", 2026, 2, 8e12), announced("2026-10-08", 2026, 3, 30e12)];
+    const shown = sceneWindow(YEAR, [scene("2026-01-01"), scene("2026-02-01"), scene("2026-04-01"), scene("2026-07-20"), scene("2026-11-01")], "2026-12-31")!;
+    const told = shown.scenes.map((one) => sceneProfit(shown, one, announcements));
+    expect(told[0]).toEqual({ value: "20.0조", note: "2025년 4분기, 1월 8일 발표" });
+    expect(told[1]).toEqual({ value: "없음", note: "직전 실적은 1월 8일에 나온 4분기 20.0조" });
+    expect(told[2]).toEqual({ value: "10.0조 → 8.0조", note: "2026년 1분기부터 2026년 2분기까지 2번 발표" });
+    expect(sceneProfit(shown, shown.scenes[2]!, announcements.slice(0, 3))).toEqual({ value: "10.0조", note: "2026년 1분기, 4월 7일 발표, 1년 전 5.0조" });
+    expect(sceneProfit(shown, shown.scenes[0]!, [])).toBeNull();
+    const whole = sceneWindow(YEAR, [scene("2026-01-01")], "2026-12-31")!;
+    expect(sceneProfit(whole, whole.scenes[0]!, announcements)?.note).toBe("2025년 4분기부터 2026년 3분기까지 4번 발표, 가장 적을 때는 2026년 2분기 8.0조");
+    const nearly = [announced("2026-01-08", 2025, 4, 13e12), announced("2026-04-07", 2026, 1, 14.12e12), announced("2026-07-07", 2026, 2, 14.1e12)];
+    expect(sceneProfit(whole, whole.scenes[0]!, nearly)?.note).toBe("2025년 4분기부터 2026년 2분기까지 3번 발표");
+  });
+
+  test("쉬는 날의 발표는 다음 거래일에 놓고 그래프 밖의 발표는 놓지 않는다", () => {
+    const shown = sceneWindow(YEAR, [scene("2026-01-01"), scene("2026-02-01")], "2026-12-31")!;
+    const placed = placeAnnouncements(shown.days, [announced("2025-10-08", 2025, 3, 1), announced("2026-01-28", 2025, 4, 2), announced("2027-01-08", 2026, 4, 3)]);
+    expect(placed.map(({ at }) => shown.days[at]!.date)).toEqual(["2026-02-01"]);
+    expect(shown.scenes.map((one) => announcedIn(one, placed).length)).toEqual([0, 1]);
   });
 
   test("외국인 자료가 장면보다 늦게 시작하면 언제부터인지 붙이고 장면 뒤에 시작하면 뺀다", () => {
@@ -45,12 +58,16 @@ describe("장면", () => {
 });
 
 describe("지금은 왜 이런가", () => {
-  test("글을 쓴 뒤에 공시한 분기는 뺀다", () => {
-    const figure = (number: number, disclosedAt: string | null) => ({ year: 2026, quarter: number, disclosedAt }) as CompanyFigures;
-    const figures = { symbol: "005930", earningShares: null, quarters: [figure(1, null), figure(2, "2026-08-14"), figure(3, "2026-11-14")], years: [], inventories: [] };
+  test("글을 쓴 뒤에 발표한 분기는 빼고, 발표일을 모르면 보고서를 낸 날로 본다", () => {
+    const figure = (number: number, disclosedAt: string | null, announcedAt: string | null = null) => ({ year: 2026, quarter: number, announcedAt, disclosedAt }) as CompanyFigures;
+    const figures = { symbol: "005930", earningShares: null, announcedProfits: [], filings: [], quarters: [figure(1, null), figure(2, "2026-08-14"), figure(3, "2026-11-14")], years: [], inventories: [] };
     const profits = [quarter(2026, 1, 1), quarter(2026, 2, 2), quarter(2026, 3, 3)];
     expect(quartersKnownOn("2026-11-10", profits, figures).map((one) => one.quarter)).toEqual([1, 2]);
     expect(quartersKnownOn("2026-11-10", profits, undefined)).toHaveLength(3);
+    const early = { ...figures, quarters: [figure(1, null), figure(2, "2026-08-14", "2026-07-07"), figure(3, "2026-11-14", "2026-10-08")] };
+    expect(quartersKnownOn("2026-11-10", profits, early)).toHaveLength(3);
+    expect(announcementsOf(profits, early).map(({ date, value }) => [date, value])).toEqual([["2026-07-07", 2], ["2026-10-08", 3]]);
+    expect(announcementsOf(profits, figures).map(({ date }) => date)).toEqual(["2026-08-14", "2026-11-14"]);
   });
 
   test("내린 유형은 가장 높던 날부터, 오른 유형은 가장 낮던 날부터 잰다", () => {

@@ -5,10 +5,15 @@ import facts
 
 UNITS = {"조": 1e12, "억": 1e8, "만": 1e4, "천": 1e3, "백": 1e2}
 AMOUNT = re.compile(r"(?<![A-Za-z0-9.])(\d[\d,]*(?:\.\d+)?)\s*((?:[천백])?[조억만]|천|백)?")
-CALENDAR = re.compile(r"(?:\d{4}|\d{2})\s*[~∼-]\s*\d{2,4}\s*년|\d{4}\s*년(?:\s*대)?|\d{1,2}\s*월(?:\s*\d{1,2}\s*일)?|\d{1,2}\s*일|\d{4}-\d{2}-\d{2}")
+CALENDAR = re.compile(r"(?:\d{4}|\d{2})\s*[~∼-]\s*\d{2,4}\s*년|\d{4}\s*년(?:\s*대)?|\d{1,2}\s*월(?:\s*\d{1,2}\s*일)?|\d{1,2}\s*일|\d{4}-\d{2}-\d{2}|\d{4}\.\s?\d{1,2}\.\s?\d{1,2}")
 ORDINAL = re.compile(r"\d+\s*(?:분기|세대|차(?![가-힣])|나노|상(?![가-힣]))|[1-4]Q")
 ADVICE = re.compile(r"매수 ?(?:기회|추천|하세요)|사야|담아야|유망(?:하|한|주)|비중을 (?:늘|줄)|저가 ?매수(?:하|할|를 (?:권|추천))|팔아야|추천(?:합|드)|(?:오를|내릴|상승할|하락할) (?:것입니다|전망입니다)")
+PRICE_NOW = re.compile(r"종가|(?:최고가?|최저가?|고점|저점)(?:보다|에서| 대비)[^.]{0,12}\d|주가[^.]{0,8}\d[\d,.]*\s*(?:%|원)")
+QUARTER = re.compile(r"\d{4}Q[1-4]")
 THOUSANDS = re.compile(r"(\d+)천\s*(\d{1,3})(?=\s*[조억만])")
+FULL_DATE = re.compile(r"(?<!\d)(?:20\d{2}(\d{2})(\d{2})|(?:20)?\d{2}\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2}))(?!\d)")
+MONTH_DAY = re.compile(r"(?<!\d)(\d{1,2})\s*월\s*(\d{1,2})\s*일")
+BARE_DAY = re.compile(r"(?<![\d월.])(?<!월 )(\d{1,2})\s*일(?!\s*간)")
 DAY_COUNT = re.compile(r"(\d+)\s*일")
 SMALL_COUNT = 10
 SCENE_SETS = {"yearScenes": facts.year_window, "fiveYearScenes": facts.five_year_window}
@@ -56,6 +61,17 @@ def missing_numbers(text, source_text):
     return missing
 
 
+def month_days(text):
+    found = [match for pattern in (FULL_DATE, MONTH_DAY) for match in pattern.finditer(text)]
+    return {tuple(int(part) for part in match.groups() if part) for match in found}
+
+
+def missing_dates(text, source_text):
+    known = month_days(source_text)
+    bare = {int(day) for day in BARE_DAY.findall(source_text)}
+    return [f"{month}월 {day}일" for month, day in sorted(month_days(text) - known) if day not in bare]
+
+
 def source_texts(source, built):
     texts = {fact["id"]: fact["text"] for fact in built}
     for prefix, items in (("N", source["articles"]), ("D", source["filings"]), ("P", source["past"])):
@@ -78,6 +94,25 @@ def text_problems(text, cited, texts):
 def unsaid_status(story, source):
     headline = f"{story['title']} {story['lead']}"
     return [f"거래소 지정 상태 '{mark}'가 설명에 없음" for mark, words in STATUS_WORDS.items() if mark in source["status"] and not words.search(headline)]
+
+
+def price_problem(headline):
+    found = PRICE_NOW.search(headline)
+    return [f"날마다 바뀌는 주가 숫자 '{found.group(0)}'"] if found else []
+
+
+def question_problems(item, told_on):
+    problems = []
+    due, quarter = item.get("due", ""), item.get("quarter", "")
+    if due:
+        try:
+            if date.fromisoformat(due) <= date.fromisoformat(told_on):
+                problems.append(f"due {due}이 기준일보다 앞섬")
+        except ValueError:
+            problems.append(f"due {due}이 날짜가 아님")
+    if quarter and not QUARTER.fullmatch(quarter):
+        problems.append(f"quarter {quarter}의 모양이 다름")
+    return problems
 
 
 def dashed(day):
@@ -139,12 +174,12 @@ def scene_problems(key, scenes, window, texts, dates):
 def story_problems(story, source, built):
     texts, dates = source_texts(source, built), source_dates(source)
     headline = f"{story['title']} {story['lead']} {story['why']}"
-    problems = [("headline", None, problem) for problem in text_problems(headline, story["headlineSources"], texts) + unsaid_status(story, source)]
+    problems = [("headline", None, problem) for problem in text_problems(headline, story["headlineSources"], texts) + unsaid_status(story, source) + price_problem(headline)]
     for key, window_of in SCENE_SETS.items():
         problems += scene_problems(key, story[key], window_of(source), texts, dates)
     for index, item in enumerate(story["questions"]):
         written = " ".join(item[word] for word in ("title", "when", "known", "unknown"))
-        problems += [("questions", index, problem) for problem in text_problems(written, item["sources"], texts)]
+        problems += [("questions", index, problem) for problem in text_problems(written, item["sources"], texts) + question_problems(item, source["date"])]
     return problems
 
 

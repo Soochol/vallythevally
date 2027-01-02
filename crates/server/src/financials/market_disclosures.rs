@@ -120,6 +120,8 @@ async fn sync_once_checked(
     let write = store
         .upsert_market_disclosures(&rows, &prune_before, now.unix(), is_backfill.then_some(end_de.as_str()))
         .await?;
+    store.save_announcements(&rows, None).await?;
+    store.save_filings(&rows).await?;
     Ok(MarketDisclosureSyncOutcome {
         is_backfill,
         bgn_de,

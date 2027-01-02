@@ -88,6 +88,11 @@ impl Store {
             "CREATE TABLE IF NOT EXISTS financial_stop (id INTEGER PRIMARY KEY CHECK(id = 1), body TEXT NOT NULL)",
             super::inventory::TABLE,
             super::inventory::ORDER,
+            super::announcements::TABLE,
+            super::announcements::ORDER,
+            super::announcements::QUARTERS_READ_TABLE,
+            super::filings::TABLE,
+            super::filings::ORDER,
         ] {
             sqlx::query(query).execute(&mut *tx).await.map_err(|_| Failure::Storage)?;
         }
@@ -127,7 +132,7 @@ impl Store {
         Ok(())
     }
 
-    pub(super) fn inventory_pool(&self) -> &SqlitePool { &self.0 }
+    pub(super) fn table_pool(&self) -> &SqlitePool { &self.0 }
 
     pub(super) async fn has_table(&self, name: &str) -> Result<bool, Failure> {
         let found: Option<i64> = sqlx::query_scalar(

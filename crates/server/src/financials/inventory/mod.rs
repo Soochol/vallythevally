@@ -1,4 +1,4 @@
-mod markup;
+pub(super) mod markup;
 mod records;
 mod table;
 
@@ -64,7 +64,7 @@ impl Financials {
         loop {
             let now = self.clock.now();
             let day_start = market_time::kst(now.kst_date(), 0, 0, 0);
-            if self.control.inventories_held(store).await || store.inventories_read_since(day_start).await? >= DOCUMENTS_A_DAY { return Ok(read); }
+            if self.control.extra_reading_held(store).await || store.inventories_read_since(day_start).await? >= DOCUMENTS_A_DAY { return Ok(read); }
             let Some(report) = store.next_inventory(now).await? else { return Ok(read); };
             let found = match client.document_checked(&report.receipt_no, || self.control.is_paused()).await {
                 Ok(markup) => {

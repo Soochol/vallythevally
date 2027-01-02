@@ -204,7 +204,7 @@ impl UpdateControl {
         }
     }
 
-    pub(super) async fn inventories_held(&self, store: &Store) -> bool {
+    pub(super) async fn extra_reading_held(&self, store: &Store) -> bool {
         self.signal.is_paused() || ControlState::read(Ok(store)).await.hold().is_some()
     }
 

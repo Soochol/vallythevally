@@ -4,7 +4,7 @@ use axum::{Json, Router, extract::{Path, Query, State}, routing::get};
 use domain::{Symbol, SymbolKind};
 use serde::Deserialize;
 
-use crate::{api::{ApiErrorCode, CompanyFiguresPage, FinancialPeriod, FinancialsPage}, http::ApiFailure, symbols::SymbolDirectory};
+use crate::{api::{ApiErrorCode, CompanyFiguresPage, CompanyFiling, KstDate, FinancialPeriod, FinancialsPage}, http::ApiFailure, symbols::SymbolDirectory};
 use super::{Financials, company_records::ReadSnapshot, response::FinancialSourceResponse};
 
 #[derive(Clone)]
@@ -39,8 +39,11 @@ async fn snapshot(state: RouteState, code: String) -> Result<ReadSnapshot, ApiFa
 async fn company_figures(State(state): State<RouteState>, Path(code): Path<String>) -> Result<Json<CompanyFiguresPage>, ApiFailure> {
     let service = state.service.clone();
     let source = snapshot(state, code.clone()).await?;
-    let inventories = match &source.security { Some(security) => service.inventories(&security.company.corp_code).await, None => Vec::new() };
-    Ok(Json(CompanyFiguresPage { inventories, ..super::figures::company_figures(&code, &source) }))
+    let Some(security) = &source.security else { return Ok(Json(super::figures::company_figures(&code, &source, &[]))); };
+    let corp = &security.company.corp_code;
+    let (inventories, announced, filings) = tokio::join!(service.inventories(corp), service.announcements(corp), service.filings(corp));
+    let filings = filings.into_iter().map(|filing| CompanyFiling { date: KstDate(filing.filed_on), name: filing.name, is_subsidiary: filing.is_subsidiary, is_correction: filing.is_correction, receipt_no: filing.receipt_no }).collect();
+    Ok(Json(CompanyFiguresPage { inventories, filings, ..super::figures::company_figures(&code, &source, &announced) }))
 }
 
 #[derive(Deserialize)]

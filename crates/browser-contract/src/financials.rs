@@ -189,6 +189,7 @@ pub struct FinancialsPage {
 pub struct CompanyFigures {
     pub year: i32,
     pub quarter: Option<u8>,
+    pub announced_at: Option<KstDate>,
     pub disclosed_at: Option<KstDate>,
     pub operating_cash_flow: Option<f64>,
     pub capital_spending: Option<f64>,
@@ -235,10 +236,34 @@ pub struct CompanyInventory {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct AnnouncedProfit {
+    pub year: i32,
+    pub quarter: u8,
+    pub announced_at: KstDate,
+    pub operating_profit: f64,
+    pub receipt_no: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CompanyFiling {
+    pub date: KstDate,
+    pub name: String,
+    pub is_subsidiary: bool,
+    pub is_correction: bool,
+    pub receipt_no: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct CompanyFiguresPage {
     pub symbol: SymbolCode,
     pub quarters: Vec<CompanyFigures>,
     pub years: Vec<CompanyFigures>,
     pub inventories: Vec<CompanyInventory>,
+    pub announced_profits: Vec<AnnouncedProfit>,
+    pub filings: Vec<CompanyFiling>,
     pub earning_shares: Option<f64>,
 }

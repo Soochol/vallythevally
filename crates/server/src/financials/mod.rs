@@ -1,7 +1,10 @@
+pub mod announcements;
 pub mod client;
 pub mod calculate;
 pub mod company_records;
+pub mod earnings;
 pub mod figures;
+pub mod filings;
 mod control;
 pub mod inventory;
 pub mod market_disclosures;

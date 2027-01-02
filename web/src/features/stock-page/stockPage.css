@@ -102,6 +102,9 @@
 .stock-scene-plot path[data-past] { opacity: 0.45; }
 .stock-scene-plot path[data-drawn] { stroke-width: 3; }
 .stock-scene-plot circle, .stock-now-plot circle { fill: var(--text); stroke: var(--page-bg); stroke-width: 2.5; }
+.stock-scene-plot [data-stem] { stroke: var(--text-3); stroke-dasharray: 2 4; opacity: 0.35; }
+.stock-scene-plot [data-lit="true"] [data-stem] { stroke: var(--text); opacity: 0.55; }
+.stock-scene-plot circle[data-announced] { fill: var(--page-bg); stroke: var(--text); stroke-width: 2; }
 .stock-plot text[data-price] { fill: var(--text); stroke: var(--page-bg); stroke-width: 5; paint-order: stroke; font-size: var(--fs-b); font-weight: 600; }
 .stock-plot [data-bar] { fill: var(--text-off); }
 .stock-plot [data-lit="true"] [data-bar] { fill: var(--text); }
@@ -122,6 +125,17 @@
 .stock-scene dd b[data-side]:not([data-side="flat"]) { color: var(--stock-ink); }
 .stock-scene dd small { color: var(--text-3); font-size: var(--fs-s); }
 .stock-open { display: grid; gap: var(--s5); }
+.stock-note[data-strong], .stock-open dd[data-strong] { color: var(--text); font-weight: 600; }
+.stock-open [data-past] { opacity: 0.6; }
+.page-part-title > .stock-note { margin-left: var(--s1); font-weight: 400; }
+.stock-after { display: grid; }
+.stock-after li { display: grid; grid-template-columns: 84px 56px minmax(0, 1fr); gap: var(--s3); align-items: baseline; margin-inline: calc(var(--s3) * -1); padding: var(--s2) var(--s3); border-radius: var(--r-l); color: var(--text-2); font-size: var(--fs-m); }
+.stock-after li:hover { background: var(--hover); }
+.stock-after li[data-strong] { color: var(--text); font-weight: 600; }
+.stock-after :is(time, span) { color: var(--text-3); font-size: var(--fs-s); font-variant-numeric: tabular-nums; }
+.stock-after li[data-strong] span { color: var(--text); }
+.stock-after small { margin-left: var(--s2); color: var(--text-3); font-size: var(--fs-s); font-weight: 400; }
+.stock-after a:hover { text-decoration: underline; text-underline-offset: 3px; }
 @media (prefers-reduced-motion: no-preference) {
   .stock-scene-plot path[data-drawn] { stroke-dasharray: 1; animation: stock-scene-drawn 700ms var(--ease) both; }
 }
@@ -176,6 +190,8 @@
   .stock-page .phone-table :is(th, td):last-child { padding-right: var(--s2); }
   .stock-quarters { display: grid; gap: var(--s2); }
   .stock-scene dl > div, .stock-open dl > div { grid-template-columns: 84px minmax(0, 1fr); }
+  .stock-after li { grid-template-columns: 72px minmax(0, 1fr); }
+  .stock-after li > span { display: none; }
   .stock-scene, .stock-open li, .stock-watch { grid-template-columns: minmax(0, 1fr); }
   .stock-page :is(.page-section-title, .page-part-title) { margin: 0; font-size: var(--fs-l); font-weight: 600; }
 }

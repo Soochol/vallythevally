@@ -1,15 +1,20 @@
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { useCompanyFigures } from "../../api/companyFigures";
 import { useFinancials } from "../../api/financials";
 import type { KstDate } from "../../api/generated/KstDate";
+import type { MoveReasonHistoryDay } from "../../api/generated/MoveReasonHistoryDay";
+import type { StockFact } from "../../api/generated/StockFact";
 import type { StockStoryEvent } from "../../api/generated/StockStoryEvent";
 import type { StockStoryPoint } from "../../api/generated/StockStoryPoint";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useFundamentals, useSymbolInfo } from "../../api/queries";
 import { useStockStory } from "../../api/stockStory";
 import { formatPercent, formatPrice } from "../../lib/format";
+import { addKstDays } from "../../lib/kst";
 import { isEtfOrEtn, isStockCode, MARKET_LABEL } from "../../lib/symbol";
+import { moveReasonsBeforeQuery } from "../../session/moveReasons";
 import { toneOf } from "../market-page/marketFormat";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { STOCK_PAGE } from "../page-rail/pages";
@@ -18,13 +23,15 @@ import { useSendSymbol } from "../pages/sendSymbol";
 import { PHONE_QUERY, useMediaQuery } from "../../lib/media";
 import { yearRange } from "../symbol-card/symbolCardModel";
 import { useNewestPrice } from "../symbol-card/useNewestPrice";
+import { type AfterSpan, happenedAfter } from "./afterModel";
+import { AfterStory } from "./AfterStory";
 import { BandSection } from "./BandSection";
 import { companyBook, perShareSteps } from "./figuresModel";
 import { FiguresSection } from "./FiguresSection";
 import { CompareSection } from "./MarketSection";
 import { NowSection, OpenQuestions } from "./NowSection";
 import { PriceSection } from "./PriceSection";
-import { quartersKnownOn } from "./sceneModel";
+import { announcementsOf, quartersKnownOn, withAnnounced } from "./sceneModel";
 import { SceneSection } from "./SceneSection";
 import { type DayClose, datedName, datedSources, EVENT_RANGE, plainLead, type PriceRangeId, quarterProfits, quarterValues, showsEvents, sourceName, sourcesOf, storyDirection, yearProfits } from "./stockPageModel";
 import { StoryEditions } from "./StoryEditions";
@@ -39,6 +46,8 @@ const PARTS = [
 ] as const;
 const NO_EVENTS: readonly StockStoryEvent[] = [];
 const NO_DAYS: readonly DayClose[] = [];
+const NO_FACTS: readonly StockFact[] = [];
+const NO_REASONS: readonly MoveReasonHistoryDay[] = [];
 const PAST_STORY_NOTE = "지난 이야기입니다. 주가와 실적은 지금 값입니다.";
 const PAST_SCENES_NOTE = "지난 이야기입니다. 기본적 지표와 가격은 지금 값입니다.";
 
@@ -64,9 +73,10 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
 
   const story = answer.data?.story ?? null;
   const editions = answer.data?.editions ?? [];
+  const filingFacts = answer.data?.facts ?? NO_FACTS;
   const isPast = story !== null && editions[0] !== undefined && story.date < editions[0].date;
   const quarters = quarterProfits(quarterly);
-  const everyQuarter = useMemo(() => quarterValues(quarterly, "operating_income"), [quarterly]);
+  const everyQuarter = useMemo(() => withAnnounced(quarterValues(quarterly, "operating_income"), figures), [quarterly, figures]);
   const revenues = useMemo(() => quarterValues(quarterly, "revenue"), [quarterly]);
   const profits = useMemo(() => yearProfits(annual, quarterly), [annual, quarterly]);
   const book = useMemo(() => companyBook(quarterly, annual, figures), [quarterly, annual, figures]);
@@ -78,6 +88,13 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
   const tone = story === null ? "flat" : storyDirection(story.type);
 
   const toldQuarters = useMemo(() => (story === null ? everyQuarter : quartersKnownOn(story.date, everyQuarter, figures)), [story, everyQuarter, figures]);
+  const announcements = useMemo(() => announcementsOf(toldQuarters, figures), [toldQuarters, figures]);
+  const everyAnnouncement = useMemo(() => announcementsOf(everyQuarter, figures), [everyQuarter, figures]);
+  const toldOn = story?.date ?? null;
+  const nextToldOn = editions.findLast(({ date }) => toldOn !== null && date > toldOn)?.date ?? null;
+  const reasons = useQuery({ ...moveReasonsBeforeQuery(code, nextToldOn === null ? null : addKstDays(nextToldOn, 1)), enabled: toldOn !== null }).data ?? NO_REASONS;
+  const span = useMemo((): AfterSpan | null => (toldOn === null ? null : { from: toldOn, until: nextToldOn }), [toldOn, nextToldOn]);
+  const after = useMemo(() => (span === null ? [] : happenedAfter(span, name, everyAnnouncement, figures, filingFacts, reasons)), [span, name, everyAnnouncement, figures, filingFacts, reasons]);
   const shownCloses = scened === null ? closes : told;
 
   const showEdition = (date: KstDate) => {
@@ -120,8 +137,9 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
             {!(tabled && story === null) && <p className="stock-lead">{story?.lead ?? plainLead(place, quarters)}</p>}
           </div>
         )}
+        <AfterStory items={after} />
 
-        {shownCloses.isPending ? <Skeleton label="주가를 불러오는 중" shape="chart" minHeight={300} /> : shownCloses.isError ? <ErrorState message="주가를 불러오지 못했습니다" retry={() => void shownCloses.refetch()} /> : shownCloses.data.length > 1 && (scened !== null ? <SceneSection key={scened.date} story={scened} market={info.market} days={shownCloses.data} profits={toldQuarters} revenues={revenues} /> : (
+        {shownCloses.isPending ? <Skeleton label="주가를 불러오는 중" shape="chart" minHeight={300} /> : shownCloses.isError ? <ErrorState message="주가를 불러오지 못했습니다" retry={() => void shownCloses.refetch()} /> : shownCloses.data.length > 1 && (scened !== null ? <SceneSection key={scened.date} story={scened} market={info.market} days={shownCloses.data} announcements={announcements} profits={toldQuarters} revenues={revenues} /> : (
           <PriceSection
             name={name}
             days={shownCloses.data}
@@ -136,10 +154,10 @@ function StockBody({ info }: { readonly info: SymbolInfo }) {
           />
         ))}
 
-        {story !== null && (
+        {story !== null && span !== null && (
           <div className="page-sections">
             <NowSection story={story} days={told.data ?? NO_DAYS} profits={toldQuarters} revenues={revenues} scened={scened !== null} />
-            <OpenQuestions story={story} />
+            <OpenQuestions story={story} span={span} announcements={everyAnnouncement} />
             <StoryReasons story={story} picked={picked} onPick={pick} />
             <StoryNext story={story} />
           </div>

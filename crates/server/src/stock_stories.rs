@@ -12,11 +12,12 @@ use serde_json::{Map, Value};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{Connection, SqliteConnection};
 
-use crate::api::{ApiErrorCode, KstDate as WireDate, StockStoryAnswer, StockStoryEdition};
+use crate::api::{ApiErrorCode, KstDate as WireDate, StockFact, StockFactWeight, StockStoryAnswer, StockStoryEdition};
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 
 const SCHEMA_VERSION: i64 = 1;
+const FACTS_SCHEMA_VERSION: i64 = 1;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -35,7 +36,12 @@ async fn stock_story<H: CollectedHost>(State(st): State<Arc<H>>, AxumPath(code):
             return Ok(no_story());
         };
         let today = st.clock().now().kst_date();
-        story_by_day(&shared_dir, &stock, wanted.map(|date| date.0), today).await.map_err(|detail| unreadable(&code, detail))
+        let mut answer = story_by_day(&shared_dir, &stock, wanted.map(|date| date.0), today).await.map_err(|detail| unreadable(&code, detail))?;
+        answer.facts = facts_of(&shared_dir, &stock).await.unwrap_or_else(|detail| {
+            tracing::error!(code, reason = %detail, "공시 한 줄을 읽지 못했습니다");
+            Vec::new()
+        });
+        Ok(answer)
     })
     .await
     .map(Json)
@@ -46,7 +52,41 @@ fn database_path(shared_dir: &Path) -> PathBuf {
 }
 
 fn no_story() -> StockStoryAnswer {
-    StockStoryAnswer { story: None, editions: Vec::new() }
+    StockStoryAnswer { story: None, editions: Vec::new(), facts: Vec::new() }
+}
+
+async fn opened(path: &Path, expected: i64) -> Result<SqliteConnection, String> {
+    let options = SqliteConnectOptions::new().filename(path).read_only(true).create_if_missing(false).busy_timeout(BUSY_TIMEOUT);
+    let mut database = SqliteConnection::connect_with(&options).await.map_err(|error| error.to_string())?;
+    let version: i64 = sqlx::query_scalar("PRAGMA user_version").fetch_one(&mut database).await.map_err(|error| error.to_string())?;
+    if version != expected {
+        return Err(format!("스키마 버전이 {version}입니다. {expected}이어야 합니다"));
+    }
+    Ok(database)
+}
+
+async fn facts_of(shared_dir: &Path, stock: &StockCode) -> Result<Vec<StockFact>, String> {
+    let path = shared_dir.join("stock-stories").join("facts.db");
+    if !tokio::fs::try_exists(&path).await.map_err(|error| error.to_string())? {
+        return Ok(Vec::new());
+    }
+    let mut database = opened(&path, FACTS_SCHEMA_VERSION).await?;
+    let rows: Vec<(String, String, String)> = sqlx::query_as("SELECT receipt_no, line, weight FROM facts WHERE code = ? AND line IS NOT NULL ORDER BY date, receipt_no")
+        .bind(stock.as_str())
+        .fetch_all(&mut database)
+        .await
+        .map_err(|error| error.to_string())?;
+    rows.into_iter()
+        .map(|(receipt_no, line, weight)| {
+            let weight = match weight.as_str() {
+                "rewrite" => StockFactWeight::Rewrite,
+                "listed" => StockFactWeight::Listed,
+                "routine" => StockFactWeight::Routine,
+                other => return Err(format!("모르는 중요도 {other}입니다")),
+            };
+            Ok(StockFact { receipt_no, line, weight })
+        })
+        .collect()
 }
 
 async fn story_by_day(shared_dir: &Path, stock: &StockCode, wanted: Option<KstDate>, today: KstDate) -> Result<StockStoryAnswer, String> {
@@ -54,12 +94,7 @@ async fn story_by_day(shared_dir: &Path, stock: &StockCode, wanted: Option<KstDa
     if !tokio::fs::try_exists(&path).await.map_err(|error| error.to_string())? {
         return Ok(no_story());
     }
-    let options = SqliteConnectOptions::new().filename(&path).read_only(true).create_if_missing(false).busy_timeout(BUSY_TIMEOUT);
-    let mut database = SqliteConnection::connect_with(&options).await.map_err(|error| error.to_string())?;
-    let version: i64 = sqlx::query_scalar("PRAGMA user_version").fetch_one(&mut database).await.map_err(|error| error.to_string())?;
-    if version != SCHEMA_VERSION {
-        return Err(format!("스키마 버전이 {version}입니다. {SCHEMA_VERSION}이어야 합니다"));
-    }
+    let mut database = opened(&path, SCHEMA_VERSION).await?;
     let editions: Vec<(String, String)> = sqlx::query_as("SELECT date, title FROM stories WHERE code = ? AND date <= ? ORDER BY date DESC")
         .bind(stock.as_str())
         .bind(today.to_string())
@@ -82,7 +117,7 @@ async fn story_by_day(shared_dir: &Path, stock: &StockCode, wanted: Option<KstDa
     })
     .transpose()
     .map_err(|error: serde_json::Error| error.to_string())?;
-    Ok(StockStoryAnswer { story, editions })
+    Ok(StockStoryAnswer { story, editions, facts: Vec::new() })
 }
 
 fn requested_stock(code: &str) -> Result<StockCode, ApiFailure> {
@@ -107,7 +142,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::story_writer::publish_stories;
+    use super::story_writer::{publish_stories, put_facts};
     use super::*;
 
     fn written(date: &str, title: &str) -> Value {
@@ -115,6 +150,18 @@ mod tests {
             "code": "005930", "name": "가나전자", "date": date, "type": "숫자가 받쳐 주는 상승", "model": "시험", "title": title, "lead": "설명",
             "up": [], "down": [], "events": [], "watch": [], "breaks": ["이익이 줄 때"], "sources": [],
         })
+    }
+
+    #[tokio::test]
+    async fn a_filing_line_written_by_the_skill_is_read_for_its_stock_and_a_held_one_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let stock = StockCode::parse("005930").unwrap();
+        assert_eq!(facts_of(dir.path(), &stock).await, Ok(Vec::new()));
+        let fact = |receipt: &str, code: &str, line: Option<&str>| json!({ "receiptNo": receipt, "code": code, "date": "20261209", "line": line, "evidence": line, "weight": line.map(|_| "rewrite"), "problem": null });
+        let batch = json!([{ "call": { "task": "공시 읽기", "model": "시험", "input": 1, "output": 1, "usd": 0.1 }, "facts": [fact("1", "005930", Some("1,200억원 공급계약")), fact("2", "005930", None), fact("3", "000660", Some("다른 회사"))] }]);
+        put_facts(dir.path(), &batch);
+        put_facts(dir.path(), &batch);
+        assert_eq!(facts_of(dir.path(), &stock).await, Ok(vec![StockFact { receipt_no: "1".into(), line: "1,200억원 공급계약".into(), weight: StockFactWeight::Rewrite }]));
     }
 
     async fn title_on(shared_dir: &Path, today: &str) -> Result<Option<String>, String> {
