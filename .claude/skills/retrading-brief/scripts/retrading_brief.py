@@ -149,8 +149,8 @@ def result_line(result, picking):
 
 def propose(args):
     path = kept(args, "brief.json")
-    if path.exists() and not args.again:
-        print("이미 쓴 시황입니다. 다시 쓰려면 --again을 붙입니다")
+    if path.exists() and not (args.again or args.rewrite):
+        print("이미 쓴 시황입니다. 다시 쓰려면 --again이나 --rewrite를 붙입니다")
     else:
         source = prepare(args)
         result = brief_writer.write_brief(source, args.model, args.checker)
@@ -216,6 +216,7 @@ def parser():
         command.add_argument("--model", default=brief_writer.WRITER_MODEL)
         command.add_argument("--checker", default=brief_writer.CHECKER_MODEL)
         command.add_argument("--again", action="store_true")
+        command.add_argument("--rewrite", action="store_true")
         if run is publish:
             command.add_argument("--dry-run", action="store_true")
         command.set_defaults(run=run)

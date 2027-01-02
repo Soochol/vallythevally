@@ -41,7 +41,7 @@ def attempt(slot, date):
     written = run("propose", slot, date)
     for _ in range(MOST_WRITINGS - 1):
         if written["held"]:
-            written = run("propose", slot, date, "--again")
+            written = run("propose", slot, date, "--rewrite")
     if written["held"]:
         tell(f"{title} 시황을 올리지 않았습니다. 사실 확인에 걸린 곳: " + " / ".join(problem for _, problem in written["problems"]["final"])[:600])
         return

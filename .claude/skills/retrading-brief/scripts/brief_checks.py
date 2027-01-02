@@ -16,6 +16,7 @@ NO_FULL_SENTENCE = ("headline", "moments")
 LARGE_TECH_MOVE = 1.5
 LEADERS = 3
 PLAIN_ENDING = re.compile(r"(?<!니)다(?:\.|$)")
+GAUGE_CALLED = {"WTI": ("WTI", "유가"), "미국 10년 금리": ("10년 금리", "10년물", "국채금리", "국채 금리")}
 ALSO_CALLED = {"알파벳": ("알파벳", "구글"), "마이크로소프트": ("마이크로소프트", "MS"), "메타": ("메타",)}
 
 
@@ -110,9 +111,16 @@ def style(brief):
     return found
 
 
-def unsaid_gauges(brief, source):
-    told = " ".join(entry["text"] for entry in entries(brief) if entry["field"] not in ("headline", "moments"))
-    return [f"평소보다 크게 움직였는데 빠진 지표 {entry['name']}: 무슨 일이 있었는지 story나 rest에 넣습니다" for entry in source.get("us", {}).get("unusual", []) if entry["name"].split("/")[0] not in told and not (entry["name"] == "WTI" and "유가" in told)]
+def unsaid_gauges(brief, source, articles):
+    told, found = " ".join(entry["text"] for entry in entries(brief) if entry["field"] not in ("headline", "moments")), []
+    for entry in source.get("us", {}).get("unusual", []):
+        called = GAUGE_CALLED.get(entry["name"], (entry["name"].split("/")[0],))
+        if any(word in told for word in called):
+            continue
+        telling = [key for key, text in articles.items() if any(word in text for word in called)]
+        reason = f" 기사 {', '.join(telling[:4])}를 봅니다" if telling else ""
+        found.append(f"평소보다 크게 움직였는데 빠진 지표 {entry['name']}: 무슨 일이 있었는지 story나 rest에 넣습니다.{reason}")
+    return found
 
 
 def unsaid_themes(brief, source, articles):
